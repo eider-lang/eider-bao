@@ -352,7 +352,7 @@ class TLSSocket extends net.Socket {
     if (options.ALPNProtocols) convertALPNProtocols(options.ALPNProtocols, options);
     super({
       allowHalfOpen: socket ? socket.allowHalfOpen : options.allowHalfOpen, highWaterMark: options.highWaterMark, onread: socket ? undefined : options.onread,
-      signal: options.signal, noDelay: options.noDelay, keepAlive: options.keepAlive, keepAliveInitialDelay: options.keepAliveInitialDelay,
+      signal: options.signal, noDelay: options.noDelay, keepAlive: options.keepAlive, keepAliveInitialDelay: options.keepAliveInitialDelay, [net.Socket.BYTES]: true,
     });
     this._tlsOptions = options;
     this.encrypted = true;

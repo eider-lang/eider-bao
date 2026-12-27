@@ -99,12 +99,17 @@ class BufferClass extends Uint8Array {
       throw checks.invalidType('string', ['string', 'Buffer', 'ArrayBuffer'], value);
     }
     const { length } = value;
+    if ((!encoding || encoding === 'utf8') && length <= 64) { // sooner looked at here than by the host
+      let i = 0;
+      while (i < length && value.charCodeAt(i) < 128) i++;
+      if (i === length) return length;
+    }
     switch (encoding ? encodingNamed(encoding) : 'utf8') {
       case 'latin1': case 'ascii': return length;
       case 'utf16le': return length * 2;
       case 'hex': return length >>> 1;
       case 'base64': case 'base64url': return ((length - (value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0)) * 3) >>> 2;
-      default: return __bao_encode(value).length;
+      default: return __bao_byte_length(value);
     }
   }
   static stringLength(value, encoding) {
@@ -441,4 +446,5 @@ const writeNumber = (bytes, value, at, size, little) => {
   }
 }
 Object.assign(internal, { Buffer, asBuffer, fromText, toText });
+__bao_buffers(Buffer.prototype);
 expose({ Buffer });

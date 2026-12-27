@@ -111,7 +111,7 @@ class Socket extends Duplex {
     for (const name of ['objectMode', 'readableObjectMode', 'writableObjectMode']) if (options[name]) throw check.invalidValue(`options.${name}`, options[name], 'is not supported');
     if (options.fd !== undefined) check.int32(options.fd, 'options.fd', 0);
     optional(options.keepAliveInitialDelay, check.number, 'options.keepAliveInitialDelay');
-    super({ allowHalfOpen: options.allowHalfOpen ?? false, highWaterMark: options.highWaterMark, readableHighWaterMark: options.readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark, readable: options.readable, writable: options.writable, emitClose: true });
+    super({ allowHalfOpen: options.allowHalfOpen ?? false, highWaterMark: options.highWaterMark, readableHighWaterMark: options.readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark, readable: options.readable, writable: options.writable, emitClose: true, decodeStrings: options[Socket.BYTES] ?? false });
     this.connecting = false;
     this.bytesRead = 0;
     this.server = this.#owner = options.server;
@@ -149,6 +149,7 @@ class Socket extends Duplex {
   #signal; // one that has aborted ends the attempts for a name, though connect() makes the socket anew
   // What `fd` is for: 0 to read, 1 to write, 2 for both, 3 for a connection from another program.
   static WAY = Symbol('way');
+  static BYTES = Symbol('bytes'); // whether `_write` gets text as bytes
   #fd = -1; #way; #lent = false;
   get _fd() { return this.#closed ? -1 : this.#fd; }
   // Another program reads from it, or writes to it. It does not keep this one going until something
@@ -302,7 +303,7 @@ class Socket extends Duplex {
     this.bytesRead += bytes.length;
     if (this.destroyed) return true;
     if (this._idle) { this.destroy(); return true; } // of an Agent, between two requests
-    if (!this.#onread) return this.push(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
+    if (!this.#onread) return this.push(bytes instanceof Buffer ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length));
     this.#hand(bytes);
     return !this.isPaused();
   }
@@ -410,9 +411,12 @@ class Socket extends Duplex {
     this.once('bao:open', opened);
     this.once('close', closed);
   }
-  _writev(chunks, callback) { this._write(chunks.length === 1 ? chunks[0].chunk : Buffer.concat(chunks.map(({ chunk }) => chunk)), 'buffer', callback); }
+  _writev(chunks, callback) { this._write(chunks.length === 1 ? chunks[0].chunk : Buffer.concat(chunks.map(({ chunk, encoding }) => (typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk))), chunks.length === 1 ? chunks[0].encoding : 'buffer', callback); }
   _write(data, encoding, callback) {
+    if (typeof data === 'string') this.#wide = Buffer.byteLength(data, encoding) - data.length;
     if (this.connecting || !this.#id) return void this.#whenOpen(() => this._write(data, encoding, callback), callback);
+    const latin1 = encoding === 'latin1';
+    if (typeof data === 'string' && (this.#head || !(latin1 || encoding === 'utf8' || encoding === 'utf-8'))) data = Buffer.from(data, encoding);
     if (this.#head) {
       this.#head.text += data.toString('latin1');
       const at = this.#head.text.indexOf('\r\n\r\n');
@@ -424,16 +428,17 @@ class Socket extends Duplex {
       if (!data.length) return callback();
     }
     this.#touch();
-    const size = data.length;
+    const { length } = data, size = typeof data === 'string' ? length + this.#wide : length;
     this.#sent += size;
     this.#flying += size;
     if (this.#over) this.#keep();
     sendPiece(this.#id, PIECE.binary, data, (ok) => {
       this.#flying -= size;
+      this.#wide = 0;
       if (this.#over) this.#keep();
       if (ok) this.#touch();
       callback(ok || this.destroyed ? null : systemError('Broken pipe', 'write'));
-    });
+    }, latin1);
   }
   _final(callback) {
     if (this.connecting) return void this.#whenOpen(() => this._final(callback), () => callback());
@@ -536,7 +541,13 @@ class Socket extends Duplex {
     else this.destroy();
     return this;
   }
-  get bytesWritten() { return !(#sent in this) ? undefined : this.#sent - this.#flying + this.writableLength; }
+  #wide = 0; // how many more bytes than characters the text has that is being sent
+  get bytesWritten() {
+    if (!(#sent in this)) return undefined;
+    let bytes = this.#sent - this.#flying + this.writableLength + this.#wide;
+    for (const { chunk, encoding } of this._writableState?.buffered ?? []) if (typeof chunk === 'string') bytes += Buffer.byteLength(chunk, encoding) - chunk.length;
+    return bytes;
+  }
   get bufferSize() { return this._handle ? this.writableLength : undefined; }
   get _bytesDispatched() { return #sent in this ? this.#sent : undefined; }
   // Whether a little more goes out at once: what node:http need not wait for.

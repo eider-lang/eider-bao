@@ -5,7 +5,20 @@ const { check } = globalThis.__bao_internal;
 const CRLF = '\r\n';
 // Header values: a tab, and what can be seen, up to the end of Latin-1.
 // `lenient` forbids only what would break the message.
-const checkInvalidHeaderChar = (value, lenient) => (lenient ? /[\0\r\n]|[^\0-\xff]/ : /[^\t\x20-\x7e\x80-\xff]/).test(value);
+// `plain.always` until there has been one with more than visible ASCII and spaces in it.
+const plain = { always: true };
+const checkInvalidHeaderChar = (value, lenient) => {
+  if (typeof value === 'string') {
+    const { length } = value;
+    if (length <= 40) { // sooner done than a regular expression has begun
+      let i = 0;
+      for (; i < length; i++) { const c = value.charCodeAt(i); if (c < 32 || c > 126) break; }
+      if (i === length) return false;
+    } else if (/^[\x20-\x7e]*$/.test(value)) return false;
+  } else if (/^[\x20-\x7e]*$/.test(value)) return false;
+  plain.always = false;
+  return (lenient ? /[\0\r\n]|[^\0-\xff]/ : /[^\t\x20-\x7e\x80-\xff]/).test(value);
+};
 const checkIsHttpToken = (value) => /^[!#$%&'*+\-.^_`|~\dA-Za-z]+$/.test(value);
 
 const kIncomingMessage = Symbol('IncomingMessage');
@@ -91,7 +104,7 @@ const validationOf = (options) => {
   return { insecure: how === 'insecure', loose: how !== 'strict' };
 };
 
-module.exports = {
+module.exports = {plain, 
   validationOf,
   _checkInvalidHeaderChar: checkInvalidHeaderChar, _checkIsHttpToken: checkIsHttpToken,
   chunkExpression: /(?:^|\W)chunked(?:$|\W)/i, continueExpression: /(?:^|\W)100-continue(?:$|\W)/i, CRLF,

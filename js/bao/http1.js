@@ -14,6 +14,7 @@ const PIECE_UP_TO = 65536; // of a body that came in chunks
 const WORDS = [...METHODS, 'DESCRIBE', 'ANNOUNCE', 'SETUP', 'PLAY', 'PAUSE', 'TEARDOWN', 'GET_PARAMETER', 'SET_PARAMETER', 'REDIRECT', 'RECORD', 'FLUSH']; // with RTSP's, which only count for where a word goes wrong
 const CR = 13, LF = 10;
 const EMPTY = Buffer.alloc(0);
+const NONE = { includes: () => false };
 // All header lines at once, when nothing is wrong with them: which is nearly always.
 const GOOD = /^(?:\r\n[!#$%&'*+\-.^_`|~\dA-Za-z]+:[\t\x20-\x7e\x80-\xff]*)*$/;
 
@@ -338,7 +339,7 @@ class HTTPParser {
         case 17: if (name.toLowerCase() === 'transfer-encoding') coding = coding === undefined ? raw[i + 1] : `${coding}, ${raw[i + 1]}`; break;
       }
     }
-    const words = connection ? connection.split(',').map((word) => word.trim()) : [];
+    const words = connection ? connection.split(',').map((word) => word.trim()) : NONE;
     const chunked = coding !== undefined && /(?:^|,)\s*chunked\s*$/i.test(coding);
     if (coding !== undefined && !this.#lenient) {
       if (length !== undefined) throw Object.assign(wrong(chunked || this.#kind === HTTPParser.REQUEST ? 'HPE_INVALID_TRANSFER_ENCODING' : 'HPE_UNEXPECTED_CONTENT_LENGTH', "Transfer-Encoding can't be present with Content-Length"), { at: next - 4 });

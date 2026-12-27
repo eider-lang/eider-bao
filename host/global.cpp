@@ -1066,6 +1066,38 @@ JSC_DEFINE_HOST_FUNCTION(onEvent, (JSGlobalObject* globalObject, CallFrame* call
     return JSValue::encode(jsUndefined());
 }
 
+// __bao_buffers(prototype): what the bytes that the host gives as a Buffer get
+JSC_DEFINE_HOST_FUNCTION(onBuffers, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    VM& vm = globalObject->vm();
+    state().buffers.set(vm, JSUint8Array::createStructure(vm, globalObject, callFrame->argument(0)));
+    return JSValue::encode(jsUndefined());
+}
+
+// __bao_byte_length(text): how many bytes it has as UTF-8
+JSC_DEFINE_HOST_FUNCTION(byteLength, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    auto text = callFrame->argument(0).toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, { });
+    size_t length = text.length();
+    if (text.is8Bit()) {
+        for (auto c : text.span8())
+            length += c >> 7;
+    } else {
+        auto span = text.span16();
+        for (size_t i = 0; i < span.size(); i++) {
+            char16_t c = span[i];
+            if (U16_IS_LEAD(c) && i + 1 < span.size() && U16_IS_TRAIL(span[i + 1])) {
+                length += 2; // four for the two of them
+                i++;
+            } else
+                length += c < 0x80 ? 0 : c < 0x800 ? 1 : 2;
+        }
+    }
+    return JSValue::encode(jsNumber(static_cast<double>(length)));
+}
+
 int64_t sharedPort(const std::string& host, int port, bool listening);
 int64_t givenPort(int fd);
 
@@ -1900,6 +1932,8 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_collect"_s, collectGarbage, 0);
     add("__bao_exec"_s, becomeProgram, 3);
     add("__bao_timezone"_s, setTimeZone, 1);
+    add("__bao_buffers"_s, onBuffers, 1);
+    add("__bao_byte_length"_s, byteLength, 1);
     add("__bao_exit"_s, exitNow, 1);
     add("__bao_exit_code"_s, setExitCode, 1);
     add("__bao_at_exit"_s, atExit, 1);

@@ -245,7 +245,6 @@ function connectionListener(socket) {
   parser.onIncoming = (request, keeps) => onIncoming(state, request, keeps);
   Object.assign(state, {
     data: (bytes) => {
-      state.began ||= performance.now();
       onExecuted(state, parser.execute(bytes), bytes);
     },
     end: () => {
@@ -302,6 +301,7 @@ const onExecuted = (state, taken, bytes) => {
   if (request?.upgrade && socket.parser === parser) return leave(state, request, bytes.subarray(taken));
   if (!parser.busy) { state.began = 0; state.headed = false; }
   else {
+    state.began ||= performance.now();
     // The next one has begun behind one that is all there.
     if (state.headed && parser.inHead) { state.headed = false; state.began = performance.now(); }
     if (state.keeping) stopKeeping(state);
@@ -443,8 +443,9 @@ function answered() { onAnswered(this._state, this.req, this); }
 const onAnswered = (state, request, response) => {
   const { server, socket } = state;
   if (told.finish.hasSubscribers) told.finish.publish({ request, response, socket, server });
-  const at = state.incoming.indexOf(request);
-  if (at >= 0) state.incoming.splice(at, 1);
+  const { incoming } = state;
+  if (incoming.length === 1 && incoming[0] === request) incoming.pop();
+  else if (incoming.includes(request)) incoming.splice(incoming.indexOf(request), 1);
   // Nobody has read the body, and nobody will.
   if (request._unheard) {
     if (state.parser.incoming === request) state.parser.incoming = null;
@@ -460,7 +461,7 @@ const onAnswered = (state, request, response) => {
     if (typeof socket.destroySoon === 'function') socket.destroySoon(); else socket.end();
     return;
   }
-  const next = state.outgoing.shift();
+  const next = state.outgoing.length ? state.outgoing.shift() : undefined;
   if (next) { next._waits = false; next.assignSocket(socket); return; }
   if (server.keepAliveTimeout > 0 && typeof socket.setTimeout === 'function') {
     // A little longer than clients are told, so that none uses a connection that is just closing.

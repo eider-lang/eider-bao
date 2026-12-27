@@ -2,6 +2,7 @@
 // loop, which is the main one or a worker's (host/workers.cpp).
 #include "host.h"
 
+#include <JavaScriptCore/VMEntryScopeInlines.h>
 #include <JavaScriptCore/CallData.h>
 #include <JavaScriptCore/Completion.h>
 #include <JavaScriptCore/DeferredWorkTimer.h>
@@ -109,6 +110,8 @@ template<typename Work> static void turn(const Work& work)
     JSLockHolder lock(vm);
     auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
     vm.finalizeSynchronousJSExecution(); // what a WeakRef kept alive for the last turn
+    // The engine is entered once for all of it: each time it is, it forgets what it knows of the time zone.
+    VMEntryScope entry(vm, global());
     if (s.loopStart)
         s.turns++;
     work(vm, global());
@@ -355,6 +358,23 @@ void bao_event(int64_t id, int32_t kind, const uint8_t* p, uint64_t n)
         }
         auto* bytes = JSUint8Array::create(globalObject, globalObject->typedArrayStructure(TypeUint8, false), WTF::move(buffer), 0, n);
         RETURN_IF_EXCEPTION(scope, void());
+        MarkedArgumentBuffer arguments;
+        arguments.append(jsNumber(id));
+        arguments.append(jsNumber(kind));
+        arguments.append(bytes);
+        scope.release();
+        call(globalObject, state().event.get(), arguments, "not a function"_s);
+    });
+}
+
+// The same with the bytes as a Buffer, which is made at once as one, with its bytes next to it if they are few.
+void bao_piece(int64_t id, int32_t kind, const uint8_t* p, uint64_t n)
+{
+    bao::turn([&](VM& vm, JSGlobalObject* globalObject) {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        auto* bytes = JSUint8Array::createUninitialized(globalObject, state().buffers.get(), n);
+        RETURN_IF_EXCEPTION(scope, void());
+        memcpy(bytes->typedVector(), p, n);
         MarkedArgumentBuffer arguments;
         arguments.append(jsNumber(id));
         arguments.append(jsNumber(kind));

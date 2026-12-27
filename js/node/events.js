@@ -50,6 +50,35 @@ const once = (emitter, name, listener) => {
   wrapper.listener = listener;
   return wrapper;
 };
+// What `emit` does when it is not the simple case. It is apart so that `emit` has no closure over its name:
+// that would make its `arguments` an object each time.
+const emitTo = (emitter, name, args) => {
+  if (name === 'error' && emitter._events?.[errorMonitor]) emitter.emit(errorMonitor, ...args);
+  const list = listOf(emitter, name);
+  if (!list.length) {
+    if (name !== 'error') return false;
+    const [error] = args;
+    if (error instanceof Error) throw error;
+    let text;
+    try { text = inspect(error); } catch { text = String(error); }
+    throw Object.assign(new Error(`Unhandled error. (${text})`), { code: 'ERR_UNHANDLED_ERROR', context: error });
+  }
+  const capture = capturing.get(emitter) ?? captureAll;
+  if (!capture && list.length === 1) {
+    const [listener] = list;
+    if (args.length === 0) listener.call(emitter); else if (args.length === 1) listener.call(emitter, args[0]); else if (args.length === 2) listener.call(emitter, args[0], args[1]); else listener.apply(emitter, args);
+    return true;
+  }
+  for (const listener of list) {
+    const result = listener.apply(emitter, args);
+    if (capture && result !== undefined && result !== null) {
+      let then;
+      try { ({ then } = result); } catch (error) { rejected(emitter, error, name, args); }
+      if (typeof then === 'function') then.call(result, undefined, (error) => process.nextTick(rejected, emitter, error, name, args));
+    }
+  }
+  return true;
+};
 const mostOf = (emitter) => emitter._maxListeners ?? defaultMost;
 Object.assign(EventEmitter.prototype, {
   _events: undefined,
@@ -97,32 +126,7 @@ Object.assign(EventEmitter.prototype, {
         return true;
       }
     }
-    const args = rest(arguments);
-    if (name === 'error' && this._events?.[errorMonitor]) this.emit(errorMonitor, ...args);
-    const list = listOf(this, name);
-    if (!list.length) {
-      if (name !== 'error') return false;
-      const [error] = args;
-      if (error instanceof Error) throw error;
-      let text;
-      try { text = inspect(error); } catch { text = String(error); }
-      throw Object.assign(new Error(`Unhandled error. (${text})`), { code: 'ERR_UNHANDLED_ERROR', context: error });
-    }
-    const capture = capturing.get(this) ?? captureAll;
-    if (!capture && list.length === 1) {
-      const [listener] = list;
-      if (args.length === 0) listener.call(this); else if (args.length === 1) listener.call(this, args[0]); else if (args.length === 2) listener.call(this, args[0], args[1]); else listener.apply(this, args);
-      return true;
-    }
-    for (const listener of list) {
-      const result = listener.apply(this, args);
-      if (capture && result !== undefined && result !== null) {
-        let then;
-        try { ({ then } = result); } catch (error) { rejected(this, error, name, args); }
-        if (typeof then === 'function') then.call(result, undefined, (error) => process.nextTick(rejected, this, error, name, args));
-      }
-    }
-    return true;
+    return emitTo(this, name, rest(arguments));
   },
   listeners(name) { return listOf(this, name).map((l) => l.listener ?? l); },
   rawListeners(name) { return [...listOf(this, name)]; },

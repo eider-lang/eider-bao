@@ -11,6 +11,9 @@ ERR_IP_BLOCKED
 dropped 127.0.0.1 true
 [ true, true, true, true, true ]
 given up true
+18
+21
+e9acc3a9e282acf09f92b3efbfbde9006162c3bcfc7878787878 26
 ERR_SOCKET_BAD_PORT
 ERR_MISSING_ARGS
 ERR_SOCKET_BAD_PORT

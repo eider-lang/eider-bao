@@ -72,6 +72,7 @@ struct State {
     JSC::Strong<JSC::JSObject> fire;       // the prelude's function that runs a timer
     JSC::Strong<JSC::JSObject> dispatch;   // the one that answers a request
     JSC::Strong<JSC::JSObject> event;      // the one that hears of connections
+    JSC::Strong<JSC::Structure> buffers;   // of a Buffer
     JSC::Strong<JSC::JSObject> describe;   // the one that writes the ES module for a CommonJS one
     JSC::Strong<JSC::JSObject> atExit;     // and the one that runs when nothing is left to do
     JSC::Strong<JSC::JSObject> runTicks;   // runs what process.nextTick was given

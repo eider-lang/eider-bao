@@ -116,6 +116,7 @@ void bao::dropEngine()
         JSLockHolder lock(vm); // and it goes when this lock does
         for (auto* function : { &s.fire, &s.dispatch, &s.event, &s.describe, &s.atExit, &s.onError, &s.runTicks, &s.onMessage })
             function->clear();
+        s.buffers.clear();
         s.entry.clear();
         s.promises.clear();
         s.rejected.clear();

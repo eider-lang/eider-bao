@@ -27,9 +27,10 @@ __bao_on_event((id, kind, bytes) => {
 const writePiece = (id, kind, data) => operation(WRITE, id, kind, data);
 // The same for a piece of a socket: `done(ok)` runs when it is written, at once if that is possible.
 const unsent = new Map(); // by id: what to run then
-const sendPiece = (id, kind, data, done) => {
-  const sent = __bao_stream(id, +kind, data); // host/streams.cpp
-  if (sent === undefined) writePiece(id, kind, data).then(() => done(true), () => done(false));
+// Text is sent as UTF-8, or as Latin-1.
+const sendPiece = (id, kind, data, done, latin1) => {
+  const text = typeof data === 'string', sent = __bao_stream(id, text ? (latin1 ? 2 : 1) : +kind, data); // host/streams.cpp
+  if (sent === undefined) writePiece(id, kind, text ? internal.fromText(data, latin1 ? 'latin1' : 'utf8') : data).then(() => done(true), () => done(false));
   else if (sent) done(sent > 0);
   else {
     const stores = context.now;

@@ -97,3 +97,28 @@ h2load on them too. Median of 3 runs of 2 seconds:
 | bao 0.0.2 | 49,749 req/s | 20.5 us | 48,143 req/s | 21.9 us |
 | bao, now | 157,253 req/s | 6.4 us | 152,480 req/s | 6.7 us |
 | node 26.14 | 74,072 req/s | 13.6 us | 63,794 req/s | 15.8 us |
+
+## `node:http` (2026-12-27)
+
+A server made with `node:http` that answers each request with a short text, 8 CPUs. The load generator (a small C program,
+as h2load is not on this machine) runs on CPUs 6 and 7, so with "all CPUs" it shares them. Servers take turns, median
+of 9 runs of a second:
+
+| Server | one CPU, 64 | one CPU, 256 | four CPUs, 64 | four CPUs, 256 | all CPUs, 64 | all CPUs, 256 |
+|---|---:|---:|---:|---:|---:|---:|
+| bao, before | 86,249 req/s | 82,704 req/s | 84,742 req/s | 66,521 req/s | 84,174 req/s | 79,328 req/s |
+| bao, now | 116,434 req/s | 109,137 req/s | 111,368 req/s | 97,727 req/s | 111,285 req/s | 103,864 req/s |
+| node 26.14 | 113,924 req/s | 109,568 req/s | 111,097 req/s | 99,924 req/s | 110,223 req/s | 100,579 req/s |
+
+With 64 connections bao is as fast as Node or a little faster. With 256 the two are level: single runs differ by
+10% and more, and a second session of 15 runs each gave 103,898 against 106,873 (one CPU), 102,382 against 101,282 (four)
+and 107,871 against 108,650 (all). The slowest 1% of the requests take longer than with Node with 64 connections:
+1.0 to 1.5 ms against 0.9 to 1.0.
+
+The time a request takes in the program itself went from 6.1 to 4.0 us (Node: 3.7); the kernel's part is the same. What
+changed:
+
+- Text goes to the socket as it is, without a Buffer in between, and an answer's head and text in one piece.
+- What a socket receives becomes a Buffer in one step in C++ (`bao_piece` in `host/bridge.cpp`).
+- What is known of a header's name (that it is valid, how it is in lower case) is kept.
+- Less is done per request that only matters now and then: corking, the time a request began, copies of argument lists.

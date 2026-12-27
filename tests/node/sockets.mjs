@@ -83,6 +83,24 @@ console.log('given up', await told);
 stuck.close();
 echo.close();
 
+// Text goes out in its encoding, and is counted in bytes: while connecting, in one piece, and in several.
+const counting = net.createServer((socket) => {
+  const pieces = [];
+  socket.on('data', (piece) => pieces.push(piece)).on('end', () => socket.end(Buffer.concat(pieces).toString('hex')));
+});
+const counted = net.connect(await listening(counting, 0, '127.0.0.1'), '127.0.0.1');
+for (const [text, encoding] of [['é€', 'latin1'], ['é€💳\ud800'], ['é', 'utf16le'], ['6162', 'hex']]) counted.write(text, encoding);
+console.log(counted.bytesWritten);
+await once(counted, 'connect');
+counted.cork();
+counted.write('ü');
+counted.write('ü', 'latin1');
+console.log(counted.bytesWritten);
+counted.uncork();
+counted.end('x'.repeat(5));
+console.log(String((await once(counted, 'data'))[0]), counted.bytesWritten);
+counting.close();
+
 // It never answers, and the program does not wait for it.
 const lost = net.connect(80, '10.255.255.1').on('error', () => {});
 setTimeout(() => lost.destroy(), 20);

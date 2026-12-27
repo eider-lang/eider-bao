@@ -2,7 +2,7 @@
 // As in Node it is a Stream with the methods of a Writable, but not one: what is written goes to
 // the socket's queue at once, or waits here until there is a socket.
 const Stream = require('stream');
-const { _checkIsHttpToken: isToken, _checkInvalidHeaderChar: isInvalid, chunkExpression } = require('_http_common');
+const { _checkIsHttpToken: isToken, _checkInvalidHeaderChar: isInvalid, chunkExpression, plain } = require('_http_common');
 const { check } = globalThis.__bao_internal;
 
 const make = (code, message, Type = Error) => check.make(Type, code, message);
@@ -70,6 +70,16 @@ Object.setPrototypeOf(OutgoingMessage, Stream);
 // The names whose lines say how the message is sent.
 const FRAMING = { connection: 1, 'content-length': 2, 'transfer-encoding': 3, date: 4, expect: 5, trailer: 6, 'keep-alive': 7 };
 
+// What is known of a name that is valid: how it is in lower case, and its number in FRAMING.
+const names = new Map();
+const known = (name) => names.get(name) ?? learn(name);
+const learn = (name) => {
+  validateHeaderName(name);
+  const field = name.toLowerCase(), it = { field, framing: Object.hasOwn(FRAMING, field) ? FRAMING[field] : undefined };
+  if (names.size < 500 && name.length < 40) names.set(name, it);
+  return it;
+};
+
 // One write of a body, on its way to the socket.
 const write = (message, chunk, encoding, callback, last) => {
   if (typeof callback !== 'function') callback = nothing;
@@ -98,6 +108,8 @@ const write = (message, chunk, encoding, callback, last) => {
   if (!message.chunkedEncoding) {
     const { socket } = message;
     if (!last && socket && !socket.writableCorked) { socket.cork(); process.nextTick(uncork, socket); }
+    // As many bytes as characters: it is the same in Latin-1, which nobody has to look at again.
+    if (typeof chunk === 'string' && size === chunk.length && (!encoding || encoding === 'utf8')) encoding = 'latin1';
     return message._send(chunk, encoding, callback);
   }
   if (!size && !message[kChunks]) return last ? true : message._send('', 'latin1', callback);
@@ -177,7 +189,7 @@ const members = {
     if (!this._headerSent) {
       this._headerSent = true;
       const header = this._header ?? '';
-      if (typeof data === 'string' && (!encoding || encoding === 'utf8' || encoding === 'latin1') && (encoding === 'latin1' || !/[^\0-\x7f]/.test(header))) data = header + data;
+      if (typeof data === 'string' && (!encoding || encoding === 'utf8' || encoding === 'latin1') && (encoding === 'latin1' || (plain.always && this.req !== undefined) || !/[^\0-\x7f]/.test(header))) data = header + data;
       else this._writeRaw(header, 'latin1');
     }
     return this._writeRaw(data, encoding, callback);
@@ -222,28 +234,27 @@ const members = {
   _storeHeader(first, headers) {
     let text = first, connection = false, length = false, coding = false, dated = false, expect = false, trailer = false;
     const add = (name, value, checks) => {
-      if (checks) validateHeaderName(name);
-      const known = name.length > 3 && name.length < 18 ? FRAMING[name.toLowerCase()] : undefined;
+      const { field, framing } = known(name);
       if (Array.isArray(value)) {
         // Cookies are one line, whatever the program thinks; others go as they come.
-        if ((value.length < 2 || name.toLowerCase() !== 'cookie') && !this[kUnique]?.has(name.toLowerCase())) { for (const one of value) line(name, one, checks, known); return; }
+        if ((value.length < 2 || field !== 'cookie') && !this[kUnique]?.has(field)) { for (const one of value) line(name, one, checks, framing); return; }
         value = value.join('; ');
       }
-      line(name, value, checks, known);
+      line(name, value, checks, framing);
     };
-    const line = (name, value, checks, known) => {
+    const line = (name, value, checks, framing) => {
       if (checks) validateHeaderValue(name, value, this._loose);
       text += `${name}: ${value}\r\n`;
-      if (known === undefined) return;
-      if (known === 1) {
+      if (framing === undefined) return;
+      if (framing === 1) {
         connection = true;
         this._removedConnection = false;
         if (/(?:^|\W)close(?:$|\W)/i.test(value)) this._last = true; else this.shouldKeepAlive = true;
-      } else if (known === 2) { length = true; this._contentLength = +value; this._removedContLen = false; }
-      else if (known === 3) { coding = true; this._removedTE = false; if (chunkExpression.test(value)) this.chunkedEncoding = true; }
-      else if (known === 4) dated = true;
-      else if (known === 5) expect = true;
-      else if (known === 6) trailer = true;
+      } else if (framing === 2) { length = true; this._contentLength = +value; this._removedContLen = false; }
+      else if (framing === 3) { coding = true; this._removedTE = false; if (chunkExpression.test(value)) this.chunkedEncoding = true; }
+      else if (framing === 4) dated = true;
+      else if (framing === 5) expect = true;
+      else if (framing === 6) trailer = true;
       else this._defaultKeepAlive = false;
     };
     if (headers) {
@@ -284,9 +295,9 @@ const members = {
 
   setHeader(name, value) {
     if (this._header) throw sent('set');
-    validateHeaderName(name);
+    const { field } = known(name);
     checkValue(name, value, this._loose);
-    (this[kOutHeaders] ??= new Map()).set(name.toLowerCase(), [name, value]);
+    (this[kOutHeaders] ??= new Map()).set(field, [name, value]);
     return this;
   },
   setHeaders(headers) {
@@ -300,9 +311,9 @@ const members = {
   },
   appendHeader(name, value) {
     if (this._header) throw sent('append');
-    validateHeaderName(name);
+    const { field } = known(name);
     checkValue(name, value, this._loose);
-    const field = name.toLowerCase(), headers = this[kOutHeaders] ??= new Map(), old = headers.get(field);
+    const headers = this[kOutHeaders] ??= new Map(), old = headers.get(field);
     if (!old) headers.set(field, [name, value]);
     else old[1] = [old[1], value].flat();
     return this;
@@ -353,14 +364,18 @@ const members = {
     return goesOn;
   },
   end(chunk, encoding, callback) {
-    let lastWrite;
+    let lastWrite, corked;
     if (typeof chunk === 'function') [chunk, encoding, callback] = [null, null, chunk];
     else if (typeof encoding === 'function') [encoding, callback] = [null, encoding];
     if (chunk !== null && chunk !== undefined) {
       if (this.finished) { fail(this, make('ERR_STREAM_WRITE_AFTER_END', 'write after end'), typeof callback === 'function' ? callback : nothing); return this; }
-      this.socket?.cork();
+      // Head and text go out as one piece in any case. But a TLS socket also reads when it writes, and
+      // could hear of the client's end before the answer counts as done (`quick` below).
+      const { socket } = this;
+      corked = typeof chunk !== 'string' || this._header || this[kCorked] || socket?._quick !== true || socket.encrypted ? socket : undefined;
+      corked?.cork();
       // Its last piece tells when all is out.
-      try { write(this, chunk, encoding, (error) => lastWrite?.(error), true); } catch (error) { this.socket?.uncork(); throw error; }
+      try { write(this, chunk, encoding, (error) => lastWrite?.(error), true); } catch (error) { corked?.uncork(); throw error; }
     } else if (this.finished) {
       if (typeof callback === 'function') {
         if (this._endFailed) process.nextTick(callback, this._endFailed);
@@ -370,11 +385,12 @@ const members = {
       return this;
     } else {
       if (!this._header) { this._contentLength = 0; this._implicitHeader(); }
-      this.socket?.cork();
+      corked = this.socket;
+      corked?.cork();
     }
     sendChunks(this);
     if (typeof callback === 'function') (this._ends ??= []).unshift(callback);
-    if (this.strictContentLength && this._hasBody && !this.chunkedEncoding && !this._removedContLen && this._contentLength !== null && this._bytes !== this._contentLength) { this.socket?.uncork(); throw mismatch(this._bytes, this._contentLength); }
+    if (this.strictContentLength && this._hasBody && !this.chunkedEncoding && !this._removedContLen && this._contentLength !== null && this._bytes !== this._contentLength) { corked?.uncork(); throw mismatch(this._bytes, this._contentLength); }
     const done = (error) => {
       if (this._done || this._endFailed) return;
       if (!error && this[kErrored]) return;
@@ -396,7 +412,7 @@ const members = {
     if (quick) process.nextTick(done);
     if (this.socket) {
       // All of it goes now, even if the program has it corked still.
-      this.socket.uncork();
+      if (corked) this.socket.uncork();
       while (this[kCorked] > 0) { this[kCorked]--; this.socket.uncork(); }
     }
     this[kCorked] = 0;

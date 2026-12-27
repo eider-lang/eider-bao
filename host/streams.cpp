@@ -19,6 +19,7 @@
 
 extern "C" {
 void bao_event(int64_t, int32_t, const uint8_t*, uint64_t);
+void bao_piece(int64_t, int32_t, const uint8_t*, uint64_t);
 void bao_tune(int32_t, const uint8_t*, uint64_t);
 }
 
@@ -29,7 +30,7 @@ namespace {
 
 // What JavaScript is told (core/sockets.ei), and asks for (js/sockets.js).
 enum Told : int32_t { kBinary = 2, kClosed = 3, kOpened = 4, kEnded = 7, kWritten = 9 };
-enum Ask : int32_t { kWrite = 0, kEnd = 4, kKill = 5, kTune = 6, kMore = 20, kAdopt = 22 };
+enum Ask : int32_t { kWrite = 0, kText = 1, kLatin1 = 2, kEnd = 4, kKill = 5, kTune = 6, kMore = 20, kAdopt = 22 };
 
 struct Stream {
     int fd;
@@ -221,7 +222,7 @@ bool turn(Stream& s)
     if (n > 0) {
         // Less than there was room for is all there was; what comes later is told of again.
         s.readable = s.hung || n == sizeof piece;
-        bao_event(s.id, kBinary, reinterpret_cast<const uint8_t*>(piece), n);
+        bao_piece(s.id, kBinary, reinterpret_cast<const uint8_t*>(piece), n);
         return true;
     }
     if (n < 0) {
@@ -235,6 +236,24 @@ bool turn(Stream& s)
         drop(s);
     bao_event(s.id, kEnded, bytes(s.last), 0);
     return true;
+}
+
+// Text goes out as it is in memory where that is the same, which it nearly always is.
+int writeText(Stream& s, const String& text, bool latin1)
+{
+    if (text.is8Bit() && (latin1 || text.containsOnlyASCII())) {
+        auto span = text.span8();
+        return write(s, { reinterpret_cast<const char*>(span.data()), span.size() });
+    }
+    if (latin1) {
+        std::string bytes;
+        bytes.reserve(text.length());
+        for (char16_t c : text.span16())
+            bytes.push_back(static_cast<char>(c));
+        return write(s, bytes);
+    }
+    auto utf8 = text.utf8(StrictConversionReplacingUnpairedSurrogatesWithFFFD);
+    return write(s, { utf8.data(), utf8.length() });
 }
 
 // __bao_stream(id, what, data): undefined if this connection is not one of these; else see `write`
@@ -259,6 +278,10 @@ JSC_DEFINE_HOST_FUNCTION(askStream, (JSGlobalObject* globalObject, CallFrame* ca
     else if (auto* view = dynamicDowncast<JSArrayBufferView>(data); view && what == kWrite) {
         auto span = view->span();
         answer = write(*s, { reinterpret_cast<const char*>(span.data()), span.size() });
+    } else if (what == kText || what == kLatin1) {
+        auto text = data.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, { });
+        answer = writeText(*s, text, what == kLatin1);
     } else if (what == kKill || what == kTune) {
         std::string how;
         if (data.isString()) {

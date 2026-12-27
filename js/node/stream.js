@@ -15,7 +15,15 @@ const define = (Type, members) => {
   for (const key of Reflect.ownKeys(members)) Object.defineProperty(Type.prototype, key, { ...Object.getOwnPropertyDescriptor(members, key), enumerable: false });
 };
 const coded = (code, message, Type = Error) => check.make(Type, code, message);
-const tick = (...args) => process.nextTick(...args);
+function tick(run, a, b, c, d) {
+  switch (arguments.length) {
+    case 1: process.nextTick(run); break;
+    case 2: process.nextTick(run, a); break;
+    case 3: process.nextTick(run, a, b); break;
+    case 4: process.nextTick(run, a, b, c); break;
+    default: process.nextTick(run, a, b, c, d);
+  }
+}
 const nothing = () => {};
 const abortError = (signal) => Object.assign(new Error('The operation was aborted', signal && { cause: signal.reason }), { name: 'AbortError', code: 'ABORT_ERR' });
 const early = () => coded('ERR_STREAM_PREMATURE_CLOSE', 'Premature close');
@@ -200,7 +208,37 @@ const encodingOf = (encoding) => {
   if (!Buffer.isEncoding(encoding)) throw unknownEncoding(encoding);
   return encoding;
 };
-const readableEvents = () => ({ __proto__: null, close: undefined, error: undefined, data: undefined, end: undefined, readable: undefined });
+// Made without a prototype: that costs less than to take it away.
+const readableEvents = () => {
+  const events = Object.create(null);
+  events.close = undefined;
+  events.error = undefined;
+  events.data = undefined;
+  events.end = undefined;
+  events.readable = undefined;
+  return events;
+};
+const writableEvents = () => {
+  const events = Object.create(null);
+  events.close = undefined;
+  events.error = undefined;
+  events.prefinish = undefined;
+  events.finish = undefined;
+  events.drain = undefined;
+  return events;
+};
+const duplexEvents = () => {
+  const events = Object.create(null);
+  events.close = undefined;
+  events.error = undefined;
+  events.prefinish = undefined;
+  events.finish = undefined;
+  events.drain = undefined;
+  events.data = undefined;
+  events.end = undefined;
+  events.readable = undefined;
+  return events;
+};
 
 function Readable(options) {
   if (!(this instanceof Readable)) return new Readable(options);
@@ -695,7 +733,7 @@ const writableReady = (stream) => {
 
 function Writable(options) {
   if (!(this instanceof Writable)) return new Writable(options);
-  this._events ??= { __proto__: null, close: undefined, error: undefined, prefinish: undefined, finish: undefined, drain: undefined };
+  this._events ??= writableEvents();
   this._writableState = new WritableState(options, this, false);
   if (options) {
     useWritable(this, options);
@@ -956,7 +994,7 @@ Object.defineProperty(Writable, Symbol.hasInstance, {
 
 function Duplex(options) {
   if (!(this instanceof Duplex)) return new Duplex(options);
-  this._events ??= { __proto__: null, close: undefined, error: undefined, prefinish: undefined, finish: undefined, drain: undefined, data: undefined, end: undefined, readable: undefined };
+  this._events ??= duplexEvents();
   this._readableState = new ReadableState(options, this, true);
   this._writableState = new WritableState(options, this, true);
   this.allowHalfOpen = options?.allowHalfOpen !== false;
