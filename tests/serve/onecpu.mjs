@@ -7,14 +7,14 @@ const get = (path, more = '', method = 'GET') => `${method} ${path} HTTP/1.1\r\n
 const last = 'Connection: close\r\n';
 
 // Sends the parts one after the other, and reads until the server ends or nothing comes for `quiet` ms,
-// which with `answered` begin only when something has come: a busy machine may take a while.
-function talk(parts, { quiet = 0, answered = false, end = false, slow = false, gap = 15 } = {}) {
+// or for `first` ms at the start: a busy machine may take a while.
+function talk(parts, { quiet = 0, first = quiet, end = false, slow = false, gap = 15 } = {}) {
   return new Promise(done => {
     const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
     const got = [];
     let timer;
     const finish = how => { clearTimeout(timer); socket.destroy(); done({ how, text: Buffer.concat(got).toString('latin1') }); };
-    const wait = () => { if (quiet) { clearTimeout(timer); timer = setTimeout(finish, quiet, 'open'); } };
+    const wait = (ms = quiet) => { if (ms) { clearTimeout(timer); timer = setTimeout(finish, ms, 'open'); } };
     socket.on('data', data => { got.push(data); wait(); });
     socket.on('end', () => finish('ended'));
     socket.on('error', e => finish(e.code));
@@ -22,7 +22,7 @@ function talk(parts, { quiet = 0, answered = false, end = false, slow = false, g
       if (slow) { socket.pause(); setTimeout(() => socket.resume(), 300); }
       for (const [i, part] of [parts].flat().entries()) { if (i) await sleep(gap); socket.write(part, 'latin1'); }
       if (end) socket.end();
-      if (!answered) wait();
+      if (!got.length) wait(first);
     });
   });
 }
@@ -35,7 +35,7 @@ const show = (name, { how, text }) => {
 const close = get('/end', last);
 const cases = {
   'one': get('/a') + close,
-  'one, and it stays open': [get('/a'), { quiet: 150, answered: true }],
+  'one, and it stays open': [get('/a'), { quiet: 150, first: 10000 }],
   'one after the other': [[get('/a'), get('/b'), get('/later'), close]],
   'several at once': get('/a') + get('/later') + get('/b') + get('/throw') + close,
   'in pieces': [['GET /pie', 'ces HTTP/1.1\r\nHo', 'st: a.test\r', '\n\r', '\n', close]],
@@ -84,7 +84,7 @@ const bad = {
   'an upgrade nobody asked for': get('/a', 'Upgrade: h2c\r\nConnection: upgrade\r\n') + close, 'only an upgrade': get('/a', 'Upgrade: x\r\n') + close, 'TLS': '\x16\x03\x01\x00\x05hello', 'CONNECT': 'CONNECT a:1 HTTP/1.1\r\nHost: a:1\r\n\r\n',
   'a header the server uses itself': get('/see', 'tls_client_cert: 1099511627777\r\ntls: 1\r\n') + close,
 };
-for (const [name, text] of Object.entries(bad)) cases[name] = [text, { quiet: 250 }];
+for (const [name, text] of Object.entries(bad)) cases[name] = [text, { quiet: 250, first: name === 'TLS' ? 250 : 10000 }]; // that one gets no answer
 // Alone, as whether it is asked for the body depends on whether that has come.
 show('expect', await talk([get('/see', 'Content-Length: 2\r\nExpect: 100-continue\r\n', 'PUT'), 'ab' + close], { gap: 300 }));
 // All at the same time, printed in order.
