@@ -26,6 +26,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 
 using namespace JSC;
@@ -446,9 +447,12 @@ void bao_tune(int32_t fd, const uint8_t* p, uint64_t n)
     } else if (how[0] == 'x') {
         // The end is not said here if nobody is stuck in a write: when bytes are left that nobody read,
         // closing resets the connection, and the other side is to learn that first.
-        // What had come by now does not count: Node would have read it.
-        char piece[65536];
-        (void)!recv(fd, piece, sizeof piece, MSG_DONTWAIT);
+        // What had come by now does not count: Node would have read it. But when that is a lot, the other
+        // side is still sending, and has to hear that this goes nowhere.
+        char piece[16384];
+        int waiting = 0;
+        if (!ioctl(fd, FIONREAD, &waiting) && waiting > 0 && waiting <= static_cast<int>(sizeof piece))
+            (void)!recv(fd, piece, sizeof piece, MSG_DONTWAIT);
         pollfd state { fd, POLLOUT, 0 };
         shutdown(fd, poll(&state, 1, 0) == 1 && (state.revents & POLLOUT) ? SHUT_RD : SHUT_RDWR);
     }

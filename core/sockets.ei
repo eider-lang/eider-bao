@@ -409,7 +409,10 @@ pub fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Te
             if !left.is_cancelled() { unsafe { bao_tune(t.fd, "x".bytes()) } }
         })
     }, |how: List[u8]| -> () { if how.len() == 1 && how[0] == LEAVE { left.cancel() } else { unsafe { bao_tune(t.fd, how) } } })
-    if !left.is_cancelled() { unsafe { bao_tune(t.fd, "x".bytes()) } }
+    // Once is enough: it takes what has come, and when nothing is left that nobody read, the other side
+    // gets a plain end where it should get a reset.
+    let dropped = gone.modify(|inout g: bool| -> bool { g })
+    if !dropped && !left.is_cancelled() { unsafe { bao_tune(t.fd, "x".bytes()) } }
     t.close_now()
 }
 
