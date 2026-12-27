@@ -6,8 +6,9 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 const get = (path, more = '', method = 'GET') => `${method} ${path} HTTP/1.1\r\nHost: a.test\r\n${more}\r\n`;
 const last = 'Connection: close\r\n';
 
-// Sends the parts one after the other, and reads until the server ends or nothing comes for `quiet` ms.
-function talk(parts, { quiet = 0, end = false, slow = false, gap = 15 } = {}) {
+// Sends the parts one after the other, and reads until the server ends or nothing comes for `quiet` ms,
+// which with `answered` begin only when something has come: a busy machine may take a while.
+function talk(parts, { quiet = 0, answered = false, end = false, slow = false, gap = 15 } = {}) {
   return new Promise(done => {
     const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true });
     const got = [];
@@ -21,7 +22,7 @@ function talk(parts, { quiet = 0, end = false, slow = false, gap = 15 } = {}) {
       if (slow) { socket.pause(); setTimeout(() => socket.resume(), 300); }
       for (const [i, part] of [parts].flat().entries()) { if (i) await sleep(gap); socket.write(part, 'latin1'); }
       if (end) socket.end();
-      wait();
+      if (!answered) wait();
     });
   });
 }
@@ -34,7 +35,7 @@ const show = (name, { how, text }) => {
 const close = get('/end', last);
 const cases = {
   'one': get('/a') + close,
-  'one, and it stays open': [get('/a'), { quiet: 150 }],
+  'one, and it stays open': [get('/a'), { quiet: 150, answered: true }],
   'one after the other': [[get('/a'), get('/b'), get('/later'), close]],
   'several at once': get('/a') + get('/later') + get('/b') + get('/throw') + close,
   'in pieces': [['GET /pie', 'ces HTTP/1.1\r\nHo', 'st: a.test\r', '\n\r', '\n', close]],

@@ -15,7 +15,7 @@ const define = (Type, members) => {
   for (const key of Reflect.ownKeys(members)) Object.defineProperty(Type.prototype, key, { ...Object.getOwnPropertyDescriptor(members, key), enumerable: false });
 };
 const coded = (code, message, Type = Error) => check.make(Type, code, message);
-const tick = (run, ...args) => process.nextTick(run, ...args);
+const tick = (...args) => process.nextTick(...args);
 const nothing = () => {};
 const abortError = (signal) => Object.assign(new Error('The operation was aborted', signal && { cause: signal.reason }), { name: 'AbortError', code: 'ABORT_ERR' });
 const early = () => coded('ERR_STREAM_PREMATURE_CLOSE', 'Premature close');
@@ -758,7 +758,7 @@ const written = (stream, state, error) => {
   if (state.batch?.callback === callback) state.batch.count++;
   else {
     const batch = state.batch = { count: 1, callback };
-    tick(() => { if (state.batch === batch) state.batch = null; afterWrite(stream, state, batch.count, callback); });
+    process.nextTick(() => { if (state.batch === batch) state.batch = null; afterWrite(stream, state, batch.count, callback); });
   }
 };
 const afterWrite = (stream, state, count, callback) => {
@@ -819,7 +819,7 @@ const clear = (stream, state) => {
         stream._write(chunk, encoding, state.onwrite);
         state.sync = false;
       } while (used < entries.length && !state.writing && !state.destroyed);
-    } finally { entries.splice(0, used); }
+    } finally { if (used === entries.length) entries.length = 0; else entries.splice(0, used); }
   }
   state.bufferProcessing = false;
 };

@@ -396,7 +396,7 @@ const runTicks = () => {
     context.now = ticks[nextTicks + 2];
     nextTicks += 3;
     if (nextTicks > 3000) { ticks.splice(0, nextTicks); nextTicks = 0; }
-    try { callback(...args); } catch (error) { uncaught(error); }
+    try { if (args === undefined) callback(); else if (args.length === 1) callback(args[0]); else callback(...args); } catch (error) { uncaught(error); }
   }
   ticks.length = nextTicks = 0;
   context.now = undefined;
@@ -613,10 +613,12 @@ const process = {
     // The engine counts buffers with everything else that is outside of its heap.
     return { rss: __bao_system('rss'), heapTotal, heapUsed, external, arrayBuffers: external };
   }, { rss: () => __bao_system('rss') }),
-  nextTick(callback, ...args) {
+  nextTick(callback) {
     callable('nextTick', callback);
     if (exiting) return;
-    if (internal.hooks) { callback = internal.hooks.wrap('TickObject', { callback, args }, callback, true); }
+    let args; // most have none
+    if (arguments.length > 1) { args = []; for (let i = 1; i < arguments.length; i++) args.push(arguments[i]); }
+    if (internal.hooks) { args ??= []; callback = internal.hooks.wrap('TickObject', { callback, args }, callback, true); }
     if (ticks.length === nextTicks) __bao_tick();
     ticks.push(callback, args, context.now);
   },

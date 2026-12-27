@@ -4,6 +4,17 @@ const { Readable, finished } = require('stream');
 // Of these only the first counts.
 const SINGLE = new Set(['age', 'authorization', 'content-length', 'content-type', 'etag', 'expires', 'from', 'host', 'if-modified-since', 'if-unmodified-since', 'last-modified', 'location', 'max-forwards', 'proxy-authorization', 'referer', 'retry-after', 'server', 'user-agent']);
 
+// The names in lower case: they are the same few all the time.
+const lower = new Map();
+const lowerOf = (name) => {
+  let found = lower.get(name);
+  if (found === undefined) {
+    found = name.toLowerCase();
+    if (lower.size < 500 && name.length < 40) lower.set(name, found);
+  }
+  return found;
+};
+
 // What the server gives and the client reads is bound to the context of the request.
 function IncomingMessage(socket) {
   if (!(this instanceof IncomingMessage)) return new IncomingMessage(socket);
@@ -37,7 +48,7 @@ const members = {
     this._count = count;
   },
   _addHeaderLine(field, value, dest) {
-    const name = field.toLowerCase();
+    const name = lowerOf(field);
     if (name === 'set-cookie') { if (dest[name] !== undefined) dest[name].push(value); else dest[name] = [value]; return; }
     if (!Object.hasOwn(dest, name)) dest[name] = value;
     else if (this.joinDuplicateHeaders || !SINGLE.has(name)) dest[name] += (name === 'cookie' ? '; ' : ', ') + value;

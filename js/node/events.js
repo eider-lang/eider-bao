@@ -9,17 +9,20 @@ function EventEmitter(options) { EventEmitter.init.call(this, options); }
 EventEmitter.init = function (options) { // node:domain puts one of its own there
   if (!Object.hasOwn(this, '_events') || !this._events) this._events = Object.create(null);
   this._maxListeners ??= undefined;
-  if (options?.captureRejections !== undefined) capturing.set(this, checks.boolean(options.captureRejections, 'options.captureRejections'));
+  if (options?.captureRejections !== undefined) captures = true, capturing.set(this, checks.boolean(options.captureRejections, 'options.captureRejections'));
 };
 const capturing = new WeakMap();
+let captures = false; // whether there is anything in it
 // What a listener's promise was rejected with goes to the emitter's own method or to `error`.
 const rejected = (emitter, error, name, args) => {
   if (typeof emitter[captureRejectionSymbol] === 'function') return emitter[captureRejectionSymbol](error, name, ...args);
   const before = capturing.get(emitter);
+  captures = true;
   capturing.set(emitter, false); // a listener of `error` that fails is not told of itself
   try { emitter.emit('error', error); } finally { capturing.set(emitter, before); }
 };
 const listOf = (emitter, name) => { const list = emitter._events?.[name]; return list === undefined ? [] : typeof list === 'function' ? [list] : list; };
+const rest = (all) => { const args = []; for (let i = 1; i < all.length; i++) args.push(all[i]); return args; };
 const add = (emitter, name, listener, first) => {
   check(listener);
   emitter._events ??= Object.create(null);
@@ -81,7 +84,20 @@ Object.assign(EventEmitter.prototype, {
     else Reflect.deleteProperty(this._events, name);
     return this;
   },
-  emit(name, ...args) {
+  emit(name) {
+    const only = this._events?.[name], count = arguments.length;
+    if (name !== 'error') {
+      if (only === undefined) return false;
+      // Nearly always there is one listener, and nobody looks at what it answers.
+      if (typeof only === 'function' && !captures && !captureAll) {
+        if (count === 1) only.call(this);
+        else if (count === 2) only.call(this, arguments[1]);
+        else if (count === 3) only.call(this, arguments[1], arguments[2]);
+        else only.apply(this, rest(arguments));
+        return true;
+      }
+    }
+    const args = rest(arguments);
     if (name === 'error' && this._events?.[errorMonitor]) this.emit(errorMonitor, ...args);
     const list = listOf(this, name);
     if (!list.length) {
@@ -110,7 +126,7 @@ Object.assign(EventEmitter.prototype, {
   },
   listeners(name) { return listOf(this, name).map((l) => l.listener ?? l); },
   rawListeners(name) { return [...listOf(this, name)]; },
-  listenerCount(name, listener) { return listener !== undefined && listener !== null ? this.listeners(name).filter((l) => l === listener).length : listOf(this, name).length; },
+  listenerCount(name, listener) { if (this._events?.[name] === undefined) return 0; return listener !== undefined && listener !== null ? this.listeners(name).filter((l) => l === listener).length : listOf(this, name).length; },
   eventNames() { return this._events ? Reflect.ownKeys(this._events) : []; },
   setMaxListeners(n) { this._maxListeners = checkMost(n, 'setMaxListeners'); return this; },
   getMaxListeners() { return mostOf(this); },
