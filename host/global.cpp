@@ -1915,6 +1915,7 @@ void GlobalObject::finishCreation(VM& vm)
     addContextFunctions(vm, this);
     addCodecFunctions(vm, this);
     addTlsFunctions(vm, this);
+    addHttpFunctions(vm, this);
 }
 
 GlobalObject* createGlobalObject(VM& vm)

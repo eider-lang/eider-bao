@@ -196,6 +196,11 @@ class HTTPParser {
 
   // The start line and all header lines, once they are all there.
   #head(all, at) {
+    if (this.#kind === HTTPParser.REQUEST && !this.#lenient) {
+      // Nearly always it is all there and as it should be (host/http1.cpp).
+      const found = __bao_http1_request(all, at, this.#limit);
+      if (found) return this.#begin({ major: 1, minor: found[3], method: found[2], url: found[4] }, found[0], found[1], !found[5]);
+    }
     const first = this.#kind === HTTPParser.REQUEST ? this.#checkMethod(all, at) : this.#checkVersion(all, at);
     // The usual case: the whole head at once, each line as it should be.
     const some = all.latin1Slice(at, Math.min(all.length, at + this.#limit + 4)), size = some.indexOf('\r\n\r\n');
@@ -314,10 +319,11 @@ class HTTPParser {
     const most = this.maxHeaderPairs;
     if (this.#kind === HTTPParser.REQUEST && typeof most === 'number' && most > 0 && raw.length > most) throw wrong('HPE_HEADER_OVERFLOW', 'Header overflow');
   }
-  #begin(start, raw, next) {
+  // `plain`: no header says how it goes on.
+  #begin(start, raw, next, plain) {
     this.#count(raw);
     let length, coding, connection = '', upgrade = false;
-    for (let i = 0; i < raw.length; i += 2) {
+    if (!plain) for (let i = 0; i < raw.length; i += 2) {
       const name = raw[i];
       switch (name.length) {
         case 7: if (name.toLowerCase() === 'upgrade') upgrade = true; break;
