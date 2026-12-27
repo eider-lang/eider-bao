@@ -519,7 +519,7 @@ const defaultAuthorities = () => {
   if (authorities === undefined) { const extra = extraAuthorities(); authorities = extra && `${systemAuthorities()}\n${extra}`; }
   return authorities;
 };
-// Whom a client trusts, and who it says it is: see `tls_for` in core/sockets.ei. Empty for the
+// Whom a client trusts, and who it says it is: see `make` in host/greet.cpp. Empty for the
 // system's authorities.
 const trustText = (options) => {
   refuseTls(options);

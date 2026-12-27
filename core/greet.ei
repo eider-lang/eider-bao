@@ -1,0 +1,102 @@
+// The client's side of TLS 1.2 and 1.3 for fetch, WebSocket and bao install, by AWS-LC's libssl
+// (host/greet.cpp). The library does not wait: this does, in the task that asks.
+import std.bytes
+import std.fd
+import std.net
+import std.sync
+import std.time
+import http.transport
+import bao_core.serve
+
+extern "c" fn bao_greet_new(socket: i32, trust: List[u8], name: List[u8], protocols: List[u8]) -> i64
+extern "c" fn bao_greet_free(g: i64)
+extern "c" fn bao_greet_shake(g: i64) -> i64
+extern "c" fn bao_greet_read(g: i64, inout out: List[u8]) -> i64
+extern "c" fn bao_greet_write(g: i64, from: i64, data: List[u8]) -> i64
+extern "c" fn bao_greet_ready(g: i64) -> bool
+extern "c" fn bao_greet_end(g: i64)
+extern "c" fn bao_greet_fact(g: i64, which: i32, inout out: List[u8]) -> i64
+
+// What the host answers if it is not a number of bytes.
+const OVER: i64 = 0
+const FAILED: i64 = -1
+const READABLE: i64 = -2
+const WRITABLE: i64 = -3
+// The facts.
+const PROTOCOL: i32 = 0
+const CIPHER: i32 = 1
+const PROBLEM: i32 = 2
+
+fn fact(g: i64, which: i32) -> List[u8] uses ffi {
+    let mut out = serve.zeros(512)
+    let n = unsafe { bao_greet_fact(g, which, inout out) }
+    out.slice(0, n as usize)
+}
+
+fn problem(g: i64) -> String uses ffi { String.from_bytes(bytes.concat("tls: ".bytes(), fact(g, PROBLEM))).unwrap_or(String.from("tls: failed")) }
+
+// Lets the host forget the connection when the last of the functions that use it is gone. In a Mutex, whose
+// copies share it: a copy of its own would be dropped too.
+type Owner = { end: fn() }
+
+impl Drop for Owner {
+    fn drop(inout self) {
+        let f = self.end
+        f()
+    }
+}
+
+/// Greets the server `name` on a connected socket. `trust` is what trustText in js/http.js makes, or nothing.
+pub fn connector(trust: List[u8], name: List[u8], protocols: List[List[u8]]) -> transport.Connector uses ffi, io, clock {
+    |s: i32, dl: time.Deadline| -> Result[transport.Secure, String] {
+        fd.set_nonblocking(s, true)?
+        let g = unsafe { bao_greet_new(s, trust, name, bytes.join(protocols, List[1 as u8])) }
+        let own = Mutex.new(Owner(|| -> () { unsafe { bao_greet_free(g) } }))
+        while true {
+            let r = unsafe { bao_greet_shake(g) }
+            if r == 1 { break }
+            if r == FAILED || r == OVER { return Err(problem(g)) }
+            if !fd.wait_ready(s, if r == READABLE { fd.READY_READ } else { fd.READY_WRITE }, dl)? { return Err(String.from("tls: the handshake timed out")) }
+        }
+        let sending = sync.lock(true)
+        Ok(transport.Secure(
+            || -> bool {
+                let held = own
+                unsafe { bao_greet_ready(g) }
+            },
+            |most: usize| -> Result[Option[List[u8]], String] {
+                let held = own
+                let mut out = serve.zeros(if most < 16384 { most } else { 16384 })
+                let n = unsafe { bao_greet_read(g, inout out) }
+                if n > 0 { return Ok(Some(if n as usize == out.len() { out } else { out.slice(0, n as usize) })) }
+                if n == OVER { return Ok(Some(List.new())) }
+                if n == FAILED { Err(problem(g)) } else { Ok(None) }
+            },
+            |data: List[u8], dl: time.Deadline| -> bool {
+                let held = own
+                // One after the other, as the pieces of two would mix.
+                sending.modify(|inout free: bool| -> bool {
+                    let mut at: i64 = 0
+                    while at < data.len() as i64 {
+                        let n = unsafe { bao_greet_write(g, at, data) }
+                        if n > 0 {
+                            at += n
+                            continue
+                        }
+                        if n == FAILED { return false }
+                        match fd.wait_ready(s, if n == READABLE { fd.READY_READ } else { fd.READY_WRITE }, dl) {
+                            Ok(true) => {}
+                            _ => { return false }
+                        }
+                    }
+                    true
+                })
+            },
+            |ms: i64| -> () {
+                let held = own
+                unsafe { bao_greet_end(g) }
+            },
+            fact(g, PROTOCOL), String.from_bytes(fact(g, CIPHER)).unwrap_or(String.from("")), List.new()
+        ))
+    }
+}

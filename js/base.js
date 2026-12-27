@@ -25,6 +25,9 @@ const CODES = {
   'Too many open files': 'EMFILE', 'No space left on device': 'ENOSPC', 'Read-only file system': 'EROFS',
   'Too many levels of symbolic links': 'ELOOP', 'File name too long': 'ENAMETOOLONG', 'Invalid cross-device link': 'EXDEV',
   'Connection refused': 'ECONNREFUSED', 'Connection reset by peer': 'ECONNRESET', 'Broken pipe': 'EPIPE', 'Connection timed out': 'ETIMEDOUT', 'Address already in use': 'EADDRINUSE',
+  'self signed certificate in certificate chain': 'SELF_SIGNED_CERT_IN_CHAIN', 'self signed certificate': 'DEPTH_ZERO_SELF_SIGNED_CERT', 'unable to get local issuer certificate': 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'unable to verify the first certificate': 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'certificate has expired': 'CERT_HAS_EXPIRED', 'certificate is not yet valid': 'CERT_NOT_YET_VALID',
+  'certificate: Hostname mismatch': 'ERR_TLS_CERT_ALTNAME_INVALID', 'certificate: IP address mismatch': 'ERR_TLS_CERT_ALTNAME_INVALID',
   'Cannot assign requested address': 'EADDRNOTAVAIL', 'Network is unreachable': 'ENETUNREACH', 'No route to host': 'EHOSTUNREACH',
 };
 const codeOf = (message) => {

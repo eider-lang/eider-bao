@@ -1,6 +1,6 @@
 // TLS for node:tls and node:https, by AWS-LC's libssl (tls/build.sh). It knows no sockets: a
 // connection takes the bytes that came and answers those to send, what they said, and what
-// happened (js/node/tls.js). fetch and bao's own servers have the TLS of the Eider core instead.
+// happened (js/node/tls.js). fetch has its own way to the same library (host/greet.cpp); bao's own servers have the TLS of the Eider core.
 #include "host.h"
 
 #include <JavaScriptCore/ArrayAllocationProfile.h>

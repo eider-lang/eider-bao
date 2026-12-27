@@ -1,5 +1,5 @@
 // `fetch`: requests over eider-http's client, which keeps connections, follows redirects,
-// decompresses, and speaks TLS 1.3 and HTTP/2. A response's body is read as JavaScript asks for
+// decompresses, and speaks HTTP/2; its TLS is that of core/greet.ei. A response's body is read as JavaScript asks for
 // it; a request's is sent whole.
 import core.sys
 import std.bytes
@@ -8,29 +8,24 @@ import std.stream
 import std.time
 import http
 import http.pool
+import http.transport
 import compression
 import compression.codec
-import bao_core.sockets
+import bao_core.greet
 
 const MAX_BODY: usize = 1073741824
 
-/// `trust` is as for `sockets.tls_for`. Each has connections of its own: one that was made without
+/// `trust` is as for `greet.connector`. Each has connections of its own: one that was made without
 /// checking the server is never used where it has to be checked.
-pub fn client(trust: List[u8]) -> Result[pool.Client, String] uses fs {
+pub fn client(trust: List[u8]) -> pool.Client uses ffi, io, clock {
     let mut limits = http.limits()
     limits.max_body = MAX_BODY
     limits.max_head = 262144
     limits.max_line = 65536
     let mut decoded = compression.limits()
     decoded.max_output = MAX_BODY as u64
-    // Without the system's certificates, https fails and says why; http works.
-    let c = match pool.system() {
-        Ok(c) => c
-        Err(_) => pool.new()
-    }
-    let mut ready = c.with_limits(limits).with_decoding(Some(decoded)).with_timeout(time.seconds(300))
-    if trust.len() > 0 { ready = ready.with_tls(sockets.tls_for(List[trust])?) }
-    Ok(ready)
+    pool.new().with_limits(limits).with_decoding(Some(decoded)).with_timeout(time.seconds(300))
+        .with_connector(|name: List[u8], protocols: List[List[u8]]| -> transport.Connector { greet.connector(trust, name, protocols) })
 }
 
 pub fn trusted(head: List[u8]) -> List[u8] { bytes.split(head, 0)[3] }

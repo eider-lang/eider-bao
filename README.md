@@ -115,7 +115,7 @@ run on the server and in the browser.
   the experimental ZIP archives of `zlib`. `tls` and `https` speak TLS 1.2 and 1.3 (and older
   versions when asked to), with sessions that go on, keys known to both sides, and several certificates on a
   server (SNI), also on a connection that is open (STARTTLS). They have no renegotiation and no Diffie-Hellman
-  over finite fields (`DHE-` ciphers), and such shared keys only up to TLS 1.2. `fetch` and `Bao.serve` speak TLS 1.3 only.
+  over finite fields (`DHE-` ciphers), and such shared keys only up to TLS 1.2. `fetch` speaks TLS 1.2 and 1.3, `Bao.serve` TLS 1.3 only.
   `fs` has all of Node's functions but the class `Utf8Stream`. `node:http` speaks strict HTTP/1.1 over `node:net` on both sides; `--max-http-header-size` and
   `--insecure-http-parser` work as in Node. `crypto` has no X448 or Ed448 keys, and reads no
   PKCS #12 files sealed with RC2 or RC4. Post-quantum keys (ML-DSA and ML-KEM) are only in `crypto.subtle`, which has

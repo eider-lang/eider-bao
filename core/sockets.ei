@@ -19,6 +19,7 @@ import tls.alert
 import tls.config
 import tls.server
 import tls.x509
+import bao_core.greet
 
 extern "c" fn bao_tune(fd: i32, how: List[u8])
 
@@ -702,22 +703,27 @@ pub fn accept(socket: i32, stop: task.Token, accepted: fn(i32, List[u8]) -> ()) 
     }
 }
 
-/// The client's end of a WebSocket: `to` has the URL and the subprotocols, each ended by a NUL.
-pub fn dial(id: i64, to: List[u8], l: Line, tell: Tell, settle: Settle) uses net, io, fs, clock, threads {
+/// The client's end of a WebSocket: `to` has whom to trust (as for `greet.connector`), the URL and the subprotocols, each
+/// ended by a NUL.
+pub fn dial(id: i64, to: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
     let mut protocols = bytes.split(to, 0)
+    let trust = protocols.remove(0)
     let url = protocols.remove(0)
     let last = protocols.pop()
-    let made: Result[ws.Client, String] = match tls_for(List.new()) {
-        Ok(tls) => secure.dial_ws(url, tls, protocols, time.after(time.seconds(60)))
-        Err(e) => Err(e)
-    }
-    match made {
+    match reach_socket(trust, url, protocols, time.after(time.seconds(60))) {
         Ok(c) => { serve_client(id, c, l, tell, settle) }
         Err(e) => {
             l.pieces.close()
             tell(id, FAILED, e.bytes())
         }
     }
+}
+
+fn reach_socket(trust: List[u8], url: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[ws.Client, String] uses ffi, net, io, clock {
+    let u = secure.parse_url(url)?
+    let mut connector: Option[transport.Connector] = None
+    if u.secure { connector = Some(greet.connector(trust, u.host, List["http/1.1".bytes()])) }
+    ws.dial_conn(client.connect_bytes(u.host, u.port, http.limits(), connector, dl)?, u.target, protocols, dl)
 }
 
 const PONG: i32 = 100 // a piece of our own, so that the writer is the only one that writes

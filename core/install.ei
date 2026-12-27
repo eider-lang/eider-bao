@@ -1423,11 +1423,7 @@ fn install(arguments: List[List[u8]], client: pool.Client) -> Result[(), manifes
 /// Ends the process. It does not return, as letting go of the client waits for connections that
 /// the registry keeps open. The first argument is the command.
 pub fn run(arguments: List[List[u8]]) uses net, io, fs, clock, threads, ffi {
-    let done = match fetch.client(List.new()) {
-        Ok(client) => install(arguments, client)
-        Err(e) => Err(e.bytes())
-    }
-    match done {
+    match install(arguments, fetch.client(List.new())) {
         Ok(_) => { env.exit(0) }
         Err(e) => {
             log(say(List[b("error: "), e]))

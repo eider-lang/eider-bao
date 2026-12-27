@@ -382,17 +382,9 @@ impl Loop {
                 let client = match known {
                     Some(c) => c
                     None => {
-                        match fetch.client(trust) {
-                            Ok(c) => {
-                                self.clients.insert(trust, c)
-                                c
-                            }
-                            Err(e) => {
-                                self.asked.insert(id, true)
-                                let sent = self.events.send(Done(id, Err(e)), time.never())
-                                continue
-                            }
-                        }
+                        let made = fetch.client(trust)
+                        self.clients.insert(trust, made)
+                        made
                     }
                 }
                 self.asked.insert(id, true)
