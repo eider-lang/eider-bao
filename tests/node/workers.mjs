@@ -4,6 +4,7 @@ import { once } from 'node:events';
 const jobs = {
   echo() { parentPort.on('message', (m) => { if (m === 'end') parentPort.close(); else parentPort.postMessage(m); }); },
   first() { parentPort.once('message', (m) => parentPort.postMessage(m * 2)); },
+  later() { parentPort.once('message', () => { setTimeout(() => parentPort.postMessage('soon'), 10); }); },
   throws() { setTimeout(() => { throw new RangeError('from the worker', { cause: 'why' }); }, 5); },
   rejects() { Promise.reject(new TypeError('nobody')); },
   handles() { process.on('uncaughtException', (e) => { parentPort.postMessage(`handled ${e.message}`); }); setTimeout(() => { throw new Error('x'); }); },
@@ -33,6 +34,7 @@ else {
   try { e.postMessage(() => {}); } catch (error) { console.log(error.name, error.code); }
   e.postMessage('end'); console.log('exit', (await once(e, 'exit'))[0], e.threadId, await e.terminate());
   const f = start('first'); f.postMessage(21); console.log(await story(f));
+  const l = start('later'), sent = performance.now(); l.postMessage(0); console.log((await once(l, 'message'))[0], performance.now() - sent < 2000);
   for (const job of ['throws', 'rejects', 'handles', 'exits', 'code', 'never', 'nested', 'imports']) console.log(job, (await story(start(job))).map((v) => (v instanceof Error ? `${v} ${v.cause} ${v.stack.includes('workers.mjs')}` : v)));
   for (const job of ['spins', 'waits']) { const w = start(job); await once(w, 'message'); if (job === 'waits') await new Promise((r) => setTimeout(r, 20)); console.log(job, 'terminated with', await w.terminate()); }
   const alive = setInterval(() => {}, 1000); // which Atomics.waitAsync is not enough for in Node

@@ -19,6 +19,7 @@ true true
 DataCloneError 25
 exit 0 -1 undefined
 [ 42, 0 ]
+soon true
 throws [ 'RangeError: from the worker why true', 1 ]
 rejects [ 'TypeError: nobody undefined true', 1 ]
 handles [ 'handled x', 0 ]

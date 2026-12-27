@@ -9,6 +9,8 @@ from 127.0.0.2
 0123|4567|89
 ERR_IP_BLOCKED
 dropped 127.0.0.1 true
+[ true, true, true, true, true ]
+given up true
 ERR_SOCKET_BAD_PORT
 ERR_MISSING_ARGS
 ERR_SOCKET_BAD_PORT

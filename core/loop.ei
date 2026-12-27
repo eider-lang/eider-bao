@@ -74,7 +74,7 @@ extern "c" fn bao_direct_wake(wake: i32)
 extern "c" fn bao_direct_server(id: i64, idle: i64, most_body: i64)
 extern "c" fn bao_direct_add(slot: i64, server: i64, socket: i32, peer: List[u8])
 extern "c" fn bao_direct_stop(server: i64)
-extern "c" fn bao_direct_step() -> bool
+extern "c" fn bao_direct_step() -> i32
 extern "c" fn bao_direct_due(now: i64) -> i64
 extern "c" fn bao_direct_wait(until: i64)
 extern "c" fn bao_direct_pass(id: i64) -> bool
@@ -83,6 +83,15 @@ extern "c" fn bao_direct_kind() -> i32
 extern "c" fn bao_direct_tag() -> i64
 extern "c" fn bao_direct_len(which: i32) -> i64
 extern "c" fn bao_direct_text(which: i32, inout out: List[u8])
+extern "c" fn bao_direct_alone() -> bool
+
+// Plain sockets that the loop reads and writes itself (host/streams.cpp). JavaScript talks to them directly.
+extern "c" fn bao_stream_add(id: i64, socket: i32, greeting: List[u8]) -> bool
+extern "c" fn bao_stream_is(id: i64) -> bool
+extern "c" fn bao_stream_kill(id: i64)
+extern "c" fn bao_stream_gone() -> i64
+extern "c" fn bao_stream_hold(id: i64, held: bool) -> bool
+extern "c" fn bao_stream_alive() -> bool
 
 // How many events a round of the loop takes.
 const EVENTS: i32 = 16
@@ -116,7 +125,7 @@ const RESECURE: i32 = 24 // id of a LISTEN, text: as for LISTEN, for the connect
 
 const NEVER: i64 = 9223372036854775807
 
-type Event = | Request(c: serve.Call) | Done(id: i64, r: Result[List[u8], String]) | Fetched(id: i64) | Signal(n: i64) | Told(id: i64, kind: i32, data: List[u8]) | Accepted(id: i64, socket: i32, peer: List[u8]) | Engine | Ended(id: i64) | Joined(server: i64, socket: i32, peer: List[u8], back: chan.Channel[serve.Over])
+type Event = | Request(c: serve.Call) | Done(id: i64, r: Result[List[u8], String]) | Fetched(id: i64) | Signal(n: i64) | Told(id: i64, kind: i32, data: List[u8]) | Accepted(id: i64, socket: i32, peer: List[u8]) | Engine | Ended(id: i64) | Joined(server: i64, socket: i32, peer: List[u8], back: chan.Channel[serve.Over]) | Connected(id: i64, socket: i32, greeting: List[u8])
 
 // The events that wait for the loop. While that sleeps for the connections it serves itself, whoever sends
 // one wakes it: `asleep` is 1 then, and `wake` a descriptor, or -1 if it never does.
@@ -178,11 +187,17 @@ type Loop = {
     slots: Map[i64, chan.Channel[serve.Over]], // the connections that the loop serves itself: where their tasks wait
     slot: i64, // the last of them
     direct: Map[i64, bool], // the servers that it does so for
+    streams: i64, // how many of the lines are plain sockets that it reads and writes itself
 }
 
 fn idle() -> bool uses ffi { unsafe { bao_idle() } }
 fn failed() -> bool uses ffi { unsafe { bao_failed() } }
 fn engine_ready() -> bool uses ffi { unsafe { bao_engine_ready() } }
+fn streams(id: i64, s: i32, greeting: List[u8]) -> bool uses ffi { unsafe { bao_stream_add(id, s, greeting) } }
+fn is_stream(id: i64) -> bool uses ffi { unsafe { bao_stream_is(id) } }
+fn hold_stream(id: i64, held: bool) -> bool uses ffi { unsafe { bao_stream_hold(id, held) } }
+fn streams_alive() -> bool uses ffi { unsafe { bao_stream_alive() } }
+fn alone() -> bool uses ffi { unsafe { bao_direct_alone() } }
 fn engine_pending() -> bool uses ffi { unsafe { bao_engine_pending() } }
 
 /// The current operation's first or second text.
@@ -274,7 +289,7 @@ impl Loop {
                 let events = self.events
                 let how = text(0)
                 let mut join: Option[serve.Join] = None
-                if events.wake >= 0 && serve.plain(how) {
+                if events.wake >= 0 && alone() && serve.plain(how) {
                     let terms = serve.terms(how)
                     unsafe { bao_direct_server(id, terms.idle, terms.most_body) }
                     self.direct.insert(id, true)
@@ -318,10 +333,17 @@ impl Loop {
                 }
             } else if kind == CONNECT {
                 let (l, to) = (sockets.line(), text(0))
+                let events = self.events
+                let hand: Option[sockets.Hand] = if events.wake < 0 { None } else {
+                    Some(|s: i32, greeting: List[u8]| -> () { let sent = events.send(Connected(id, s, greeting), time.never()) })
+                }
                 let (tell, settle) = (self.tell(), self.settler())
                 self.lines.insert(id, Line(l, List[spawn(|| -> () {
-                    if number < 0 { sockets.dial(id, to, l, tell, settle) } else { sockets.connect(id, number as i32, to, l, tell, settle) }
+                    if number < 0 { sockets.dial(id, to, l, tell, settle) } else { sockets.connect(id, number as i32, to, hand, l, tell, settle) }
                 })]))
+            } else if kind == ADOPT && is_stream(id) {
+                self.lines.insert(id, Line(sockets.line(), List.new()))
+                self.streams += 1
             } else if kind == ADOPT {
                 let (l, how) = (sockets.line(), text(0))
                 let (tell, settle) = (self.tell(), self.settler())
@@ -416,6 +438,8 @@ impl Loop {
                     }
                     let sent = events.send(Done(id, if only_wait { Ok(List.new()) } else { fd.read(number as i32, 65536) }), time.never())
                 }))
+            } else if kind == HOLD && hold_stream(id, number == 1) {
+                // done
             } else if kind == HOLD {
                 if self.lines.get(id).is_some() || self.listeners.get(id).is_some() {
                     if number == 1 { self.loose.remove(id) } else { self.loose.insert(id, true) }
@@ -604,8 +628,13 @@ impl Loop {
                 let secure = self.acceptors.get(id)
                 if self.raw.get(id).is_none() {
                     let l = sockets.line()
-                    let (tell, settle) = (self.tell(), self.settler())
-                    self.lines.insert(line, Line(l, List[spawn(|| -> () { sockets.accepted(line, s, secure, l, tell, settle) })]))
+                    if secure.is_none() && streams(line, s, List.new()) {
+                        self.lines.insert(line, Line(l, List.new()))
+                        self.streams += 1
+                    } else {
+                        let (tell, settle) = (self.tell(), self.settler())
+                        self.lines.insert(line, Line(l, List[spawn(|| -> () { sockets.accepted(line, s, secure, l, tell, settle) })]))
+                    }
                 }
                 let mut who = bytes.from_i64(line)
                 who.push(0)
@@ -618,6 +647,7 @@ impl Loop {
             }
             Engine => {}
             Ended(id) => { self.workers.remove(id) } // joins it, which gives its stack back
+            Connected(id, s, greeting) => { self.connected(id, s, greeting) }
             Joined(server, s, peer, back) => {
                 self.slot += 1
                 self.slots.insert(self.slot, back)
@@ -626,8 +656,38 @@ impl Loop {
         }
     }
 
+    /// A task has connected `id`; its socket goes on here, unless JavaScript has given it up meanwhile.
+    fn connected(inout self, id: i64, s: i32, greeting: List[u8]) uses io, net, clock, threads, ffi {
+        let l = match self.lines.get(id) {
+            Some(l) => l.line
+            None => {
+                let closed = fd.close(s)
+                return
+            }
+        }
+        if !streams(id, s, greeting) {
+            let (tell, settle) = (self.tell(), self.settler())
+            self.lines.insert(id, Line(l, List[spawn(|| -> () { sockets.taken(id, s, l, tell, settle) })]))
+            return
+        }
+        self.streams += 1
+        if self.loose.get(id).is_some() {
+            self.loose.remove(id)
+            let held = hold_stream(id, false)
+        }
+        while true {
+            match l.pieces.try_recv() {
+                chan.Value(p) => { if p.kind == sockets.KILL { unsafe { bao_stream_kill(id) } } }
+                _ => { return }
+            }
+        }
+    }
+
+    // The connections that a task has, and the listeners.
+    fn others(self) -> usize { self.lines.len() + self.listeners.len() - self.streams as usize }
+
     fn alive(self) -> bool uses ffi {
-        self.keeping > 0 || self.immediates.len() > self.lazy.len() || self.work.len() > self.idle.len() || self.asked.len() > 0 || self.servers.len() > 0 || self.lines.len() + self.listeners.len() > self.loose.len() || engine_pending()
+        self.keeping > 0 || self.immediates.len() > self.lazy.len() || self.work.len() > self.idle.len() || self.asked.len() > 0 || self.servers.len() > 0 || self.others() > self.loose.len() || self.streams > 0 && streams_alive() || engine_pending()
     }
 
     // Signals do not keep the program alive.
@@ -693,7 +753,7 @@ impl Loop {
 }
 
 fn new() -> Loop uses ffi {
-    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new())
+    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
 }
 
 /// The main thread's loop. It ends the process: tasks may still be waiting, and returning would
@@ -723,14 +783,16 @@ fn go(inout l: Loop) uses io, fs, net, clock, threads, ffi {
         l.collect()
         let now = time.mono_ns()
         let engine_at = unsafe { bao_engine(now) }
+        l.collect() // messages from other threads have run in there
         l.fire(now)
         if failed() { break }
         l.look(now)
         // Only once there are connections, so that other programs pay nothing for it.
-        let serves = l.slots.len() > 0
+        let serves = l.slots.len() > 0 || l.streams > 0
         let direct_at = if serves { unsafe { bao_direct_due(now) } } else { NEVER }
         // Some events per round, but none after one that set an immediate, so that neither holds up
         // the other, nor the timers.
+        let waiting_before = l.immediates.len()
         let mut busy = false
         for i in 0..EVENTS {
             match l.events.try_recv() {
@@ -747,9 +809,15 @@ fn go(inout l: Loop) uses io, fs, net, clock, threads, ffi {
         if serves {
             l.give_back(None)
             for i in 0..EVENTS {
-                if l.immediates.len() > 0 { break }
+                // Those that were there before must not keep the connections waiting for ever.
+                if l.immediates.len() > waiting_before { break }
                 let stepped = unsafe { bao_direct_step() }
-                if !stepped { break }
+                if stepped == 0 { break }
+                if stepped == 2 {
+                    let gone = unsafe { bao_stream_gone() }
+                    l.streams -= 1
+                    l.lines.remove(gone)
+                }
                 busy = true
                 l.collect()
                 l.give_back(None)

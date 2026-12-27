@@ -239,7 +239,7 @@ function onAnswerTimeout() { this._httpMessage?.res?.emit('timeout'); }
 // An answer has begun. Answers what the parser is to do with the rest of it (js/bao/http1.js).
 function onIncoming(res, keeps) {
   const { socket } = this, request = socket._httpMessage;
-  if (request.res) { socket.destroy(); return 1; } // nobody has asked for a second one
+  if (request.res) { socket.destroy(); return 0; } // nobody has asked for a second one
   request.res = res;
   if (request.method === 'CONNECT') { res.upgrade = true; return 2; }
   const { statusCode: status } = res;

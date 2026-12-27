@@ -50,6 +50,9 @@ pub type Tell = fn(i64, i32, List[u8]) -> ()
 /// Settles an operation.
 pub type Settle = fn(i64, Result[List[u8], String]) -> ()
 
+/// Gives a plain socket that is connected to the loop, with the greeting for JavaScript.
+pub type Hand = fn(i32, List[u8]) -> ()
+
 /// The loop's end of a connection. `more` asks a socket for its next piece.
 pub type Line = { pieces: chan.Channel[Piece], more: chan.Channel[bool], shaking: sync.Lock[Shaking] }
 /// The socket whose TLS handshake is going on, or -1; and whether JavaScript has given it up.
@@ -548,10 +551,21 @@ fn client_tls(options: List[List[u8]]) -> Result[secure.ClientTls, String] uses 
 /// of a socket that is open already), whether to speak TLS ("1"), the name to verify, what
 /// `tls_for` takes, the protocols to offer with a byte 1 between them, and an address and a port of
 /// this machine to connect from, or nothing, with a byte 1 between them; each ended by a NUL.
-pub fn connect(id: i64, port: i32, to: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, fs, clock, threads {
+pub fn connect(id: i64, port: i32, to: List[u8], hand: Option[Hand], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, fs, clock, threads {
     let parts = bytes.split(to, 0)
     match open(parts, port, l) {
-        Ok((t, note)) => { socket(id, t, note, l, tell, settle) }
+        Ok((t, note)) => {
+            match hand {
+                Some(give) => {
+                    if !t.is_secure() {
+                        give(t.fd, greeting(t, note))
+                        return
+                    }
+                }
+                None => {}
+            }
+            socket(id, t, note, l, tell, settle)
+        }
         Err(e) => {
             l.pieces.close()
             tell(id, FAILED, e.bytes())

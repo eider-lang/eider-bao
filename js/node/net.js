@@ -3,7 +3,7 @@ const EventEmitter = require('events');
 const { Duplex, addAbortSignal } = require('stream');
 const { channel, tracingChannel } = require('diagnostics_channel');
 const told = { client: channel('net.client.socket'), server: channel('net.server.socket'), listen: tracingChannel('net.server.listen') };
-const { connections, writePiece, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, MORE, codeOf, nextId, splitAddress, http: host, check, timed, callable, context } = globalThis.__bao_internal;
+const { connections, sendPiece, askMore, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, codeOf, nextId, splitAddress, http: host, check, timed, callable, context } = globalThis.__bao_internal;
 
 let selects = true, attempt = 500; // whether to try all addresses of a name, and how long each has
 const ADOPT = 22; // core/loop.ei
@@ -138,6 +138,7 @@ class Socket extends Duplex {
         this.attach(id, peer?.family ? peer : undefined);
         if (near?.family) this._isAt(near);
       } else this.attach(id);
+      if (way === 3) __bao_stream(id, ADOPT, options.fd); // if it can be; the loop looks
       __bao_queue(id, ADOPT, options.fd * 4 + (way === 3 ? 2 : way), way === 3 ? 'taken' : undefined);
     }
     if (options.signal) {
@@ -347,7 +348,7 @@ class Socket extends Duplex {
         this.emit('ready');
       }
       this.emit('bao:open', bytes);
-      if (asked) __bao_queue(this.#id, MORE);
+      if (asked) askMore(this.#id);
       else if (!this.isPaused()) this.read(0); // to learn when the other side ends
     } else if (kind === TOLD.binary) {
       this.#asked = false;
@@ -400,7 +401,7 @@ class Socket extends Duplex {
     if (this.#asked || this.#rest) return;
     this.#asked = true;
     if (this.#lent) { this.#lent = false; this.#keep(); }
-    if (this.#open) __bao_queue(this.#id, MORE);
+    if (this.#open) askMore(this.#id);
   }
   // Runs it when there is a connection, or tells `callback` that there won't be one.
   #whenOpen(run, callback) {
@@ -427,8 +428,12 @@ class Socket extends Duplex {
     this.#sent += size;
     this.#flying += size;
     if (this.#over) this.#keep();
-    const done = () => { this.#flying -= size; if (this.#over) this.#keep(); };
-    writePiece(this.#id, PIECE.binary, data).then(() => { done(); this.#touch(); callback(); }, () => { done(); callback(this.destroyed ? null : systemError('Broken pipe', 'write')); });
+    sendPiece(this.#id, PIECE.binary, data, (ok) => {
+      this.#flying -= size;
+      if (this.#over) this.#keep();
+      if (ok) this.#touch();
+      callback(ok || this.destroyed ? null : systemError('Broken pipe', 'write'));
+    });
   }
   _final(callback) {
     if (this.connecting) return void this.#whenOpen(() => this._final(callback), () => callback());
@@ -438,7 +443,7 @@ class Socket extends Duplex {
     this.#ending = true;
     if (this.#over) this.#keep();
     const done = () => { if (this.#id === id) this.#ending = false; if (this.#over) this.#keep(); callback(); };
-    writePiece(this.#id, PIECE.end).then(done, done);
+    sendPiece(this.#id, PIECE.end, undefined, done);
   }
   // Nothing can come any more: only what is still being sent keeps the program alive.
   #over = false;
@@ -649,6 +654,7 @@ class Server extends EventEmitter {
   _take({ fd }) {
     if (typeof this.maxConnections === 'number' && this.#sockets.size >= this.maxConnections && !this.dropMaxConnection) return false;
     const id = nextId(), [peer, local] = [true, false].map((far) => { const at = nameOf(fd, far); return at?.family ? at : undefined; });
+    __bao_stream(id, ADOPT, fd);
     __bao_queue(id, ADOPT, fd * 4 + 2, 'taken');
     this.#arrived(id, fd, peer, local);
     return true;

@@ -1,6 +1,7 @@
 // What node:net's sockets do beyond sending bytes: addresses, a socket used twice, resets, names
 // looked up by the program, buffers of its own, and servers that turn connections away.
 import net from 'node:net';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 const listening = async (server, ...args) => { server.listen(...args); await once(server, 'listening'); return server.address().port; };
 
@@ -51,6 +52,35 @@ full.maxConnections = 0;
 full.on('drop', ({ remoteAddress, localPort }) => console.log('dropped', remoteAddress, localPort === full.address().port));
 await once(net.connect(await listening(full, 0, '127.0.0.1'), '127.0.0.1').resume(), 'close');
 full.close();
+
+// What is more than the system takes at once comes back whole, from a reader that pauses too, and while the
+// program always has an immediate waiting.
+const whole = (size, slow) => new Promise((done, fail) => {
+  const data = randomBytes(size), hash = (bytes) => createHash('sha256').update(bytes).digest('hex'), got = [];
+  const c = net.connect(port, '127.0.0.1').on('error', fail);
+  c.on('data', (piece) => { got.push(piece); if (slow && got.length % 3 === 0) { c.pause(); setTimeout(() => c.resume(), 1); } });
+  c.on('close', () => done(hash(Buffer.concat(got)) === hash(data)));
+  for (let at = 0; at < size; at += 300000) c.write(data.subarray(at, at + 300000));
+  c.end();
+});
+let busy = true;
+const goOn = () => { if (busy) setImmediate(goOn); };
+goOn();
+console.log(await Promise.all([whole(8e6, true), whole(8e6), whole(1), whole(65536), whole(65537, true)]));
+busy = false;
+// Every way to end one, some before they are connected.
+await Promise.all(Array.from({ length: 150 }, (_, i) => new Promise((done) => {
+  const c = net.connect(port, '127.0.0.1', () => { c.write('x'.repeat(i)); if (i % 3 === 0) c.destroy(); else if (i % 3 === 1) c.resetAndDestroy(); else c.end(); });
+  c.resume().on('error', () => {}).on('close', done);
+  if (i % 25 === 7) c.destroy();
+})));
+// A write that waits hears that the connection is given up, and one that nobody reads keeps no program alive.
+const stuck = net.createServer((socket) => socket.pause());
+const giving = net.connect(await listening(stuck, 0, '127.0.0.1'), '127.0.0.1').on('error', () => {});
+const told = new Promise((done) => giving.write(Buffer.alloc(3e7), () => done(giving.destroyed)));
+setTimeout(() => giving.destroy(), 20);
+console.log('given up', await told);
+stuck.close();
 echo.close();
 
 // It never answers, and the program does not wait for it.

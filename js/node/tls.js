@@ -485,7 +485,7 @@ class TLSSocket extends net.Socket {
   #put(bytes, callback) {
     this.#release();
     if (this.#parent) this.#parent.destroyed || !this.#parent.writable ? callback?.(this.destroyed ? null : Object.assign(new Error('write EPIPE'), { code: 'EPIPE', syscall: 'write' })) : this.#parent.write(Buffer.from(bytes.buffer), callback);
-    else super._write(Buffer.from(bytes.buffer), 'buffer', callback ?? (() => {}));
+    else super._write(Buffer.from(bytes.buffer), 'buffer', callback ? (error) => process.nextTick(callback, error) : () => {}); // never at once, as in Node
   }
 
   // What a step has to send waits until its events are told: whoever gives up then, as with a

@@ -1,7 +1,7 @@
 // Connections (core/sockets.ei): what the event loop tells of them, and WebSocket on top.
 const WRITE = 16, CONNECT = 17, UNLISTEN = 19, MORE = 20, RESECURE = 24;
 const PIECE = { binary: '0', text: '1', close: '2', ping: '3', end: '4', kill: '5', tune: '6' };
-const TOLD = { text: 1, binary: 2, closed: 3, opened: 4, failed: 5, accepted: 6, ended: 7, left: 8 };
+const TOLD = { text: 1, binary: 2, closed: 3, opened: 4, failed: 5, accepted: 6, ended: 7, left: 8, written: 9 };
 
 const connections = new Map(); // by id: what is told of it, as (kind, bytes)
 // Requests without an answer whose client may leave, by id: what to do then. It answers true if it
@@ -14,15 +14,36 @@ __bao_on_event((id, kind, bytes) => {
     if (!left?.()) departed.add(id);
     return;
   }
+  if (kind === TOLD.written) {
+    const done = unsent.get(id);
+    unsent.delete(id);
+    return done?.(!bytes.length);
+  }
   const told = connections.get(id);
   if (kind === TOLD.closed || kind === TOLD.failed) connections.delete(id);
   told?.(kind, bytes);
 });
 // Sends a piece; the promise settles when it is written.
 const writePiece = (id, kind, data) => operation(WRITE, id, kind, data);
-const dropConnection = (id, how) => __bao_queue(0, WRITE, id, PIECE.kill, how);
+// The same for a piece of a socket: `done(ok)` runs when it is written, at once if that is possible.
+const unsent = new Map(); // by id: what to run then
+const sendPiece = (id, kind, data, done) => {
+  const sent = __bao_stream(id, +kind, data); // host/streams.cpp
+  if (sent === undefined) writePiece(id, kind, data).then(() => done(true), () => done(false));
+  else if (sent) done(sent > 0);
+  else {
+    const stores = context.now;
+    unsent.set(id, (ok) => {
+      const before = context.now;
+      context.now = stores;
+      try { done(ok); } finally { context.now = before; }
+    });
+  }
+};
+const askMore = (id) => { if (__bao_stream(id, MORE) === undefined) __bao_queue(id, MORE); };
+const dropConnection = (id, how) => { if (__bao_stream(id, 5, how) === undefined) __bao_queue(0, WRITE, id, PIECE.kill, how); };
 // Changes how its socket works (bao_tune in host/bridge.cpp).
-const tuneConnection = (id, how) => __bao_queue(0, WRITE, id, PIECE.tune, how);
+const tuneConnection = (id, how) => { if (__bao_stream(id, 6, how) === undefined) __bao_queue(0, WRITE, id, PIECE.tune, how); };
 
 const closePayload = (code, reason) => {
   const text = __bao_encode(reason);
@@ -209,4 +230,4 @@ const publishTo = (topics, topic, data, except) => {
   return sent ? bytes.length : 0;
 };
 expose({ CloseEvent, WebSocket });
-Object.assign(internal, { connections, leaving, writePiece, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, MORE, RESECURE, readClose, nextId: () => ++lastOperation });
+Object.assign(internal, { connections, leaving, writePiece, sendPiece, askMore, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, MORE, RESECURE, readClose, nextId: () => ++lastOperation });

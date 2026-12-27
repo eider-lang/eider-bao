@@ -10,6 +10,7 @@
 //
 // Everything here belongs to one event loop and runs on its thread, except bao_direct_wake.
 #include "host.h"
+#include "streams.h"
 
 #include <algorithm>
 #include <array>
@@ -279,6 +280,10 @@ void look(Direct& d, int wait)
     int n = epoll_wait(d.epoll, events, 64, wait);
     for (int i = 0; i < n; i++) {
         int64_t slot = events[i].data.u64;
+        if (slot & kStream) {
+            streamHappened(slot, events[i].events);
+            continue;
+        }
         if (!slot) {
             uint64_t count;
             [[maybe_unused]] auto got = read(d.wake, &count, sizeof count);
@@ -439,11 +444,12 @@ using namespace bao;
 
 extern "C" {
 
-// Whether this event loop serves by itself: what wakes it from bao_direct_wait, or -1.
+// Whether this event loop answers requests by itself.
+bool bao_direct_alone() { return oneCPU; }
+
+// What wakes this event loop from bao_direct_wait; -1 if there are no descriptors for that.
 int32_t bao_direct_open()
 {
-    if (!oneCPU)
-        return -1;
     auto d = std::make_unique<Direct>();
     d->epoll = epoll_create1(EPOLL_CLOEXEC);
     d->wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
@@ -451,10 +457,15 @@ int32_t bao_direct_open()
     if (d->epoll < 0 || d->wake < 0 || epoll_ctl(d->epoll, EPOLL_CTL_ADD, d->wake, &event))
         return -1;
     direct = std::move(d);
+    openStreams(direct->epoll);
     return direct->wake;
 }
 
-void bao_direct_close() { direct = nullptr; }
+void bao_direct_close()
+{
+    closeStreams();
+    direct = nullptr;
+}
 
 // From any thread.
 void bao_direct_wake(int32_t wake)
@@ -502,14 +513,17 @@ void bao_direct_stop(int64_t server)
     }
 }
 
-// Answers a request, if one waits: then true, and it is to be called again.
-bool bao_direct_step()
+// Answers a request or does something for a stream, if one waits: then it is not 0, and to be called again.
+// See stepStreams for 2.
+int32_t bao_direct_step()
 {
     Direct& d = *direct;
-    if (d.ready.empty())
+    if (d.ready.empty() && !streamsReady())
         look(d, 0);
+    if (int stepped = stepStreams())
+        return stepped;
     if (d.ready.empty())
-        return false;
+        return 0;
     auto found = d.connections.find(d.ready.front());
     d.ready.pop_front();
     if (found != d.connections.end()) {
@@ -517,7 +531,7 @@ bool bao_direct_step()
         if (!found->second->id)
             serve(d, *found->second);
     }
-    return true;
+    return 1;
 }
 
 // Ends what has waited too long, and says when to come again.
@@ -556,7 +570,7 @@ int64_t bao_direct_due(int64_t at)
 void bao_direct_wait(int64_t until)
 {
     Direct& d = *direct;
-    if (!d.ready.empty() || !d.over.empty())
+    if (!d.ready.empty() || !d.over.empty() || streamsReady())
         return;
     if (!d.leaving.empty()) // one may have been noticed after bao_direct_due
         until = std::min(until, now() + kLook);
