@@ -161,6 +161,10 @@ $ tests/changed.sh      # the tests that your changes since origin/main can brea
 $ tests/test.sh         # bao's own tests, all of them
 ```
 
+Few tests, each with a reason: Node's own tests and the web platform tests come first, so ours are for
+what those do not see, such as bao's own APIs, its event loop and its mistakes of the past. A new
+check goes into the script that already covers its area; a new file is for an area that has none.
+
 CI also runs only the tests of what a push changed. Every night after a day with changes it runs all of
 them: bao's own, Node's (`tests/nodejs/run.sh`), the web platform tests, and packages from npm.
 

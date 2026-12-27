@@ -27,13 +27,7 @@ true hello
 28 [ 'line 0', 'line 1', 'line 2', 'last' ]
 "[0\r\n][lin][e ]"
 ENOENT
-gzip true true true
-deflate true true true
-deflateRaw true true true
-gzip true true true
-zstdCompress true true true
 "line 0\r\nline 1\r\nline 2\r\nlast" Z_DATA_ERROR Z_BUF_ERROR 907060870
-a message
 [ 0, null ] through a pipe
 [ null, 'SIGTERM' ] true SIGTERM
 [ 'ENOENT', 'spawn /no/such', 'spawn /no/such ENOENT' ]

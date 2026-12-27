@@ -1,4 +1,4 @@
-// Descriptors, file streams, compression, child processes and lines.
+// Descriptors, file streams, child processes and lines.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { exec, execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
@@ -40,20 +40,10 @@ try {
   console.log(JSON.stringify(part));
   console.log(await once(fs.createReadStream(at('none')), 'error').then(([e]) => e.code));
 
-  const data = Buffer.from('compress me, '.repeat(9000));
-  for (const [make, undo] of [['gzip', 'gunzip'], ['deflate', 'inflate'], ['deflateRaw', 'inflateRaw'], ['gzip', 'unzip'], ['zstdCompress', 'zstdDecompress']]) {
-    const small = await promisify(zlib[make])(data);
-    console.log(make, small.length < 2000, zlib[`${undo}Sync`](small).equals(data), (await promisify(zlib[undo])(zlib[`${make}Sync`](data))).equals(data));
-  }
   await pipeline(fs.createReadStream(at('lines')), zlib.createGzip(), fs.createWriteStream(at('gz')));
   let text = '';
   await pipeline(fs.createReadStream(at('gz')), zlib.createGunzip(), async (source) => { for await (const chunk of source) text += chunk; });
   console.log(JSON.stringify(text), failure(() => zlib.gunzipSync('not gzip at all'))[0], failure(() => zlib.gunzipSync(zlib.gzipSync('cut').subarray(0, 12)))[0], zlib.crc32('hello'));
-  const flushed = zlib.createDeflateRaw(), seen = [];
-  flushed.on('data', (chunk) => seen.push(chunk));
-  flushed.write('a message');
-  await new Promise((resolve) => flushed.flush(resolve));
-  console.log(String(zlib.inflateRawSync(Buffer.concat(seen), { finishFlush: zlib.constants.Z_SYNC_FLUSH })));
 
   const cat = spawn('cat');
   let through = '';

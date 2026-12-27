@@ -11,3 +11,10 @@ console.log(b.equals(Buffer.from('héllo wörld')), Buffer.compare(Buffer.from('
 const random = crypto.getRandomValues(new Uint32Array(4)); console.log(random.some((n) => n > 65535), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(crypto.randomUUID())); show(() => crypto.getRandomValues(new Float32Array(1))); show(() => crypto.getRandomValues(new Uint8Array(65537)));
 const o = { d: new Date(0), r: /x/gi, m: new Map([[{ k: 1 }, new Set([1])]]), a: [1, , 3], u: undefined, n: 1n, b: bytes(1, 2), e: new RangeError('r') }; o.self = o; const c = structuredClone(o);
 console.log(c.self === c, c.d instanceof Date, String(c.r), [...c.m][0][0].k, c.a.length, 1 in c.a, 'u' in c, c.n, c.b, c.e.name, c.e.message, c.e instanceof RangeError); show(() => structuredClone(() => {})); show(() => structuredClone({ s: Symbol('s') }));
+
+// Forms as the body of a message, with names that have to be quoted.
+const form = new FormData(); form.append('a "q"', 'line\nline'); form.append('f', new File(['\0\r\nx'], 'n"é.bin', { type: 'x/y' })); form.append('b', new Blob(['z'])); form.append('a', '1'); form.set('a', '2');
+const sent = new Response(form); const back = await sent.formData();
+console.log([...back.keys()], JSON.stringify(back.get('a "q"')), back.get('f').name, back.get('f').type, back.get('f').size, back.get('b').name, back.get('a'), /^multipart\/form-data; boundary=/.test(sent.headers.get('content-type')));
+console.log([...await new Response('a=1&a=%C3%A9+', { headers: { 'content-type': 'application/x-www-form-urlencoded' } }).formData()]);
+await new Response('x').formData().catch((e) => console.log(e.name));
