@@ -43,7 +43,8 @@ const members = {
     if (!headers?.length) return;
     if (this.complete) { this.rawTrailers = headers; this._trailers = this._trailersDistinct = null; } else {
       this.rawHeaders = headers;
-      this._headers = this._distinct = null;
+      if (this._headers) this._collect(headers, count, '_addHeaderLine', this._headers); // the program put some there
+      this._distinct = null;
     }
     this._count = count;
   },

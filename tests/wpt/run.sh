@@ -6,12 +6,12 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 commit=c8ec912ca5816233b6c5c548ce5090d91518f02c
 wpt=${BAO_WPT:-$HOME/.cache/bao-wpt}
-if [ "$(git -C "$wpt" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then
+if [ "$(git -C "$wpt" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -d "$wpt/web-locks" ]; then
   mkdir -p "$wpt"
   git -C "$wpt" init -q
   git -C "$wpt" sparse-checkout set --no-cone /resources /streams /url /encoding /compression /dom/abort /dom/events /fetch /FileAPI \
     /html/webappapis /hr-time /console /WebCryptoAPI /urlpattern /webmessaging /common /interfaces /xhr/formdata /xhr/resources /media \
-    /websockets /cors /tools
+    /websockets /cors /web-locks /tools
   git -C "$wpt" fetch -q --depth 1 --filter=blob:none https://github.com/web-platform-tests/wpt.git "$commit"
   git -C "$wpt" checkout -q "$commit"
 fi

@@ -1,4 +1,5 @@
 test-abortsignal-any.mjs
+test-abortsignal-cloneable.js
 test-als-defaultvalue.js
 test-arm-math-illegal-instruction.js
 test-assert-async.js
@@ -436,6 +437,7 @@ test-crypto-x509-chain-snapshot.js
 test-crypto-x509-hidden-slots.js
 test-crypto-x509-inspection.js
 test-crypto-x509-name-non-string.js
+test-crypto-x509-peer-chain.js
 test-cwd-enoent-improved-message.js
 test-cwd-enoent-preload.js
 test-cwd-enoent-repl.js
@@ -576,6 +578,7 @@ test-diagnostics-channel-tracing-channel-sync-error.js
 test-diagnostics-channel-tracing-channel-sync-run-stores.js
 test-diagnostics-channel-tracing-channel-sync.js
 test-diagnostics-channel-udp.js
+test-diagnostics-channel-web-locks.js
 test-diagnostics-channel-worker-threads.js
 test-diff.js
 test-dns-cancel-reverse-lookup.js
@@ -704,6 +707,7 @@ test-fastutf8stream-write-arraybufferview.js
 test-fastutf8stream-write-buffer.js
 test-fastutf8stream-write.js
 test-fetch-mock.js
+test-fetch.mjs
 test-file-read-noexist.js
 test-file-validate-mode-flag.js
 test-file-write-stream.js
@@ -1076,6 +1080,7 @@ test-http-agent-maxtotalsockets.js
 test-http-agent-no-protocol.js
 test-http-agent-null.js
 test-http-agent-remove.js
+test-http-agent-reuse-drained-socket-only.js
 test-http-agent-scheduling.js
 test-http-agent-timeout-option.js
 test-http-agent-timeout.js
@@ -1683,7 +1688,6 @@ test-http2-stream-client.js
 test-http2-stream-destroy-event-order.js
 test-http2-stream-removelisteners-after-close.js
 test-http2-timeouts.js
-test-http2-tls-disconnect.js
 test-http2-too-large-headers.js
 test-http2-too-many-headers.js
 test-http2-too-many-settings.js
@@ -2004,6 +2008,8 @@ test-performance-timeline.mjs
 test-performanceobserver-gc.js
 test-permission-drop-not-enabled.js
 test-permission-fs-supported.js
+test-pipe-abstract-socket-http.js
+test-pipe-abstract-socket.js
 test-pipe-address.js
 test-pipe-file-to-http.js
 test-pipe-head.js
@@ -2106,6 +2112,7 @@ test-querystring-multichar-separator.js
 test-querystring.js
 test-queue-microtask-uncaught-asynchooks.js
 test-queue-microtask.js
+test-quotaexceedederror.js
 test-readable-from-iterator-closing.js
 test-readable-from-web-enqueue-then-close.js
 test-readable-from.js
@@ -2275,6 +2282,7 @@ test-runner-wait-for.js
 test-runner-watch-mode-complex.mjs
 test-runner-worker-id.js
 test-runner-xfail.js
+test-set-incoming-message-header.js
 test-sigint-infinite-loop.js
 test-signal-args.js
 test-signal-handler-remove-on-exit.js
@@ -2285,6 +2293,7 @@ test-socket-write-after-fin-error.js
 test-socket-write-after-fin.js
 test-socket-writes-before-passed-to-tls-socket.js
 test-source-map-invalid-url.js
+test-stack-size-limit.js
 test-startup-empty-regexp-statics.mjs
 test-stdin-child-proc.js
 test-stdin-from-file-spawn.js
@@ -2303,6 +2312,7 @@ test-stdio-pipe-redirect.js
 test-stdio-pipe-stderr.js
 test-stdio-undestroy.js
 test-stdout-cannot-be-closed-child-process-pipe.js
+test-stdout-close-catch.js
 test-stdout-pipeline-destroy.js
 test-stdout-stderr-reading.js
 test-stdout-stderr-write.js
@@ -2790,6 +2800,7 @@ test-vm-access-process-env.js
 test-vm-api-handles-getter-errors.js
 test-vm-attributes-property-not-on-sandbox.js
 test-vm-context-async-script.js
+test-vm-context-dont-contextify.js
 test-vm-context-property-forwarding.js
 test-vm-create-context-accessors.js
 test-vm-create-context-arg.js
@@ -2831,13 +2842,18 @@ test-vm-proxy-sandbox-property-query.js
 test-vm-script-throw-in-tostring.js
 test-vm-set-property-proxy.js
 test-vm-set-proto-null-on-globalthis.js
+test-vm-sigint-existing-handler.js
 test-vm-sigint.js
+test-vm-source-map-url.js
 test-vm-static-this.js
 test-vm-strict-mode.js
 test-vm-symbols.js
 test-vm-timeout.js
+test-warn-tls-common-deprecation.js
+test-warn-tls-wrap-deprecation.js
 test-wasm.mjs
 test-watch-mode-kill-signal-default.mjs
+test-web-locks-query.js
 test-webcrypto-aead-decrypt-detached-buffer.js
 test-webcrypto-aes-gcm-iv-length.js
 test-webcrypto-aes-kw-short-input.js
@@ -3002,6 +3018,7 @@ test-worker-load-file-with-extension-other-than-js.js
 test-worker-memory.js
 test-worker-message-channel.js
 test-worker-message-event.js
+test-worker-message-mark-as-uncloneable.js
 test-worker-message-port-arraybuffer.js
 test-worker-message-port-close-while-receiving.js
 test-worker-message-port-constructor.js

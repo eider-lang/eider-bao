@@ -156,6 +156,7 @@ GlobalObject* createGlobalObject(JSC::VM&);
 void printError(JSC::JSGlobalObject*, JSC::JSValue);
 // Whether the program listens for such errors (process.on) and has been told of this one.
 [[noreturn]] void abortProgram();
+inline int outputError = 0; // why standard output could not be written, when that was found out between two writes
 bool abortsOnError(); // --abort-on-uncaught-exception
 bool programHandles(JSC::JSGlobalObject*, JSC::JSValue, JSC::JSPromise* = nullptr, bool late = false);
 

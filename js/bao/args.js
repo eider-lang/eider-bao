@@ -76,7 +76,7 @@ const checkUse = ({ name, rawName, value, inlineValue }, options, allowPositiona
 
 const parseArgs = (config = {}) => {
   // The words of `bao -e code words` start one earlier.
-  const args = own(config, 'args') ?? process.argv.slice(evaluated ? 1 : 2), strict = own(config, 'strict') ?? true;
+  const args = own(config, 'args') ?? process.argv.slice(evaluated && process.argv[1] !== '-' ? 1 : 2), strict = own(config, 'strict') ?? true;
   const allowPositionals = own(config, 'allowPositionals') ?? !strict, tokensToo = own(config, 'tokens') ?? false, allowNegative = own(config, 'allowNegative') ?? false;
   const options = own(config, 'options') ?? { __proto__: null };
   if (!Array.isArray(args)) throw check.invalidType('args', 'Array', args);

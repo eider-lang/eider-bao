@@ -552,6 +552,12 @@ int64_t bao_worker_end()
         for (int64_t id : mine)
             closeEnd(id);
         s.inbox.clear();
+        if (auto main = threads.find(0); main != threads.end()) { // js/locks.js gives its locks to others
+            Message ended;
+            ended.channel = "%";
+            main->second->inbox.push_back(WTF::move(ended));
+            wake(*main->second);
+        }
     }
     dropEngine();
     for (int fd : s.files)

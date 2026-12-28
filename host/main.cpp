@@ -418,6 +418,7 @@ int main(int argc, char** argv)
     if (arguments.size() == 2 && arguments[0] == "--write-bytecode")
         bao::finish(writeBytecode(arguments[1]));
     bool watch = false, eval = false, print = false, check = false, interactive = false, tests = false;
+    bool dash = false; // the program comes from standard input because `-` says so
     std::string env = node ? "-" : ""; // which `.env` files to read
     size_t at = 0;
     std::string code;
@@ -468,7 +469,7 @@ int main(int argc, char** argv)
         }
         if (option == "-") {
             code = readInput();
-            eval = true;
+            eval = dash = true;
             at++;
             break;
         }
@@ -552,6 +553,10 @@ int main(int argc, char** argv)
         if (option.starts_with("--unhandled-rejections=") && std::find(std::begin(kModes), std::end(kModes), std::string_view(option).substr(23)) == std::end(kModes))
             misuse("invalid value for --unhandled-rejections");
     }
+    if (print && given("--input-type=module")) {
+        fprintf(stderr, "%s: --print cannot be used with ESM input\n", called.c_str());
+        return 9;
+    }
     if (print)
         code = "__bao_internal.printed((" + code + "\n))";
     if (interactive) {
@@ -598,6 +603,8 @@ int main(int argc, char** argv)
         char here[4096];
         bao::state().evalPath = std::string(getcwd(here, sizeof here) ? here : "") + "/[eval].tsx";
         bao::state().evalSource = std::move(code);
+        if (dash)
+            rest.insert(rest.begin(), "-"); // it is in process.argv, as in Node
         runProgram("[eval].tsx", std::move(rest));
     }
     if (command.empty())

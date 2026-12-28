@@ -48,7 +48,8 @@ void finish(int code)
 {
     // Eider's runtime threads and the engine's are still alive: leave without running
     // static destructors under them.
-    fflush(stdout);
+    if (fflush(stdout))
+        outputError = errno;
     fflush(stderr);
     restoreTerminal();
     _exit(code);
@@ -148,7 +149,8 @@ template<typename Work> static void turn(const Work& work)
     checkRejections();
     if (s.ticks)
         settle(vm);
-    fflush(stdout);
+    if (fflush(stdout))
+        outputError = errno;
 }
 
 void start(const char* file)

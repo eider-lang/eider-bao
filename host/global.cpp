@@ -950,7 +950,7 @@ JSC_DEFINE_HOST_FUNCTION(coverage, (JSGlobalObject* globalObject, CallFrame*))
     RELEASE_AND_RETURN(scope, JSValue::encode(constructArray(globalObject, static_cast<ArrayAllocationProfile*>(nullptr), all)));
 }
 
-// __bao_require_module(path, actual): the namespace of an ES module, loaded and run now. Promise
+// __bao_require_module(path or data: URL, actual): the namespace of an ES module, loaded and run now. Promise
 // reactions that are waiting run too, as loading a module takes a few of them.
 JSC_DEFINE_HOST_FUNCTION(requireModule, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -958,7 +958,7 @@ JSC_DEFINE_HOST_FUNCTION(requireModule, (JSGlobalObject* globalObject, CallFrame
     auto scope = DECLARE_THROW_SCOPE(vm);
     std::string path = bytesOf(globalObject, callFrame->argument(0));
     RETURN_IF_EXCEPTION(scope, { });
-    String key = URL::fileURLWithFileSystemPath(fromUTF8(path)).string();
+    String key = path.starts_with("data:") ? fromUTF8(path) : URL::fileURLWithFileSystemPath(fromUTF8(path)).string();
     if (callFrame->argument(1).isTrue())
         key = makeString(key, kActual);
     auto* promise = JSC::importModule(globalObject, Identifier::fromString(vm, key), Identifier::fromString(vm, emptyString()), nullptr, nullptr);
@@ -989,7 +989,7 @@ JSC_DEFINE_HOST_FUNCTION(write, (JSGlobalObject* globalObject, CallFrame* callFr
     RETURN_IF_EXCEPTION(scope, { });
     errno = 0;
     fwrite(bytes.data(), 1, bytes.size(), out);
-    int error = ferror(out) ? errno ? errno : EIO : 0;
+    int error = ferror(out) ? errno ? errno : out == stdout && outputError ? outputError : EIO : 0;
     clearerr(out);
     return JSValue::encode(jsNumber(error)); // 0, or why it could not be written
 }

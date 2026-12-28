@@ -107,7 +107,7 @@ pub fn plain(how: List[u8]) -> bool {
 fn through(join: Join, ready: sync.Lock[Map[i64, Answer]]) -> transport.Acceptor uses io, net, clock {
     transport.Acceptor(|s: i32| -> Result[transport.Transport, String] {
         let back: chan.Channel[Over] = chan.bounded(1)
-        join(s, net.text(net.peer_addr(s)?), back)
+        join(s, sockets.shown(net.peer_addr(s)?), back)
         match back.recv(time.never()) {
             chan.Value(o) => {
                 if o.send.len() > 0 && !sock.send_by(s, o.send, time.after(time.seconds(10))) { return Err(String.from("the client does not read")) }
@@ -252,7 +252,10 @@ fn response(q: http.Request, a: Answer, tell: sockets.Tell, settle: sockets.Sett
 /// Listens on an address, so that `Bao.serve` can answer the real port at once: the socket times
 /// 65536 plus the port.
 pub fn listen(host: List[u8], port: i32) -> Result[i64, String] uses io, net {
-    let a = if host.len() > 0 && host[0] == 47 { net.unix(host) } else { net.parse(host, port)? }
+    let a = match sockets.unix(host) {
+        Some(path) => path,
+        None => net.parse(host, port)?,
+    }
     let s = net.listener(a, true)?
     Ok(s as i64 * 65536 + net.local_addr(s)?.port as i64)
 }

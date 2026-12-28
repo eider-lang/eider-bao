@@ -37,6 +37,7 @@ const systemError = (message, syscall, fields) => {
 // The path of a Unix socket as the system gets it. One that is too long for a socket only
 // because of the directory is given by way of that directory.
 const socketPath = (path) => {
+  if (path[0] === '\0') { if (Buffer.byteLength(path) > 108) throw new Error('invalid argument'); return `\x01${path.slice(1)}`; } // one without a file
   if (path.startsWith('/')) { if (Buffer.byteLength(path) > 107) throw new Error('invalid argument'); return path; }
   const full = require('path').resolve(path);
   return Buffer.byteLength(full) > 107 ? `/proc/self/cwd/${path}` : full;
@@ -189,7 +190,7 @@ class Socket extends Duplex {
     optional(options.host, check.string, 'options.host');
     const host = String(options.path ?? options.host ?? 'localhost');
     // The parts below end with a NUL, and a name does not start with a control character.
-    if (/^[\x01-\x1f]|\0/.test(host)) throw check.invalidValue(options.path === undefined ? 'options.host' : 'options.path', host, 'must be a string without null bytes');
+    if (/^[\x01-\x1f]|\0/.test(options.path?.[0] === '\0' ? host.slice(1) : host)) throw check.invalidValue(options.path === undefined ? 'options.host' : 'options.path', host, 'must be a string without null bytes');
     const { localAddress, localPort } = options;
     if (localAddress && !isIP(localAddress)) throw check.make(TypeError, 'ERR_INVALID_IP_ADDRESS', `Invalid IP address: ${localAddress}`);
     optional(localPort, check.number, 'options.localPort');
@@ -597,6 +598,7 @@ class Server extends EventEmitter {
     if (callback) this.once('listening', callback);
     this.#id = nextId();
     this.#closing = false;
+    if (options.path?.[0] === '\0' && options.port === undefined && (options.readableAll || options.writableAll)) throw check.invalidValue('options', options, 'can not set readableAll or writableAllt to true when path is abstract unix socket');
     const { listen } = told, { clusterServer } = globalThis.__bao_internal;
     if (listen.hasSubscribers) listen.asyncStart.publish({ server: this, options });
     const failed = (error) => {
@@ -757,7 +759,8 @@ const checkListen = (options, args) => {
   if (path !== undefined) { if (typeof path !== 'string') wrong(); return; }
   if (!('port' in options)) wrong('must have the property "port" or "path"');
 };
-const bind = ({ port, host, path, reusePort, fd, readableAll, writableAll }, open) => {
+const bind = (options, open) => {
+  let { port, host, path, reusePort, fd, readableAll, writableAll } = options;
   if (typeof port === 'number' || typeof port === 'string') path = undefined;
   if (fd !== undefined) {
     try {

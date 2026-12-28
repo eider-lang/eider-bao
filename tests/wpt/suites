@@ -81,3 +81,4 @@ WebCryptoAPI
 !compression/decompression-brotli
 # depends on the version of ICU
 !url/IdnaTestV2
+web-locks

@@ -483,7 +483,7 @@ const applyOptions = (options) => {
 const preload = (options) => {
   const load = requireFrom(`${currentFolder()}/_`);
   internal.preloading = true;
-  options.forEach((option, i) => { const name = /^(?:-r|--require|--import)$/.test(option) ? options[i + 1] : /^--(?:require|import)=(.*)$/s.exec(option)?.[1]; if (name) load(name.startsWith('file:') ? requireBuiltin('url').fileURLToPath(name) : name); });
+  options.forEach((option, i) => { const name = /^(?:-r|--require|--import)$/.test(option) ? options[i + 1] : /^--(?:require|import)=(.*)$/s.exec(option)?.[1]; if (name?.startsWith('data:')) __bao_require_module(name); else if (name) load(name.startsWith('file:') ? requireBuiltin('url').fileURLToPath(name) : name); });
   internal.preloading = false;
 };
 
@@ -757,7 +757,7 @@ const process = {
     return missing.has(found) ? undefined : found;
   },
   config: Object.freeze({ target_defaults: Object.freeze({}), variables: Object.freeze({ node_module_version: Number(VERSIONS.modules) }) }),
-  features: { inspector: false, debug: false, uv: false, ipv6: true, tls_alpn: true, tls_sni: true, tls_ocsp: false, tls: true, openssl_is_boringssl: false, cached_builtins: true, require_module: true, dtls: false, quic: false, typescript: 'transform' }, allowedNodeEnvironmentFlags: new Set(), report: {},
+  features: { inspector: false, debug: false, uv: false, ipv6: true, tls_alpn: true, tls_sni: true, tls_ocsp: false, tls: true, openssl_is_boringssl: false, cached_builtins: true, require_module: true, dtls: false, quic: false, typescript: 'transform' }, allowedNodeEnvironmentFlags: new Set(), get report() { return requireBuiltin('bao:report'); },
   emitWarning(warning, type, code, above) {
     if (process.noDeprecation && type === 'DeprecationWarning') return;
     let detail;
@@ -892,9 +892,10 @@ class Navigator {
   get language() { return this.languages[0]; }
   get languages() { return Object.freeze([Intl.DateTimeFormat().resolvedOptions().locale || 'en-US']); }
   get platform() { return `Linux ${process.arch === 'x64' ? 'x86_64' : process.arch}`; }
+  get locks() { return internal.locks; }
   get userAgent() { return `Bao/${VERSIONS.bao}`; }
 }
-for (const name of ['hardwareConcurrency', 'language', 'languages', 'platform', 'userAgent']) Object.defineProperty(Navigator.prototype, name, { enumerable: true });
+for (const name of ['hardwareConcurrency', 'language', 'languages', 'locks', 'platform', 'userAgent']) Object.defineProperty(Navigator.prototype, name, { enumerable: true });
 expose({ Navigator });
 const theNavigator = new Navigator(internal);
 Object.defineProperty(globalThis, 'navigator', { get: () => theNavigator, configurable: true });

@@ -84,13 +84,13 @@ run on the server and in the browser.
 - **CommonJS.** `require`, `module` and `exports`, from the same resolver; ES modules can import
   CommonJS ones with their named exports, and `require` loads ES modules that have no top-level
   `await`. Tools can hook in as in Node, through `Module._load`, `Module._resolveFilename`,
-  `require.extensions` and `module._compile`; `module.registerHooks` is missing. Native addons
+  `require.extensions` and `module._compile`; `module.register` and `module.registerHooks` are missing. Native addons
   (`.node`) do not load.
 - **Web APIs.** `fetch` (also of `data:` and `blob:` URLs), `Request`, `Response`, `Headers`,
   `FormData`, `Blob`, `File`, `URL`, `URLSearchParams`, `URLPattern`, the streams with their byte
   streams, `CompressionStream`, `TextEncoder`, `TextDecoder` with all encodings of the web,
   `AbortController`, events, `structuredClone`, `performance`, timers, `console`, `MessageChannel`,
-  `BroadcastChannel`, `WebSocket`, `navigator`, `reportError` and `crypto` with `crypto.subtle`. The body of a
+  `BroadcastChannel`, `WebSocket`, `navigator` with its `locks`, `reportError` and `crypto` with `crypto.subtle`. The body of a
   `fetch` response is read as it comes; that of a request is sent whole. `tests/wpt/run.sh` runs
   the web platform tests, with their own server: 95% pass, which is the level agreed on, and `tests/wpt/expected.json` lists the rest, such as
   the curves X448 and Ed448.
@@ -113,12 +113,12 @@ run on the server and in the browser.
 - **`node:` modules:** `http`, `https`, `net`, `tls`, `fs`, `child_process`, `stream`, `zlib`, `crypto`,
   `readline`, `repl`, `dns`, `dgram`, `http2`, `domain` and most of the smaller ones. Express, Fastify, Koa, `ws`, Socket.IO, axios, got
   and undici give the same results as on Node. How many of Node's own tests pass for each module is in
-  [RESULTS.md](tests/nodejs/RESULTS.md). Missing:
+  [RESULTS.md](tests/nodejs/RESULTS.md), and why the others do not in [left](tests/nodejs/left). Missing:
   the experimental ZIP archives of `zlib`. `tls` and `https` speak TLS 1.2 and 1.3 (and older
   versions when asked to), with sessions that go on, keys known to both sides, and several certificates on a
   server (SNI), also on a connection that is open (STARTTLS). They have no renegotiation and no Diffie-Hellman
   over finite fields (`DHE-` ciphers), and such shared keys only up to TLS 1.2. `fetch` speaks TLS 1.2 and 1.3, `Bao.serve` TLS 1.3 only.
-  `fs` has all of Node's functions but the class `Utf8Stream`. `node:http` speaks strict HTTP/1.1 over `node:net` on both sides; `--max-http-header-size` and
+  `fs` has all of Node's functions. `node:http` speaks strict HTTP/1.1 over `node:net` on both sides; `--max-http-header-size` and
   `--insecure-http-parser` work as in Node. `crypto` has no X448 or Ed448 keys, and reads no
   PKCS #12 files sealed with RC2 or RC4. Post-quantum keys (ML-DSA and ML-KEM) are only in `crypto.subtle`, which has
   the other algorithms of Node but Argon2, X448, Ed448 and the hybrids of ML-KEM.

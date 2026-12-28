@@ -227,7 +227,8 @@ const cloneWith = (value, transfer) => {
       if (v instanceof MessagePort || isHandle(v) || isStream(v)) wrong('Object that needs transfer was found in message but not listed in transferList');
       if (isWasm(v)) return keep(v);
       if (v instanceof Promise || v instanceof WeakMap || v instanceof WeakSet || v instanceof WeakRef) refuse(Object.prototype.toString.call(v));
-      if (!(v instanceof DOMException)) for (let p = prototype; p; p = Object.getPrototypeOf(p)) if (platform.has(p)) refuse(Object.prototype.toString.call(v));
+      const { constructor } = v, isInstance = !(Object.hasOwn(v, 'constructor') && typeof constructor === 'function' && constructor.prototype === v); // and not a class's prototype
+      if (isInstance && !(v instanceof DOMException)) for (let p = prototype; p; p = Object.getPrototypeOf(p)) if (platform.has(p)) refuse(Object.prototype.toString.call(v));
     }
     const copy = keep(Array.isArray(v) ? new Array(v.length) : {});
     for (const key of Object.keys(v)) if (Object.hasOwn(v, key)) Object.defineProperty(copy, key, { value: clone(v[key]), writable: true, enumerable: true, configurable: true });

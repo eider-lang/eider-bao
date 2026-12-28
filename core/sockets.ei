@@ -343,10 +343,20 @@ fn quietly(r: Result[bool, String]) {}
 /// The address of our end.
 pub fn near(s: i32) -> List[u8] uses net { named(net.local_addr(s)) }
 
+// An address as text. A socket without a file has zero bytes in its name, which end a piece of what
+// JavaScript is told.
+pub fn shown(at: net.Addr) -> List[u8] {
+    let mut text = net.text(at)
+    for i in 0..text.len() {
+        if text[i] == 0 { text[i] = 1 }
+    }
+    text
+}
+
 // The address as text, or nothing.
 fn named(a: Result[net.Addr, String]) -> List[u8] {
     match a {
-        Ok(at) => net.text(at)
+        Ok(at) => shown(at)
         Err(_) => List.new()
     }
 }
@@ -621,9 +631,20 @@ fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.Transpor
     Ok((t, note))
 }
 
+/// The address of a Unix socket if the name is one: a path, or for one without a file the byte 1
+/// and its name.
+pub fn unix(name: List[u8]) -> Option[net.Addr] {
+    if name.len() == 0 { return None }
+    if name[0] == 47 { return Some(net.unix(name)) }
+    if name[0] != 1 { return None }
+    let mut hidden: List[u8] = List[0]
+    bytes.append(inout hidden, bytes.slice(name, 1, name.len()))
+    Some(net.unix(hidden))
+}
+
 fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transport, String] uses net, io, fs, clock {
     let dl = time.after(time.seconds(120))
-    if parts[0].len() > 0 && parts[0][0] == 47 { return Ok(client.connect(net.unix(parts[0]), dl)?.transport()) }
+    if let Some(path) = unix(parts[0]) { return Ok(client.connect(path, dl)?.transport()) }
     let mut connector: Option[transport.Connector] = None
     if parts[1].len() > 0 {
         let protocols = if parts[4].len() > 0 { bytes.split(parts[4], 1) } else { List.new() }
@@ -701,7 +722,7 @@ pub fn accept(socket: i32, stop: task.Token, accepted: fn(i32, List[u8]) -> ()) 
         match net.accept(socket, true) {
             Ok(Some(a)) => {
                 quietly(net.set_option(a.fd, net.NODELAY, 1))
-                accepted(a.fd, net.text(a.peer))
+                accepted(a.fd, shown(a.peer))
             }
             Ok(None) => {}
             Err(_) => { time.sleep_ms(10) } // too many open files, for one
@@ -713,7 +734,7 @@ pub fn accept(socket: i32, stop: task.Token, accepted: fn(i32, List[u8]) -> ()) 
         match net.accept(socket, true) {
             Ok(Some(a)) => {
                 quietly(net.set_option(a.fd, net.NODELAY, 1))
-                accepted(a.fd, net.text(a.peer))
+                accepted(a.fd, shown(a.peer))
             }
             _ => { return }
         }

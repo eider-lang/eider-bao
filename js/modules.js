@@ -381,7 +381,9 @@ Object.assign(internal, { followers, requireFrom, requireOf, requireBuiltin, req
 // Code that is not in a file is a module, and has `require` too, as in Node.
 internal.webCrypto = crypto; // node:crypto takes its name below
 const evaluated = __bao_system('eval');
-if (evaluated && !process.argv[1]?.startsWith('data:')) {
+const fromData = process.argv[1]?.startsWith('data:');
+if (evaluated && !internal.worker && /\[eval\]\.tsx$/.test(process.argv[1])) process.argv.splice(1, 1); // as in Node, the arguments come first
+if (evaluated && !fromData && !process.execArgv.includes('--input-type=module')) {
   Object.defineProperty(globalThis, 'require', { value: requireFrom(evaluated), writable: true, configurable: true });
   // And the modules of Node by their names, but not in workers.
   for (const name of internal.worker ? [] : requireBuiltin('module').builtinModules) {

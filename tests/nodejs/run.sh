@@ -6,7 +6,7 @@
 #   LIST=file tests/nodejs/run.sh          only those that are in the file
 #   tests/nodejs/run.sh --all [regex]        every test, those that fail too, and how many pass for
 #                                            each module; writes `passing` and RESULTS.md again when
-#                                            there is no regex
+#                                            there is no regex. `left` has the reason for each that fails
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 version=v26.14.0
@@ -24,15 +24,9 @@ out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 export out bao=${BAO:-$here/../../build/bao} limit=${LIMIT:-20}
 bao=$(realpath "$bao")
 cd "$tests/test/parallel"
-# Some that pass only most of the time are not in the list: test-http-writable-true-after-close.js (which of
-# two connections is heard first is up to threads here), test-net-write-after-close.js (a socket hears a
-# little later than in Node that its own end has gone out) and test-tls-fast-writing.js (it expects one
-# piece of data before the other end sees `drain`),
-# and test-tls-use-after-free-regression.js (a client that breaks off takes requests with it that the server
-# has not read yet).
 # Those about Node's insides, its options and V8 say nothing of bao.
 if [ -n "$all" ]; then
-  ls | grep -E '^test-.*\.m?js$' | while read -r f; do grep -qE 'internal/|internalBinding|expose.internals|allow-natives|Flags:.*--(experimental|permission|test|inspect|v8|harmony|stack|max|no-)|%[A-Z][a-zA-Z]+\(|expose_gc|expose-gc|getHeapSnapshot' "$f" || echo "$f"; done
+  ls | grep -E '^test-.*\.m?js$' | while read -r f; do grep -qE 'internal/|internalBinding|expose.internals|allow-natives|Flags:.*--(experimental|permission|test|inspect|v8|harmony|stack|max|no-)|%[A-Z][a-zA-Z]+\(|expose_gc|expose-gc|getHeapSnapshot' "$f" || echo "$f"; done | cat - "$here/passing" | LC_ALL=C sort -u
 elif [ -n "${LIST:-}" ]; then grep -xFf "$LIST" "$here/passing"
 else cat "$here/passing"; fi | grep -E "${1:-.}" > "$out/list"
 # Each in a process namespace of its own where that is allowed, so that nothing stays behind.
@@ -67,7 +61,8 @@ trap 'kill $guard 2>/dev/null; rm -rf "$out"' EXIT
 awk '{ print $0, NR }' "$out/list" | xargs -P "${JOBS:-$(nproc)}" -L 1 bash -c 'one "$0" "$1"' 2>/dev/null
 passed=$(grep -c '^0 ' "$out/results") failed=$(grep -vc '^\(0\|skip\) ' "$out/results")
 if [ -n "$all" ]; then
-  [ -z "${1:-}" ] && grep '^0 ' "$out/results" | cut -d' ' -f2 | grep -vxE 'test-net-write-after-close.js|test-tls-fast-writing.js' | LC_ALL=C sort > "$here/passing"
+  sed -n '/^# They pass/,/^$/p' "$here/left" | grep '^test' > "$out/unsteady"
+  [ -z "${1:-}" ] && { grep '^0 ' "$out/results" | cut -d' ' -f2; grep '^skip ' "$out/results" | cut -d' ' -f2 | grep -xFf "$here/passing"; } | grep -vxFf "$out/unsteady" | LC_ALL=C sort > "$here/passing"
   # For each module, by the names of the tests.
   table=$(sort -k2 "$out/results" | awk '
     BEGIN {
@@ -82,8 +77,11 @@ if [ -n "$all" ]; then
     sed -E 's/^(.*) ([0-9]+) ([0-9]+) ([0-9]+)$/| \1 | \2 | \3 | \4 % |/')
   echo "$table"
   [ -z "${1:-}" ] && printf '# %s\n\n%s\n\n| Module | Pass | Tests | |\n|---|--:|--:|--:|\n%s\n| **all** | %s | %s | %s %% |\n' "Node's own tests on bao" \
-    "Node $version's \`test/parallel\`, without the tests that need Node's internals or its experimental options, and those that skip themselves. \`tests/nodejs/run.sh --all\` writes this; the ones that pass are in \`passing\`, and CI runs them." \
+    "Node $version's \`test/parallel\`, without the tests that need Node's internals or its experimental options, and those that skip themselves. \`tests/nodejs/run.sh --all\` writes this; the ones that pass are in \`passing\`, and CI runs them. \`left\` has the reason for each of the others." \
     "$table" "$passed" "$((passed + failed))" "$((100 * passed / (passed + failed)))" > "$here/RESULTS.md"
+  grep -v '^#' "$here/left" | grep . | LC_ALL=C sort > "$out/left"
+  grep -v '^\(0\|skip\) ' "$out/results" | cut -d' ' -f2 | LC_ALL=C sort | LC_ALL=C comm -23 - "$out/left" | sed 's/$/ fails, and has no reason in `left`/'
+  grep '^0 ' "$out/results" | cut -d' ' -f2 | LC_ALL=C sort | LC_ALL=C comm -12 - "$out/left" | grep -vxFf "$out/unsteady" | sed 's/$/ passes, but is in `left`/'
   echo "$passed pass, $failed fail, $(grep -c '^skip ' "$out/results") skip themselves"
   exit 0
 fi

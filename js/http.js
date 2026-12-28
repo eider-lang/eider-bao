@@ -720,7 +720,7 @@ const nextOf = (location, url) => {
   return next;
 };
 
-const fetch = async (input, init) => {
+const doFetch = async (input, init) => {
   const request = new Request(input, init), { redirect, integrity } = request, signal = signalOf(request);
   let url = new URL(request.url), { method } = request;
   if (signal?.aborted) { dropBody(request, signal.reason); throw signal.reason; }
@@ -831,6 +831,7 @@ const fetch = async (input, init) => {
   }
   return response;
 };
+const fetch = function fetch(input, init = undefined) { return doFetch(input, init); }; // not an async function, as in Node
 // A response that is dropped without being read gives its connection back.
 const unread = new FinalizationRegistry((id) => __bao_queue(id, ABORT));
 listAll(Blob, File, FormData, Headers, Body, Request, Response);

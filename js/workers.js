@@ -51,7 +51,8 @@ const pack = ({ data, ports }) => {
   return [text, buffers];
 };
 // ---- Streams that are moved: what one end does, a pair of ports tells the other
-const isStream = (one) => one instanceof ReadableStream || one instanceof WritableStream || one instanceof TransformStream;
+const isStream = (one) => one instanceof ReadableStream || one instanceof WritableStream || one instanceof TransformStream || movableSignals.has(one);
+const movableSignals = internal.movableSignals = new WeakSet(); // AbortSignals that node:util lets go too; the one here stays in use
 const streamPorts = new WeakMap(); // of streams that have come this way: what they are and their ports, for `pack`
 const passOn = (port, type, value) => { try { port.postMessage({ type, value }); } catch (error) { port.postMessage({ type: 'error', value: error }); throw error; } };
 const readableFrom = (port) => {
@@ -89,14 +90,28 @@ const writableFrom = (port) => {
     abort(reason) { try { passOn(port, 'error', reason); } finally { over(); } },
   });
 };
+const signalFrom = (port, aborted, reason) => {
+  if (aborted) return AbortSignal.abort(reason);
+  const controller = new AbortController();
+  port.onmessage = ({ data }) => { controller.abort(data); port.close(); };
+  port.unref();
+  return controller.signal;
+};
 const streamFrom = (kind, ports) => {
-  const stream = kind === 'readable' ? readableFrom(ports[0]) : kind === 'writable' ? writableFrom(ports[0]) : internal.transformOf(readableFrom(ports[0]), writableFrom(ports[1]));
+  const stream = kind === 'signal' ? signalFrom(...ports) : kind === 'readable' ? readableFrom(ports[0]) : kind === 'writable' ? writableFrom(ports[0]) : internal.transformOf(readableFrom(ports[0]), writableFrom(ports[1]));
+  if (kind === 'signal') movableSignals.add(stream);
   streamPorts.set(stream, [kind, ...ports]);
   return stream;
 };
 const moveStream = (stream) => {
   const give = (readable) => { const { port1, port2 } = new MessageChannel(); readable.pipeTo(writableFrom(port1)).catch(() => {}); return port2; };
   const take = (writable) => { const { port1, port2 } = new MessageChannel(); readableFrom(port1).pipeTo(writable).catch(() => {}); return port2; };
+  if (stream instanceof AbortSignal) {
+    if (stream.aborted) return streamFrom('signal', [null, true, stream.reason]);
+    const { port1, port2 } = new MessageChannel();
+    onAbort(stream, () => port1.postMessage(stream.reason));
+    return streamFrom('signal', [port2, false]);
+  }
   if (stream instanceof ReadableStream) return streamFrom('readable', [give(stream)]);
   if (stream instanceof WritableStream) return streamFrom('writable', [take(stream)]);
   return streamFrom('transform', [give(stream.readable), take(stream.writable)]);
@@ -180,6 +195,7 @@ const importPort = (id) => {
   return port;
 };
 __bao_on_message((id, text, buffers) => {
+  if (id === '%') return heardLock(text ? unpack(text, buffers).data : undefined); // from locks.js, or a thread has ended
   if (typeof id === 'string') return (id[0] === '#' ? heardBroadcast : internal.heardThread)(id.slice(1), unpack(text, buffers).data);
   const end = remotes.get(id);
   if (!end) return;

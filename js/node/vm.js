@@ -57,6 +57,7 @@ const contextOptions = (options) => {
 
 class Script {
   #code; #place;
+  get sourceMapURL() { return /^\/\/[#@] sourceMappingURL=(\S+)\s*$/m.exec(this.#code)?.[1]; }
   constructor(code, options = {}) {
     this.#code = `${code}`;
     this.#place = optionsOf(options);
@@ -74,9 +75,9 @@ class Script {
 
 function createContext(context = {}, options = {}) {
   if (context === DONT_CONTEXTIFY) {
-    const global = make();
-    contexts.set(global, global);
-    return global;
+    const global = make(), seen = run(global, 'globalThis', '', 0, 0); // what its scripts have for `globalThis`
+    contexts.set(seen, global);
+    return seen;
   }
   if (isContext(context)) return context;
   check.object(options, 'options');

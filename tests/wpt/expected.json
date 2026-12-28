@@ -2171,6 +2171,41 @@
   "Pattern: [{\"search\":\"(café)\"}] Inputs: undefined",
   "Pattern: [{\"username\":\"(café)\"}] Inputs: undefined"
  ],
+ "web-locks/idlharness.https.any.js": [
+  "Lock interface object length",
+  "Lock interface object name",
+  "Lock interface: attribute mode",
+  "Lock interface: attribute name",
+  "Lock interface: existence and properties of interface object",
+  "Lock interface: existence and properties of interface prototype object",
+  "Lock interface: existence and properties of interface prototype object's \"constructor\" property",
+  "Lock interface: existence and properties of interface prototype object's @@unscopables property",
+  "Lock must be primary interface of lock",
+  "LockManager interface object length",
+  "LockManager interface object name",
+  "LockManager interface: existence and properties of interface object",
+  "LockManager interface: existence and properties of interface prototype object",
+  "LockManager interface: existence and properties of interface prototype object's \"constructor\" property",
+  "LockManager interface: existence and properties of interface prototype object's @@unscopables property",
+  "LockManager interface: operation query()",
+  "LockManager interface: operation request(DOMString, LockGrantedCallback)",
+  "LockManager interface: operation request(DOMString, LockOptions, LockGrantedCallback)",
+  "LockManager must be primary interface of navigator.locks",
+  "WorkerNavigator interface: attribute locks"
+ ],
+ "web-locks/non-secure-context.any.js": [
+  "API presence in non-secure contexts"
+ ],
+ "web-locks/query.https.any.js": [
+  "query() can observe a deadlock",
+  "query() reports different ids for held locks from different contexts"
+ ],
+ "web-locks/secure-context.https.any.js": [
+  "API presence in secure contexts"
+ ],
+ "web-locks/storage-buckets.tentative.https.any.js": [
+  "(crash)"
+ ],
  "webmessaging/Channel_postMessage_Blob.any.js": [
   "Test Description: Messages can contain Blobs."
  ],

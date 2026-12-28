@@ -191,7 +191,7 @@ async function postMessageToThread(target, value, transferList, timeout) {
 const markable = (value) => (typeof value === 'object' && value !== null) || typeof value === 'function';
 module.exports = {
   isMainThread: !self, isInternalThread: false, parentPort: self?.port ?? null, workerData: self?.data ?? null, threadId, threadName: self?.name ?? '', resourceLimits: self?.limits ?? {}, SHARE_ENV,
-  Worker, MessageChannel, MessagePort, BroadcastChannel: globalThis.BroadcastChannel, postMessageToThread,
+  Worker, locks: internal.locks, MessageChannel, MessagePort, BroadcastChannel: globalThis.BroadcastChannel, postMessageToThread,
   markAsUntransferable(value) { if (markable(value)) untransferable.add(value); }, isMarkedAsUntransferable: (value) => markable(value) && untransferable.has(value), markAsUncloneable(value) { if (markable(value)) uncloneable.add(value); },
   // Workers get a copy when they start.
   getEnvironmentData: (key) => shared.get(key), setEnvironmentData(key, value) { if (value === undefined) shared.delete(key); else shared.set(key, value); },

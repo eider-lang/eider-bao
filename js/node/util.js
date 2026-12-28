@@ -173,6 +173,8 @@ module.exports = {
   isPartialDeepStrictEqual: (a, b) => isDeepEqual(a, b, 'partial'),
   stripVTControlCharacters(text) { check.string(text, 'str'); return withoutColors(text); },
   toUSVString: (text) => String(text).toWellFormed(), TextEncoder, TextDecoder,
+  transferableAbortController() { const controller = new AbortController(); internal.movableSignals.add(controller.signal); return controller; },
+  transferableAbortSignal(signal) { if (!(signal instanceof AbortSignal)) throw check.invalidType('signal', 'AbortSignal', signal); internal.movableSignals.add(signal); return signal; },
   markPromiseAsHandled(promise) { if (!types.isPromise(promise)) throw check.invalidType('promise', 'Promise', promise); Promise.prototype.then.call(promise, undefined, () => {}); },
 };
 // What few programs use is loaded when they do.

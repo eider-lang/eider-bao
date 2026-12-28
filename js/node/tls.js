@@ -10,7 +10,7 @@ const { __bao_tls_problem: problem, __bao_tls_context: newContext, __bao_tls_con
 const CONTEXT = { ca: 1, system: 2, cert: 3, key: 4, ciphers: 5, suites: 6, groups: 7, sigalgs: 8, crl: 9, sessionContext: 10, timeout: 11, ticketKeys: 12, options: 13, partialChain: 14, compression: 15, least: 16, most: 17 };
 const OF = { cert: 0, issuer: 1, ticketKeys: 2, least: 3, most: 4, ciphers: 5 };
 const PART = { name: 1, protocols: 2, session: 3, verify: 4, askStatus: 5, logKeys: 6, tellSessions: 7, psk: 8, hint: 9, fragment: 10, context: 11, keyCert: 12, status: 13, found: 14, answered: 15, most: 16, newest: 17 };
-const FACT = { protocol: 1, cipher: 2, name: 3, chosen: 4, chain: 5, verified: 6, session: 7, ticket: 8, reused: 9, finished: 10, peerFinished: 11, ephemeral: 12, own: 13, material: 14 };
+const FACT = { protocol: 1, cipher: 2, name: 3, chosen: 4, chain: 5, verified: 6, session: 7, ticket: 8, reused: 9, finished: 10, peerFinished: 11, ephemeral: 12, own: 13, material: 14, sent: 15 };
 const EVENT = { keylog: 1, session: 2, status: 3, done: 4, hello: 5 };
 const RECEIVE = 0, SAY = 1, END = 2;
 
@@ -750,7 +750,7 @@ class TLSSocket extends net.Socket {
   }
   #chain; #certificates() { const chain = this._fact(FACT.chain) ?? []; return chain.length ? (this.#chain ??= chain.map((raw) => Buffer.from(raw))) : []; }
   getPeerCertificate(detailed) { return this._handle ? peerCertificate(detailed ? this.#certificates() : this.#certificates().slice(0, 1), detailed) : null; }
-  getPeerX509Certificate() { const chain = this.#certificates(); return chain.length ? chained(chain) : undefined; }
+  getPeerX509Certificate() { const chain = this._fact(FACT.sent) ?? []; return chain.length ? chained(chain.map((raw) => Buffer.from(raw))) : undefined; } // all that came, as it came
   getX509Certificate() { const bytes = this._fact(FACT.own); return bytes?.length ? new X509Certificate(Buffer.from(bytes)) : undefined; }
   getCertificate() { return this._handle ? this.getX509Certificate()?.toLegacyObject() ?? {} : null; }
   isSessionReused() { return this._fact(FACT.reused) ?? null; }

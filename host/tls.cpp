@@ -715,7 +715,7 @@ std::string run(Connection& connection, std::string& wrong)
 
 // ---- What is known of a connection
 enum Fact : int {
-    Protocol = 1, Cipher, Name, Chosen, Chain, Verified, SessionBytes, Ticket, Reused, Finished, PeerFinished, Ephemeral, OwnCertificate, Material
+    Protocol = 1, Cipher, Name, Chosen, Chain, Verified, SessionBytes, Ticket, Reused, Finished, PeerFinished, Ephemeral, OwnCertificate, Material, SentChain
 };
 
 JSValue texts(JSGlobalObject* globalObject, std::initializer_list<JSValue> list)
@@ -761,6 +761,13 @@ JSValue fact(JSGlobalObject* globalObject, Connection& connection, CallFrame* ca
         unsigned size = 0;
         SSL_get0_alpn_selected(ssl, &bytes, &size);
         return size ? bytesValue(globalObject, textOf(bytes, size)) : jsUndefined();
+    }
+    case SentChain: {
+        MarkedArgumentBuffer out;
+        auto* chain = SSL_get_peer_full_cert_chain(ssl);
+        for (size_t i = 0; chain && i < sk_X509_num(chain); i++)
+            out.append(bytesValue(globalObject, derOf(sk_X509_value(chain, i))));
+        return constructArray(globalObject, static_cast<ArrayAllocationProfile*>(nullptr), out);
     }
     case Chain: { // with what the authorities have above it
         MarkedArgumentBuffer out;
