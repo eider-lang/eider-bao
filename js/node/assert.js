@@ -162,6 +162,8 @@ const truthy = (caller, args) => {
   fail({ actual: args[0], expected: true, message, operator: '==', stackStartFn: caller, generatedMessage: !given });
 };
 
+globalThis.__bao_internal.truthy = truthy; // for t.assert.ok of node:test
+
 // ---- What was thrown
 const NOTHING = {};
 class Comparison {

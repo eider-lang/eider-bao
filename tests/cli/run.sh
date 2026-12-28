@@ -59,6 +59,17 @@ check "--env-file that is missing" 9 "$("$bao" --env-file=none.env env.ts > /dev
 check "--env-file-if-exists" '["other",null,null,null]' "$("$bao" --env-file-if-exists=none.env --env-file-if-exists=other.env env.ts 2> /dev/null)"
 popd > /dev/null
 
+# NODE_OPTIONS and --test
+mkdir nodetest; echo 'globalThis.before = "loaded";' > "nodetest/be fore.cjs"
+check "NODE_OPTIONS" loaded "$(NODE_OPTIONS='-r "./nodetest/be fore.cjs" --max_old_space_size=100 --not-known' "$bao" -p before)"
+echo 'import { test, suite } from "node:test"; test("a", () => {}); suite("s", () => { test("b", () => { throw new TypeError("wrong"); }); });' > nodetest/one.test.ts
+echo 'import test from "node:test"; test("c", { skip: true }); test("d", { todo: "later" }, () => { throw 1; });' > nodetest/two.test.ts
+summary() { "$bao" --test --test-reporter=tap "$@" 'nodetest/*.test.ts' | grep -oE '^ *(not )?ok .*|^# (pass|fail) .*' | tr '\n' ';'; echo "${PIPESTATUS[0]}"; }
+all='ok 1 - a;    not ok 1 - b;not ok 2 - s;ok 3 - c # SKIP;not ok 4 - d # TODO later;# pass 1;# fail 1;1'
+check "--test" "$all" "$(summary)"
+check "--test-isolation=none" "$all" "$(summary --test-isolation=none)"
+check "--test-name-pattern" 'ok 1 - a;ok 2 - nodetest/two.test.ts;# pass 2;# fail 0;0' "$(summary --test-name-pattern='/^a$/')"
+
 # --watch: each step waits for the output of the one before.
 echo 'export const step: number = 1;' > step.ts
 echo 'import { step } from "./step"; console.log(`step ${step}`); setInterval(() => {}, 1000);' > watched.ts

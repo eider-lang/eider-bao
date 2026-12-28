@@ -366,7 +366,7 @@ __bao_on_module((key, names, entry) => {
   list = [...new Set(list)].filter((name) => name !== 'default' && name !== 'module.exports' && name.isWellFormed());
   // The names of a `node:` module follow it with `module.syncBuiltinESMExports()`.
   const follows = names === undefined && !mocked;
-  let source = `const m = __bao_import(${JSON.stringify(key)}), o = Object(m ?? {}); ${mocked && list.length !== Object.keys(requireCache[key].exports).length ? 'const d = o.default; export { d as default };' : 'export { m as default, m as "module.exports" };'}\n`;
+  let source = `const m = __bao_import(${JSON.stringify(key)}), o = Object(m ?? {}); ${mocked && list.length !== Object.keys(requireCache[key].exports).length ? 'const d = o.default; export { d as default };' : key.startsWith('node:') ? 'export { m as default };' : 'export { m as default, m as "module.exports" };'}\n`;
   if (list.length) {
     source += `${follows ? 'let' : 'const'} ${list.map((name, i) => `$${i} = o[${JSON.stringify(name)}]`).join(', ')};\n`;
     if (follows) source += `__bao_import.follow(() => { ${list.map((name, i) => `$${i} = o[${JSON.stringify(name)}];`).join(' ')} });\n`;

@@ -74,6 +74,8 @@ run on the server and in the browser.
 - **Tests.** `bao test` runs each test file in a process of its own, several at a time. `bao:test`
   has Jest's `test`, `describe`, `expect`, mocks, fake timers and snapshots, which are globals too;
   `bao test --help` lists the options, among them `--coverage`, `-t`, `--bail` and JUnit reports.
+  Files that use `node:test` run with it too, or as in Node with `bao --test`, its filters, reporters
+  (`spec`, `tap`, `dot`, `junit`), watch mode and snapshots.
   `jest.mock`, `vi.mock` and `mock.module` replace a module, also for the static imports of the
   test file. Files that import from `vitest` or `@jest/globals` get bao's functions.
 - **Modules.** ES modules from files and packages, with `exports` and `imports` in

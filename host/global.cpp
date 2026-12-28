@@ -175,7 +175,7 @@ static bool isNodeModule(const std::string& name)
         "assert", "assert/strict", "async_hooks", "child_process", "cluster", "console", "constants", "crypto", "dgram",
         "diagnostics_channel", "dns", "dns/promises", "domain", "events", "http", "http2", "https", "inspector", "sqlite", "module", "net",
         "os", "path/posix", "perf_hooks", "punycode", "querystring", "readline", "readline/promises", "repl", "stream",
-        "stream/consumers", "stream/promises", "stream/web", "string_decoder", "sys", "tls", "trace_events", "tty", "util",
+        "stream/consumers", "stream/promises", "stream/web", "string_decoder", "sys", "test/reporters", "tls", "trace_events", "tty", "util",
         "util/types", "v8", "vm", "wasi", "worker_threads", "zlib",
     };
     return names.contains(name);
@@ -285,7 +285,7 @@ static bool findModule(const std::string& specifier, const std::string& referrer
     if (!state().testFile.empty() && (name == "vitest" || name == "@jest/globals"))
         name = "bao:test";
     // A few have no name without the prefix.
-    if ((node || name != "test") && (builtinModule(name) || (node && isNodeModule(name)))) {
+    if ((node || (name != "test" && name != "test/reporters")) && (builtinModule(name) || (node && isNodeModule(name)))) {
         state().result = "node:" + name;
         return true;
     }

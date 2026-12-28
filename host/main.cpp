@@ -120,6 +120,7 @@ void bao::dropEngine()
         s.entry.clear();
         s.promises.clear();
         s.rejected.clear();
+        s.handledLate.clear();
         s.covered.clear();
         gcUnprotect(reinterpret_cast<JSGlobalObject*>(s.global));
         s.vm = nullptr;
@@ -150,6 +151,7 @@ Options
   -p, --print <code>      Prints the value of an expression, or of the last statement
   -i, --interactive       Runs what is typed, line by line; so does bao alone, in a terminal
   -c, --check             Only checks that the file can be read as JavaScript or TypeScript
+  --test [<pattern>...]   Runs files of tests that use node:test, as Node does, with its --test-... options
   -r, --require <module>  Loads this module before the program; --import does the same
   --unhandled-rejections=<mode>   throw, strict, warn, none or warn-with-error-codes
   --no-warnings, --disable-warning=<code|type>, --trace-warnings, --redirect-warnings=<file>
@@ -178,11 +180,14 @@ static bool isNodeOption(std::string_view option)
         "--no-experimental-strip-types", "--experimental-transform-types", "--experimental-vm-modules", "--experimental-worker", "--experimental-require-module",
         "--no-experimental-require-module", "--experimental-detect-module", "--experimental-eventsource", "--experimental-websocket", "--experimental-fetch",
         "--experimental-global-webcrypto", "--experimental-import-meta-resolve", "--experimental-test-coverage", "--async-context-frame",
+        "--test-only", "--test-forbid-only", "--no-test-forbid-only", "--test-force-exit", "--test-update-snapshots", "--test-randomize",
         "--tls-min-v1.0", "--tls-min-v1.1", "--tls-min-v1.2", "--tls-min-v1.3", "--tls-max-v1.2", "--tls-max-v1.3", "--trace-tls",
     };
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
         "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
+        "--test-name-pattern=", "--test-skip-pattern=", "--test-reporter=", "--test-reporter-destination=", "--test-concurrency=", "--test-timeout=", "--test-isolation=",
+        "--experimental-test-isolation=", "--test-shard=", "--test-random-seed=", "--test-global-setup=", "--test-rerun-failures=", "--experimental-test-tag-filter=",
     };
     for (auto known : kKnown)
         if (option == known)
@@ -191,6 +196,55 @@ static bool isNodeOption(std::string_view option)
         if (option.starts_with(known))
             return true;
     return false;
+}
+// Those of node:test can have their value in the next argument.
+static bool wantsValue(const std::string& option)
+{
+    return option.find('=') == option.npos && (option.starts_with("--test-") || option.starts_with("--experimental-test-")) && isNodeOption(option + "=");
+}
+
+// NODE_OPTIONS: those of its options that bao knows, before the ones of the command. What the command has
+// too, as programs that `fork` starts do, counts once.
+static void readEnvironmentOptions()
+{
+    const char* text = getenv("NODE_OPTIONS");
+    if (!text || !*text)
+        return;
+    std::vector<std::string> words;
+    bool within = false, open = false;
+    for (; *text; text++) {
+        if (*text == ' ' && !within) {
+            open = false;
+            continue;
+        }
+        if (!open)
+            words.emplace_back();
+        open = true;
+        if (*text == '"')
+            within = !within;
+        else if (*text == '\\' && within && text[1])
+            words.back() += *++text;
+        else
+            words.back() += *text;
+    }
+    std::vector<std::string> known;
+    auto& options = bao::nodeOptions;
+    for (size_t i = 0; i < words.size(); i++) {
+        std::string word = words[i].starts_with("--") ? "--" + words[i].substr(2) : words[i];
+        std::replace(word.begin(), word.begin() + static_cast<ptrdiff_t>(std::min(word.find('='), word.size())), '_', '-');
+        bool more = i + 1 < words.size();
+        if ((word == "-r" || word == "--require" || word == "--import") && more) {
+            std::string pair[] = { word, words[++i] };
+            if (std::search(options.begin(), options.end(), pair, pair + 2) == options.end())
+                known.insert(known.end(), pair, pair + 2);
+            continue;
+        }
+        if (!isNodeOption(word) && more && isNodeOption(word + "="))
+            word += "=" + words[++i];
+        if (isNodeOption(word) && std::find(options.begin(), options.end(), word) == options.end())
+            known.push_back(word);
+    }
+    options.insert(options.begin(), known.begin(), known.end());
 }
 
 // Whether a control group lets this process use the time of one CPU at most, as `docker run --cpus=1` does:
@@ -350,6 +404,7 @@ int main(int argc, char** argv)
             bao::nodeOptions.assign(arguments.begin(), path);
             arguments.erase(arguments.begin(), path + 1);
         }
+        readEnvironmentOptions();
         if (own)
             runProgram(bao::program.path, std::move(arguments));
     }
@@ -357,7 +412,7 @@ int main(int argc, char** argv)
     bool node = called == "node" || called.ends_with("/node");
     if (arguments.size() == 2 && arguments[0] == "--write-bytecode")
         bao::finish(writeBytecode(arguments[1]));
-    bool watch = false, eval = false, print = false, check = false, interactive = false;
+    bool watch = false, eval = false, print = false, check = false, interactive = false, tests = false;
     std::string env = node ? "-" : ""; // which `.env` files to read
     size_t at = 0;
     std::string code;
@@ -418,7 +473,14 @@ int main(int argc, char** argv)
         }
         if (option == "--watch")
             watch = true;
-        else if (option == "-i" || option == "--interactive")
+        else if (option == "--test") {
+            tests = true;
+            bao::nodeOptions.push_back(option);
+        } else if (wantsValue(option)) {
+            if (at + 1 == arguments.size())
+                misuse(option + " needs a value");
+            bao::nodeOptions.push_back(option + "=" + arguments[++at]);
+        } else if (option == "-i" || option == "--interactive")
             interactive = true;
         else if (option == "--no-env-file")
             env = "-";
@@ -453,6 +515,19 @@ int main(int argc, char** argv)
             bao::nodeOptions.push_back(option);
         else if (!node)
             misuse("unknown option " + option);
+    }
+    readEnvironmentOptions();
+    for (auto& option : bao::nodeOptions)
+        if (option == "--experimental-test-tag-filter=") {
+            fprintf(stderr, "%s: %s requires an argument\n", called.c_str(), option.c_str());
+            return 9;
+        }
+    // `node --test`: js/bao/nodetest.js runs the files that the arguments name.
+    if (tests && !eval) {
+        if (watch)
+            bao::nodeOptions.push_back("--watch");
+        bao::state().envFiles = env;
+        runProgram("node:bao:nodetest", { arguments.begin() + static_cast<ptrdiff_t>(at), arguments.end() });
     }
     // A program can come from standard input; without one there is a prompt.
     if (!eval && at == arguments.size() && !watch && !check && isatty(STDIN_FILENO))
