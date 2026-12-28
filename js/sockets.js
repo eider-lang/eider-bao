@@ -62,14 +62,16 @@ class CloseEvent extends Event {
   get wasClean() { return !!this.#init.wasClean; }
   get code() { return this.#init.code ?? 0; }
   get reason() { return this.#init.reason ?? ''; }
+  get [Symbol.toStringTag]() { return 'CloseEvent'; }
 }
+listable(CloseEvent.prototype, ['wasClean', 'code', 'reason']);
 
 class WebSocket extends EventTarget {
-  #id; #url; #protocol = ''; #state = 0; #buffered = 0; #type = 'blob'; #closing = false; #queue = Promise.resolve();
+  #id; #url; #protocol = ''; #state = 0; #buffered = 0; #type = 'blob'; #closing = false; #early = false; #queue = Promise.resolve();
   constructor(url, protocols = []) {
     super();
     let parsed;
-    try { parsed = new URL(url); } catch { throw new DOMException(`WebSocket: ${url} is not a URL`, 'SyntaxError'); }
+    try { parsed = new URL(url, globalThis.location?.href); } catch { throw new DOMException(`WebSocket: ${url} is not a URL`, 'SyntaxError'); }
     if (parsed.protocol === 'http:') parsed.protocol = 'ws:';
     if (parsed.protocol === 'https:') parsed.protocol = 'wss:';
     if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') throw new DOMException(`WebSocket: the scheme ${parsed.protocol} is not supported`, 'SyntaxError');
@@ -77,7 +79,7 @@ class WebSocket extends EventTarget {
     // Bun and Node take options here; only the subprotocols are used.
     if (isObject(protocols) && !Array.isArray(protocols)) protocols = protocols.protocols ?? protocols.protocol ?? [];
     protocols = (Array.isArray(protocols) ? protocols : [protocols]).map(String);
-    if (new Set(protocols).size !== protocols.length || !protocols.every((p) => TOKEN.test(p))) throw new DOMException('WebSocket: a subprotocol is not valid, or is there twice', 'SyntaxError');
+    if (new Set(protocols.map((p) => p.toLowerCase())).size !== protocols.length || !protocols.every((p) => TOKEN.test(p))) throw new DOMException('WebSocket: a subprotocol is not valid, or is there twice', 'SyntaxError');
     this.#url = parsed.href;
     this.#id = ++lastOperation;
     connections.set(this.#id, (kind, bytes) => this.#told(kind, bytes));
@@ -95,9 +97,9 @@ class WebSocket extends EventTarget {
       this.dispatchEvent(new MessageEvent('message', { data, origin: new URL(this.#url).origin }));
     } else {
       this.#state = 3;
-      const failed = kind === TOLD.failed, [code, reason] = failed ? [1006, ''] : readClose(bytes);
+      const failed = kind === TOLD.failed || this.#early, [code, reason] = failed ? [1006, ''] : readClose(bytes);
       if (failed || (code === 1006 && !this.#closing)) {
-        const message = failed ? __bao_decode(bytes, false) : reason || 'the connection broke';
+        const message = this.#early ? 'closed before the connection was open' : failed ? __bao_decode(bytes, false) : reason || 'the connection broke';
         this.dispatchEvent(new ErrorEvent('error', { message, error: Object.assign(new Error(message), { code: codeOf(message) }) }));
       }
       const text = code === 1006 ? '' : reason;
@@ -106,12 +108,13 @@ class WebSocket extends EventTarget {
   }
   get url() { return this.#url; }
   get protocol() { return this.#protocol; }
-  get extensions() { return ''; }
+  get extensions() { return this.#id && ''; } // none is ever agreed on
   get readyState() { return this.#state; }
   get bufferedAmount() { return this.#buffered; }
   get binaryType() { return this.#type; }
-  set binaryType(type) { if (['blob', 'arraybuffer', 'nodebuffer'].includes(type)) this.#type = type; }
+  set binaryType(type) { this.#type = ['blob', 'arraybuffer', 'nodebuffer'].includes(type) ? type : this.#type; }
   send(data) {
+    if (!arguments.length) throw internal.check.missing('data');
     if (this.#state === 0) throw new DOMException('WebSocket: the connection is not open yet', 'InvalidStateError');
     const put = (kind, bytes, size) => {
       this.#buffered += size;
@@ -126,12 +129,13 @@ class WebSocket extends EventTarget {
       put(PIECE.text, bytes, bytes.length);
     }
   }
-  close(code, reason = '') {
+  close(code = undefined, reason = '') {
     reason = String(reason);
     checkClose(code, reason);
     if (this.#state >= 2) return;
     this.#closing = true;
     const open = this.#state === 1;
+    this.#early = !open;
     this.#state = 2;
     if (open) writePiece(this.#id, PIECE.close, code === undefined ? undefined : closePayload(code, reason)).catch(() => {});
   }
@@ -143,6 +147,7 @@ class WebSocket extends EventTarget {
   for (const at of [WebSocket, WebSocket.prototype]) Object.defineProperty(at, name, { value, enumerable: true });
 });
 for (const type of ['open', 'message', 'error', 'close']) eventAttribute(WebSocket, type);
+listable(WebSocket.prototype, ['url', 'protocol', 'extensions', 'readyState', 'bufferedAmount', 'binaryType', 'send', 'close']);
 
 // The server's end, as in Bun: one set of handlers for all connections.
 class ServerWebSocket {

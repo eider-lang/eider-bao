@@ -27,6 +27,7 @@ struct Greeting {
     std::mutex lock; // one task may read while another writes
     bssl::UniquePtr<SSL> ssl;
     std::string problem;
+    bool greeted = false; // the library takes this back when a connection ends badly
 };
 
 std::string_view text(const uint8_t* bytes, uint64_t n) { return { reinterpret_cast<const char*>(bytes), n }; }
@@ -163,15 +164,22 @@ int64_t outcome(Greeting& g, int result, const char* what)
         // The other side has gone without a word of its end. Many servers do that, and Node takes it for the end too.
         int why = errno;
         ERR_clear_error();
-        if (result == 0 && SSL_is_init_finished(ssl))
+        if (result == 0 && g.greeted)
             return Over;
         g.problem = result == 0 ? "the server closed the connection during the handshake" : strerror(why);
         return Failed;
     }
+    case SSL_ERROR_SSL:
+        // The library's other way to say the same.
+        if (g.greeted && ERR_GET_LIB(ERR_peek_error()) == ERR_LIB_SSL && ERR_GET_REASON(ERR_peek_error()) == SSL_R_UNEXPECTED_EOF_WHILE_READING) {
+            ERR_clear_error();
+            return Over;
+        }
+        break;
     default:
         break;
     }
-    if (long bad = SSL_get_verify_result(ssl); bad != X509_V_OK && !SSL_is_init_finished(ssl))
+    if (long bad = SSL_get_verify_result(ssl); bad != X509_V_OK && !g.greeted)
         g.problem = std::string("certificate: ") + X509_verify_cert_error_string(bad);
     else
         g.problem = libraryProblem(what);
@@ -240,6 +248,7 @@ int64_t bao_greet_shake(Greeting* g)
         return Failed;
     ERR_clear_error();
     int r = SSL_do_handshake(g->ssl.get());
+    g->greeted = r == 1;
     return r == 1 ? 1 : outcome(*g, r, "the handshake failed");
 }
 

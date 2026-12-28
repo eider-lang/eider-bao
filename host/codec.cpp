@@ -453,6 +453,49 @@ int64_t codecStep(int64_t id)
     return 0;
 }
 
+// Brotli for `fetch` (core/fetch.ei), on any thread. Without a codec's number it makes one and answers that;
+// with one it unpacks a piece: 0, 1 if there is more to come without further input, or -1 if the data is
+// wrong. A number with a minus is given up: 0 if its data was complete.
+int64_t unpackCall(const std::string& number, const uint8_t* in, size_t size, std::string& out)
+{
+    constexpr size_t most = 1048576; // at once
+    if (number.empty()) {
+        auto made = std::make_shared<BrotliDecoder>();
+        if (made->reset())
+            return -1;
+        std::lock_guard guard(codecLock);
+        codecs.emplace(++lastCodec, std::move(made));
+        return lastCodec;
+    }
+    int64_t id = std::stoll(number);
+    auto codec = codecOf(id < 0 ? -id : id);
+    if (!codec)
+        return -1;
+    auto* state = static_cast<BrotliDecoder&>(*codec).state;
+    if (id < 0) {
+        bool whole = BrotliDecoderIsFinished(state);
+        std::lock_guard guard(codecLock);
+        codecs.erase(-id);
+        return whole ? 0 : -1;
+    }
+    std::string& left = codec->given;
+    left.append(reinterpret_cast<const char*>(in), size);
+    const uint8_t* next = reinterpret_cast<const uint8_t*>(left.data());
+    size_t inLeft = left.size(), room = most;
+    BrotliDecoderResult result { };
+    out.resize_and_overwrite(most, [&](char* p, size_t n) {
+        auto* to = reinterpret_cast<uint8_t*>(p);
+        result = BrotliDecoderDecompressStream(state, &inLeft, &next, &room, &to, nullptr);
+        return n - room;
+    });
+    left.erase(0, left.size() - inLeft);
+    if (result == BROTLI_DECODER_RESULT_ERROR)
+        return -1;
+    if (result == BROTLI_DECODER_RESULT_SUCCESS)
+        left.clear(); // what comes after the end is ignored
+    return result == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT;
+}
+
 static std::span<uint8_t> bytesIn(JSValue value)
 {
     auto* view = dynamicDowncast<JSArrayBufferView>(value);

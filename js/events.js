@@ -153,10 +153,13 @@ delete EventTarget.count;
 // `on<type>` properties.
 const eventAttribute = (target, type) => {
   const handlers = new WeakMap();
-  Object.defineProperty(target.prototype, `on${type}`, {
-    enumerable: true, configurable: true,
-    get() { return handlers.get(this)?.handler ?? null; },
-    set(handler) {
+  const { get, set } = Object.getOwnPropertyDescriptor({
+    get [`on${type}`]() {
+      if (!(this instanceof target)) throw new TypeError(`on${type}: this is not a ${target.name}`);
+      return handlers.get(this)?.handler ?? null;
+    },
+    set [`on${type}`](handler) {
+      if (!(this instanceof target)) throw new TypeError(`on${type}: this is not a ${target.name}`);
       let entry = handlers.get(this);
       if (!entry) {
         handlers.set(this, entry = {});
@@ -164,7 +167,8 @@ const eventAttribute = (target, type) => {
       }
       entry.handler = typeof handler === 'function' ? handler : null;
     },
-  });
+  }, `on${type}`);
+  Object.defineProperty(target.prototype, `on${type}`, { get, set, enumerable: true, configurable: true });
 };
 
 let making = false;

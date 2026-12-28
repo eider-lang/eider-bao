@@ -36,6 +36,7 @@ while read -r file; do
       [ "$kind" = bao ] && wanted="bao:$module" || wanted=$module
       for user in $(cd js/node && grep -lE "require\('$wanted'\)" -- *.js); do user=${user%.js}; user=${user#_}; names+=("${user%%_*}"); done ;;
     js/url.js|js/pattern.js) suite test.sh wpt/run.sh; named 'url|whatwg-url|messag|broadcast' ;;
+    js/sockets.js|core/fetch.ei|host/greet.cpp) suite test.sh wpt/run.sh samples/run.sh npm/run.sh; named '.' ;;
     js/http.js) suite test.sh wpt/run.sh; named 'fetch|whatwg-headers|blob|file' ;;
     js/streams.js) suite test.sh wpt/run.sh; named 'whatwg|webstream|stream' ;;
     js/events.js) suite test.sh wpt/run.sh; named 'event|abort' ;;

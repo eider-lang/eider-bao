@@ -3,6 +3,7 @@
 // the file always says how far bao is. tests/wpt/run.sh fetches the tests and calls this.
 //   bao run.mjs <root of the tests> [--update] [--verbose] [<part of a path>...]
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -17,13 +18,33 @@ const walk = (name) => {
   if (fs.statSync(path.join(root, name)).isDirectory()) { for (const entry of fs.readdirSync(path.join(root, name)).sort()) walk(`${name}/${entry}`); return; }
   if (!/\.any\.js$/.test(name)) return;
   const text = fs.readFileSync(path.join(root, name), 'utf8'), variants = [...text.matchAll(/^\/\/ META: variant=(\S*)/gm)].map(([, variant]) => variant);
-  for (const variant of variants.length ? variants : ['']) tests.push([name, variant]);
+  for (const variant of variants.length ? variants : ['']) if (!skipped.includes(variant)) tests.push([name, variant]);
 };
 for (const name of suites) if (!name.startsWith('!')) walk(name);
 const chosen = tests.filter(([name]) => !parts.length || parts.some((part) => name.includes(part)));
 
+// Their own server, on ports that are free.
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'bao-wpt-')), holding = await Promise.all(Array.from({ length: 11 }, () => new Promise((resolve) => { const one = net.createServer().listen(0, '127.0.0.1', () => resolve(one)); })));
+const free = holding.map((one) => one.address().port), ports = {};
+for (const [name, many] of [['http', 2], ['https', 2], ['h2', 1], ['ws', 1], ['wss', 1], ['http-local', 1], ['https-local', 1], ['http-public', 1], ['https-public', 1]]) ports[name] = many === 2 ? [free.shift(), free.shift()] : [free.shift()];
+await Promise.all(holding.map((one) => new Promise((resolve) => one.close(resolve))));
+fs.writeFileSync(path.join(temporary, 'config.json'), JSON.stringify({
+  browser_host: 'localhost', alternate_hosts: { alt: '127.0.0.1' }, check_subdomains: false, bind_address: true, ssl: { type: 'pregenerated' },
+  ports,
+}));
+const log = fs.openSync(path.join(temporary, 'log'), 'w'), servers = `http://localhost:${ports.http[0]} https://localhost:${ports.https[0]} https://localhost:${ports.h2[0]}`;
+const python = spawn('python3', [path.join(here, 'serve.py'), '--config', path.join(temporary, 'config.json')], { stdio: ['ignore', log, log], env: { ...process.env, WPT: root }, detached: true });
+const stop = () => { try { process.kill(-python.pid, 'SIGKILL'); } catch {} fs.rmSync(temporary, { recursive: true, force: true }); };
+process.on('exit', stop);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
+const answers = async (port) => new Promise((resolve) => { const one = net.connect(port, '127.0.0.1', () => { one.destroy(); resolve(true); }).on('error', () => resolve(false)); });
+for (let i = 0; !(await Promise.all(Object.values(ports).flat().map(answers))).every(Boolean); i++) {
+  if (i === 300 || python.exitCode !== null) { console.error(`The tests' server did not start:\n${fs.readFileSync(path.join(temporary, 'log'), 'utf8').slice(-2000)}`); process.exit(1); }
+  await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
 const runOne = ([name, variant]) => new Promise((resolve) => {
-  const child = spawn(process.execPath, [path.join(here, 'one.mjs'), root, name, variant], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(here, 'one.mjs'), root, servers, name, variant], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NODE_TLS_REJECT_UNAUTHORIZED: '0' } });
   let out = '', err = '';
   child.stdout.on('data', (data) => { out += data; });
   child.stderr.on('data', (data) => { err += data; });

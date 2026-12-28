@@ -49,7 +49,7 @@ const unfinished = (bytes) => {
 const invalidData = () => Object.assign(new TypeError('The encoded data was not valid'), { code: 'ERR_ENCODING_INVALID_ENCODED_DATA' });
 class TextDecoder {
   #encoding; #fatal; #ignoreBOM; #left = new Uint8Array(0); #started = false; #more = false; #converter = 0;
-  constructor(label = 'utf-8', options) {
+  constructor(label = 'utf-8', options = undefined) {
     if (options !== undefined && options !== null && !isObject(options)) throw new TypeError('TextDecoder: the options must be an object');
     this.#encoding = ENCODINGS.get(`${label}`.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase());
     if (!this.#encoding || this.#encoding === 'replacement') throw Object.assign(new RangeError(`TextDecoder: the encoding ${label} is not supported`), { code: 'ERR_ENCODING_NOT_SUPPORTED' });
@@ -232,4 +232,5 @@ function structuredClone(value, options) {
   return cloneWith(value, [...(options?.transfer ?? [])]).data;
 }
 Object.assign(internal, { viewOf, untransferable, uncloneable });
+listAll(TextEncoder, TextDecoder);
 expose({ TextEncoder, TextDecoder, atob, btoa, structuredClone });

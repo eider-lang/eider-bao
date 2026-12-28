@@ -1,5 +1,5 @@
-// `fetch`: requests over eider-http's client, which keeps connections, follows redirects,
-// decompresses, and speaks HTTP/2; its TLS is that of core/greet.ei. A response's body is read as JavaScript asks for
+// `fetch`: requests over eider-http's client, which keeps connections and speaks HTTP/2; js/http.js follows
+// redirects; its TLS is that of core/greet.ei. A response's body is read as JavaScript asks for
 // it; a request's is sent whole.
 import core.sys
 import std.bytes
@@ -11,6 +11,7 @@ import http.pool
 import http.transport
 import compression
 import compression.codec
+import bao_core.files
 import bao_core.greet
 
 const MAX_BODY: usize = 1073741824
@@ -47,9 +48,9 @@ const AHEAD: usize = 65536
 /// Sends a request. `head` is the method, the URL, the most redirects to follow, whom to trust (as for `client`), and the headers as
 /// name, value, name, value, each ended by a NUL. `answer(id, ...)` gets the length of the
 /// answer's head in four bytes, the head (the status, the final URL, whether the body goes on
-/// after this, then headers in the same form) and what there is of the body. Then `more` gets the
+/// after this and the version of HTTP, then headers in the same form) and what there is of the body. Then `more` gets the
 /// id of an operation for each further piece; an empty one ends the body. `over` is called last.
-pub fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> (), over: fn() -> ()) -> Going uses net, io, clock, threads {
+pub fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> (), over: fn() -> ()) -> Going uses net, io, clock, threads, ffi {
     let stop = pool.canceller()
     let more: chan.Channel[i64] = chan.bounded(4)
     let t = spawn(|| -> () {
@@ -59,7 +60,7 @@ pub fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn
     Going(stop, more, t)
 }
 
-fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> ()) uses net, io, clock, threads {
+fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> ()) uses net, io, clock, threads, ffi {
     let parts = bytes.split(head, 0)
     let mut call = pool.call("GET", parts[1])
     call.method = parts[0]
@@ -72,12 +73,14 @@ fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head
             return
         }
     }
-    let mut from = Source(r.body, List.new(), false, List.new())
+    let mut from = Source(r.body, List.new(), List.new(), false, false, List.new())
     match http.find_s(r.head.headers, "content-encoding") {
         Some(name) => {
             match codec.format_of(name) {
                 Some(f) => { from.decode.push(codec.decoder(f, unlimited())) }
-                None => {}
+                None => {
+                    if bytes.eq(bytes.trim(name), sys.lit("br")) || bytes.eq(bytes.trim(name), sys.lit("BR")) { from.brotli = bytes.from_i64(files.unpack(List.new(), List.new()).0) }
+                }
             }
         }
         None => {}
@@ -100,6 +103,7 @@ fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head
     bytes.append(inout top, http.find_s(r.head.ctx, "url").unwrap_or(parts[1]))
     top.push(0)
     top.push(if going { 49 as u8 } else { 48 as u8 })
+    top.push(if r.head.version == 20 { 50 as u8 } else { 49 as u8 })
     top.push(0)
     bytes.append(inout top, joined(r.head.headers))
     let n = top.len()
@@ -136,6 +140,7 @@ fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head
         }
     }
     from.body.close()
+    if from.brotli.len() > 0 { let _ = files.unpack(from.given_up(), List.new()) }
     // Whoever asked after the end gets the end.
     while true {
         match more.try_recv() {
@@ -145,11 +150,13 @@ fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head
     }
 }
 
-type Source = { body: pool.Incoming, decode: List[codec.Decoder], ended: bool, failed: List[String] }
+// `brotli` is the number of the host's decoder, if there is one; `more` says that it has more without input.
+type Source = { body: pool.Incoming, decode: List[codec.Decoder], brotli: List[u8], more: bool, ended: bool, failed: List[String] }
 
 impl Source {
     /// The next piece, decompressed; None if there is none by `dl`, or at the end.
-    fn next(inout self, dl: time.Deadline) -> Result[Option[List[u8]], String] uses io, clock {
+    fn next(inout self, dl: time.Deadline) -> Result[Option[List[u8]], String] uses io, clock, ffi {
+        if self.more { return self.unpacked(List.new()) }
         let b = match self.body.read_by(65536, dl) {
             Ok(b) => b
             Err(e) => {
@@ -158,6 +165,12 @@ impl Source {
             }
         }
         if b.len() == 0 { self.ended = true }
+        if self.brotli.len() > 0 {
+            if !self.ended { return self.unpacked(b) }
+            let last = files.unpack(self.given_up(), List.new()).0
+            self.brotli = List.new()
+            return if last < 0 { Err(String.from("the body is not valid: brotli")) } else { Ok(None) }
+        }
         if self.decode.len() == 0 { return Ok(if self.ended { None } else { Some(b) }) }
         let mut out: List[u8] = List.new()
         let r = if self.ended { self.decode[0].finish() } else { self.decode[0].feed(b, inout out) }
@@ -166,12 +179,27 @@ impl Source {
             Err(e) => Err("the body is not valid: {e}")
         }
     }
+
+    fn unpacked(inout self, piece: List[u8]) -> Result[Option[List[u8]], String] uses ffi {
+        let (n, out) = files.unpack(self.brotli, piece)
+        if n < 0 { return Err(String.from("the body is not valid: brotli")) }
+        self.more = n > 0
+        Ok(Some(out))
+    }
+
+    // How the decoder's number is written to give it up.
+    fn given_up(self) -> List[u8] {
+        let mut out = sys.lit("-")
+        bytes.append(inout out, self.brotli)
+        out
+    }
 }
 
-// A body is streamed, so its size does not matter; a small one that grows a thousandfold does.
+// A body is streamed, so neither its size matters nor how much it grows: no more is unpacked than is read.
 fn unlimited() -> compression.Limits {
     let mut l = compression.limits()
     l.max_output = 0
+    l.max_ratio = 0
     l
 }
 

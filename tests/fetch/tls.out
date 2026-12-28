@@ -14,7 +14,7 @@ another name: fetch failed: ERR_TLS_CERT_ALTNAME_INVALID | by address: fetch fai
 expired: fetch failed: CERT_HAS_EXPIRED
 signs itself: fetch failed: DEPTH_ZERO_SELF_SIGNED_CERT | trusted: 200 1.1 TLSv1.2 GET 0
 asks who: 200 curve | nobody: true
-rude: terminated: tls: UNEXPECTED_EOF_WHILE_READING
+rude: 200 all of it
 extra authorities: 1.1 TLSv1.2 GET 0 | WebSocket: TLSv1.2
 without: UNABLE_TO_VERIFY_LEAF_SIGNATURE | WebSocket: error
 == TLSv1.3
@@ -33,11 +33,11 @@ another name: fetch failed: ERR_TLS_CERT_ALTNAME_INVALID | by address: fetch fai
 expired: fetch failed: CERT_HAS_EXPIRED
 signs itself: fetch failed: DEPTH_ZERO_SELF_SIGNED_CERT | trusted: 200 1.1 TLSv1.3 GET 0
 asks who: 200 curve | nobody: true
-rude: terminated: tls: UNEXPECTED_EOF_WHILE_READING
+rude: 200 all of it
 extra authorities: 1.1 TLSv1.3 GET 0 | WebSocket: TLSv1.3
 without: UNABLE_TO_VERIFY_LEAF_SIGNATURE | WebSocket: error
 == others
 TLS 1.1: fetch failed
 not TLS: fetch failed
 no answer: TimeoutError true
-bad authorities: fetch failed: tls: no certificate in the authorities to trust
+bad authorities: fetch failed: Error: tls: no certificate in the authorities to trust

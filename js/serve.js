@@ -290,4 +290,4 @@ expose({
     },
   },
 });
-internal.http = { tlsText, trustText, refuseTls, pemText, systemAuthorities, extraAuthorities, setAuthorities: (text) => { authorities = text; }, getAuthorities: defaultAuthorities, removeSocket };
+internal.http = { allowsAnybody, tlsText, trustText, refuseTls, pemText, systemAuthorities, extraAuthorities, setAuthorities: (text) => { authorities = text; }, getAuthorities: defaultAuthorities, removeSocket };

@@ -10,7 +10,8 @@ if [ "$(git -C "$wpt" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then
   mkdir -p "$wpt"
   git -C "$wpt" init -q
   git -C "$wpt" sparse-checkout set --no-cone /resources /streams /url /encoding /compression /dom/abort /dom/events /fetch /FileAPI \
-    /html/webappapis /hr-time /console /WebCryptoAPI /urlpattern /webmessaging /common /interfaces /xhr/formdata /xhr/resources /media
+    /html/webappapis /hr-time /console /WebCryptoAPI /urlpattern /webmessaging /common /interfaces /xhr/formdata /xhr/resources /media \
+    /websockets /cors /tools
   git -C "$wpt" fetch -q --depth 1 --filter=blob:none https://github.com/web-platform-tests/wpt.git "$commit"
   git -C "$wpt" checkout -q "$commit"
 fi

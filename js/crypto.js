@@ -215,7 +215,7 @@ const plainAlgorithm = (algorithm) => { // without what the program could have c
 const KEY = Symbol('key');
 class CryptoKey {
   #parts; #algorithm; #usages;
-  constructor(token, parts) {
+  constructor(token = undefined, parts = undefined) {
     if (token !== KEY) throw checks.make(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', 'Illegal constructor');
     this.#parts = parts;
   }
@@ -702,7 +702,7 @@ const toBits = (value, at) => (value === null || value === undefined ? null : to
 const isSource = (value) => { if (ArrayBuffer.isView(value)) return true; try { inner.size(value); return true; } catch { return false; } };
 const toMaterial = (value, at) => (isSource(value) ? toSource(value, at) : toJwk(value, at));
 class SubtleCrypto {
-  constructor(token) { if (token !== KEY) throw checks.make(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', 'Illegal constructor'); }
+  constructor(token = undefined) { if (token !== KEY) throw checks.make(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', 'Illegal constructor'); }
   static supports(operation, algorithm, more = null) {
     const prefix = "Failed to execute 'supports' on 'SubtleCrypto'";
     [operation, algorithm] = convertAll('supports', arguments, 2, [toWebText, toAlgorithm]);
@@ -837,7 +837,7 @@ const canDo = (op, algorithm, length = null) => {
 };
 const theSubtle = new SubtleCrypto(KEY);
 class Crypto {
-  constructor(token) { if (token !== KEY) throw checks.make(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', 'Illegal constructor'); }
+  constructor(token = undefined) { if (token !== KEY) throw checks.make(TypeError, 'ERR_ILLEGAL_CONSTRUCTOR', 'Illegal constructor'); }
   static #check(self) { if (self !== theCrypto) throw checks.make(TypeError, 'ERR_INVALID_THIS', 'Value of "this" must be of type Crypto'); }
   get subtle() { Crypto.#check(this); return theSubtle; }
   getRandomValues(array) {
@@ -882,4 +882,5 @@ const keys = {
   },
 };
 Object.assign(internal, { cryptoNow, cryptoLater, cryptoHead, frame, CRYPTO, HASHES, keys, readDER, der });
+listAll(Crypto, CryptoKey, SubtleCrypto);
 expose({ crypto: theCrypto, Crypto, CryptoKey, SubtleCrypto });

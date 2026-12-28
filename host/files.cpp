@@ -26,6 +26,7 @@ static thread_local std::string answer;
 
 namespace bao {
 int64_t cipherCall(const std::string& head, const std::string& body, std::string& out);
+int64_t unpackCall(const std::string& codec, const uint8_t* in, size_t size, std::string& out);
 int64_t spawnProgram(const std::string& what, std::string& answer);
 int64_t runProgram(const std::string& what, const std::string& input, std::string& answer);
 int64_t receiveOn(int fd, std::string& answer);
@@ -219,6 +220,8 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
     std::string path(reinterpret_cast<const char*>(p), pn), data(reinterpret_cast<const char*>(d), dn);
     if (call == 200) // for core/crypto.ei: host/cipher.cpp
         return bao::cipherCall(path, data, answer);
+    if (call == 201) // for core/fetch.ei: host/codec.cpp
+        return bao::unpackCall(path, d, dn, answer);
     auto number = [&](int which) {
         const char* at = data.c_str();
         char* end = nullptr;

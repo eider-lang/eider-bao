@@ -19,6 +19,15 @@ pub fn cipher(head: List[u8], body: List[u8]) -> Result[List[u8], String] uses f
     Ok(out)
 }
 
+/// Call 201, which host/files.cpp gives to host/codec.cpp. For core/fetch.ei. Its answer, and what it unpacked.
+pub fn unpack(codec: List[u8], piece: List[u8]) -> (i64, List[u8]) uses ffi {
+    let n = unsafe { bao_posix(201, codec, piece) }
+    let size = unsafe { bao_posix_size() }
+    let mut out = serve.zeros(size as usize)
+    if size > 0 { unsafe { bao_posix_take(inout out) } }
+    (n, out)
+}
+
 const READ: i32 = 1
 const WRITE: i32 = 2 // data: the new content
 const APPEND: i32 = 3

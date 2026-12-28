@@ -1,5 +1,5 @@
 # Directories and files of the web platform tests that run.mjs takes *.any.js from. A line with !
-# leaves out what starts with it: what needs the tests' own server, a page or a worker.
+# leaves out what starts with it: what needs a page, a worker or TLS.
 streams
 !streams/transferable
 compression
@@ -11,11 +11,8 @@ dom/abort
 dom/events
 console
 hr-time
-fetch/api/headers
-fetch/api/request
-fetch/api/response
-fetch/api/body
-fetch/data-urls
+fetch
+websockets
 FileAPI/blob
 FileAPI/file
 html/webappapis/atob
@@ -27,7 +24,49 @@ xhr/formdata
 WebCryptoAPI
 !WebCryptoAPI/modern-algos
 !streams/readable-streams/owning-type
+# WebSocket is over HTTP/1.1, as in Node; with TLS it is the same tests again
+!?wpt_flags=h2
+!?wpt_flags=websocket-h3
+!?wss
+# there is no XMLHttpRequest
+!?XMLHttpRequest
+!encoding/replacement-encodings
+!websockets/stream
+!websockets/mixed-content
+!websockets/Create-blocked-port
+!websockets/bufferedAmount-unchanged-by-sync-xhr
+!websockets/Create-on-worker-shutdown
+!websockets/constructor/target-address-space
+# what a page may do and what it tells: CORS, referrers, forbidden headers, keepalive, a cache of its own
+!fetch/api/cors
+!fetch/api/policies
+!fetch/api/crashtests
+!fetch/api/credentials/cookies
+!fetch/api/abort/cache
+!fetch/api/abort/keepalive
+!fetch/api/basic/conditional-get
+!fetch/api/basic/keepalive
+!fetch/api/basic/mode-
+!fetch/api/basic/referrer
+!fetch/api/basic/request-referrer
+!fetch/api/basic/request-forbidden-headers
+!fetch/api/basic/request-headers.any
+!fetch/api/basic/request-private-network-headers
+!fetch/api/redirect/redirect-keepalive
+!fetch/api/redirect/redirect-referrer
+!fetch/api/redirect/redirect-origin
+!fetch/api/redirect/redirect-mode
+!fetch/api/redirect/redirect-schemes
+!fetch/api/request/request-headers.any
+!fetch/cross-origin-resource-policy
+!fetch/http-cache
+!fetch/stale-while-revalidate
+!fetch/metadata
+!fetch/orb
+!fetch/security
+!fetch/content-length/api-and-duplicate-headers
 !fetch/api/request/request-cache
+!fetch/api/response/response-blob-realm
 !fetch/api/request/request-bad-port
 !fetch/api/request/request-init-priority
 !fetch/api/request/request-keepalive

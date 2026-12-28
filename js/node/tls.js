@@ -298,12 +298,7 @@ const unpackSession = (session, options) => {
   return options?.rejectUnauthorized !== false ? undefined : session;
 };
 
-let warned = false;
-const allowsAnybody = () => {
-  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0') return false;
-  if (!warned) process.emitWarning("Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.");
-  return (warned = true);
-};
+const { allowsAnybody } = globalThis.__bao_internal.http;
 const twice = () => check.make(Error, 'ERR_MULTIPLE_CALLBACK', 'Callback called multiple times');
 const isClosed = () => check.make(Error, 'ERR_SOCKET_CLOSED', 'Socket is closed');
 const hungUp = () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });

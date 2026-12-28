@@ -70,7 +70,7 @@ const formIterator = listIterator('FormData'), headersIterator = listIterator('H
 
 class FormData {
   #list = [];
-  constructor(form) { if (form !== undefined) throw new TypeError('FormData: there are no forms here to read'); }
+  constructor(form = undefined) { if (form !== undefined) throw new TypeError('FormData: there are no forms here to read'); }
   #entry(name, value, filename) {
     if (value instanceof Blob && (!(value instanceof File) || filename !== undefined)) value = new File([value], filename ?? 'blob', { type: value.type, lastModified: value instanceof File ? value.lastModified : undefined });
     return [usv(name), value instanceof Blob ? value : usv(value)];
@@ -142,7 +142,7 @@ const checkValue = (value) => {
 const needArguments = (given, count) => { if (given.length < count) throw new TypeError(`Headers: ${count} argument${count > 1 ? 's' : ''} needed, but only ${given.length} present`); };
 class Headers {
   #map = new Map(); #cookies = []; #fixed = false; #names = {};
-  constructor(init) {
+  constructor(init = undefined) {
     if (init === undefined) return;
     if (!isObject(init)) throw new TypeError('Headers: expected an object or a list of pairs');
     const iterate = init[Symbol.iterator];
@@ -173,9 +173,10 @@ class Headers {
     for (let i = 0; i + 1 < parts.length; i += 2) headers.#add(parts[i].toLowerCase(), parts[i + 1]);
     return headers;
   }
-  static join(headers) {
+  // `given` is for the names as the program wrote them.
+  static join(headers, given = false) {
     let out = '';
-    for (const [name, value] of headers.#map) out += `${name}\0${value}\0`;
+    for (const [name, value] of headers.#map) out += `${(given && headers.#names[name]) || name}\0${value}\0`;
     for (const value of headers.#cookies) out += `set-cookie\0${value}\0`;
     return /[^\0-\x7f]/.test(out) ? Uint8Array.from(out, (c) => c.charCodeAt(0)) : out;
   }
@@ -205,7 +206,7 @@ class Headers {
     if (name === 'set-cookie') this.#cookies = [value];
     else this.#map.set(name, value);
   }
-  forEach(callback, self) { for (const [name, value] of this.#sorted()) callback.call(self, value, name, this); }
+  forEach(callback, self = undefined) { for (const [name, value] of this.#sorted()) callback.call(self, value, name, this); }
   // Subclasses replace these one by one, so none of them calls another.
   #sorted() { return [...this.#map, ...this.#cookies.map((value) => ['set-cookie', value])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)); }
   entries() { return headersIterator(() => this.#sorted(), pairOf); }
@@ -239,10 +240,12 @@ const parseMime = (text) => {
 const mimeText = ({ essence, parameters }) => [essence, ...[...parameters].map(([name, value]) => `${name}=${TOKEN.test(value) ? value : `"${value.replace(/["\\]/g, '\\$&')}"`}`)].join(';');
 
 const streamOf = (bytes) => streamParts.readableBytes((c) => { if (bytes.length) c.enqueue(bytes.slice()); c.close(); if (c.into.length) c.respond(0); });
-const readAll = async (stream) => {
+const readAll = async (stream, signal) => {
   const parts = [], reader = stream.getReader(); // which is kept: a body is read once
+  // Given up, the stream hears of it, and the reads below are over.
+  signal?.addEventListener('abort', () => { reader.cancel(signal.reason).catch(() => {}); }, { once: true });
   for (let r = await reader.read(); !r.done; r = await reader.read()) {
-    if (!isObject(r.value)) throw new TypeError('the body stream must give bytes');
+    if (!ArrayBuffer.isView(r.value)) throw new TypeError('the body stream must give bytes');
     parts.push(viewOf(r.value));
   }
   return parts.length === 1 ? parts[0] : concat(parts);
@@ -251,7 +254,7 @@ const readAll = async (stream) => {
 // What Request and Response share. The data is null, a string, bytes or a stream; a string or
 // bytes become a stream only when a program asks for one.
 class Body {
-  #data = null; #used = false;
+  #data = null; #used = false; #signal;
   static init(body, data) {
     let type = null;
     if (data === undefined || data === null) data = null;
@@ -282,15 +285,22 @@ class Body {
     if (body.bodyUsed || (body.#data instanceof ReadableStream && body.#data.locked)) throw new TypeError('the body has been read already');
   }
   static has(body) { return body.#data !== null; }
+  // From here on nobody can read what is left once this is aborted.
+  static watch(body, signal) { if (body.#data !== null) body.#signal = signal; }
+  static streams(body) { return body.#data instanceof ReadableStream; }
+  static live(body) { if (body.#signal?.aborted && !body.#used) throw body.#signal.reason; }
+  // Gives up a request before it is sent.
+  static drop(body, reason) { if (body.#data instanceof ReadableStream && !body.#data.locked) body.#data.cancel(reason).catch(() => {}); body.#used = body.#data !== null; }
   // The data for sending: null, a string or bytes, or a promise of bytes; the stream itself if
   // the caller can send one.
-  static take(body, streams = false) {
+  static take(body, streams = false, signal = undefined) {
+    live(body);
     checkBody(body);
     const data = body.#data;
     if (data === null) return null;
     body.#used = true;
     if (streams) return data;
-    return data instanceof ReadableStream ? readAll(data) : data instanceof BaoFile ? data.bytes() : data;
+    return data instanceof ReadableStream ? readAll(data, signal) : data instanceof BaoFile ? data.bytes() : data;
   }
   static copy(from, to) {
     checkBody(from);
@@ -311,6 +321,7 @@ class Body {
     return data === null ? new Uint8Array(0) : typeof data === 'string' ? __bao_encode(data) : data;
   }
   async arrayBuffer() {
+    live(this);
     const bytes = await this.bytes();
     return bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
   }
@@ -319,12 +330,14 @@ class Body {
     const text = data === null ? '' : typeof data === 'string' ? data : __bao_decode(data, false);
     return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   }
-  async json() { return JSON.parse(await this.text()); }
+  async json() { live(this); return JSON.parse(await this.text()); }
   async blob() {
+    live(this);
     const bytes = await this.bytes(), type = parseMime(this.headers.get('content-type') ?? '');
     return new Blob([bytes], { type: type ? mimeText(type) : '' });
   }
   async formData() {
+    live(this);
     const bytes = await this.bytes(), type = parseMime(this.headers.get('content-type') ?? '');
     if (type?.essence === 'application/x-www-form-urlencoded') {
       const form = new FormData();
@@ -340,8 +353,8 @@ class Body {
     return (this.body ?? streamOf(new Uint8Array(0))).pipeThrough(new TextDecoderStream());
   }
 }
-const { init: initBody, give: giveBody, check: checkBody, take: takeBody, copy: copyBody, has: hasBody } = Body;
-for (const name of ['has', 'init', 'give', 'check', 'take', 'copy']) delete Body[name];
+const { init: initBody, give: giveBody, check: checkBody, take: takeBody, copy: copyBody, has: hasBody, watch: watchBody, drop: dropBody, live, streams: isStreamed } = Body;
+for (const name of ['has', 'init', 'give', 'check', 'take', 'copy', 'watch', 'drop', 'live', 'streams']) delete Body[name];
 
 const METHODS = ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'];
 // A target that the URL parser would leave as it is: nothing to escape, no `.` or `..` parts.
@@ -363,7 +376,8 @@ const REQUEST_OPTIONS = {
 };
 class Request extends Body {
   #options = null;
-  #method = 'GET'; #url; #headers; #raw; #signal; #redirect = 'follow'; #host; #id; #peer;
+  // `#follows` is the signal that the program gave; `#signal` the request's own, once somebody asks for it.
+  #method = 'GET'; #url; #headers; #raw; #follows; #signal; #redirect = 'follow'; #host; #id; #peer;
 
   constructor(input, init = {}) {
     super();
@@ -378,8 +392,8 @@ class Request extends Body {
     if (!TOKEN.test(method) || /^(connect|trace|track)$/i.test(method)) throw new TypeError(`Request: ${JSON.stringify(method)} is not allowed as a method`);
     this.#method = METHODS.includes(method.toUpperCase()) ? method.toUpperCase() : method;
     this.#headers = new Headers(init.headers ?? from?.headers ?? undefined);
-    this.#signal = init.signal === undefined ? from?.signal : init.signal ?? undefined;
-    if (this.#signal !== undefined && !(this.#signal instanceof AbortSignal)) throw new TypeError('Request: signal must be an AbortSignal');
+    this.#follows = init.signal === undefined ? from ? signalOf(from) : undefined : init.signal ?? undefined;
+    if (this.#follows !== undefined && !(this.#follows instanceof AbortSignal)) throw new TypeError('Request: signal must be an AbortSignal');
     this.#options = from ? { ...from.#options } : null;
     for (const [name, values] of Object.entries(REQUEST_OPTIONS)) {
       if (init[name] === undefined || init[name] === null) continue;
@@ -393,15 +407,17 @@ class Request extends Body {
     if (this.#options?.mode === 'no-cors' && !['GET', 'HEAD', 'POST'].includes(this.#method)) throw new TypeError(`Request: no-cors does not allow ${this.#method}`);
     if (this.#options?.cache === 'only-if-cached' && this.#options.mode !== 'same-origin') throw new TypeError('Request: only-if-cached needs the mode same-origin');
     this.#redirect = this.#options?.redirect ?? 'follow';
+    // As in Bun it may be left out where the body is a stream.
+    const { duplex } = init;
+    if (duplex !== undefined && duplex !== 'half') throw new TypeError(`Request: ${JSON.stringify(`${duplex}`)} is not a value for duplex`);
     if (init.body !== undefined && init.body !== null) {
       if (this.#method === 'GET' || this.#method === 'HEAD') throw new TypeError(`Request: a ${this.#method} request cannot have a body`);
       const type = initBody(this, init.body);
       if (type && !this.#headers.has('content-type')) this.#headers.set('content-type', type);
     } else if (from) {
       if (hasBody(from) && (this.#method === 'GET' || this.#method === 'HEAD')) throw new TypeError(`Request: a ${this.#method} request cannot have a body`);
-      const data = takeBody(from);
-      if (data instanceof Promise) initBody(this, new ReadableStream({ async pull(c) { c.enqueue(await data); c.close(); } }));
-      else giveBody(this, data);
+      const data = takeBody(from, true); // its stream is locked from now on
+      giveBody(this, data instanceof ReadableStream ? data.pipeThrough(new TransformStream()) : data);
     }
   }
   // A request that the server received. The URL and headers are made when they are asked for.
@@ -421,6 +437,8 @@ class Request extends Body {
   static id(request) { return request.#id; }
   // One header, without making them all.
   static header(request, name) { return request.#headers ? request.#headers.get(name) : request.#raw.includes(`${name}\0`) ? request.headers.get(name) : null; }
+  // What aborts it, without making a signal for it.
+  static signal(request) { return request.#follows ?? (request.#id === undefined ? request.#signal : request.signal); }
   // The address is after the last header.
   static peer(request) {
     if (request.#id === undefined) return null;
@@ -445,6 +463,7 @@ class Request extends Body {
   // That of a request to a server is aborted when the client leaves.
   get signal() {
     if (this.#signal) return this.#signal;
+    if (this.#follows) return (this.#signal = AbortSignal.any([this.#follows]));
     const signal = this.#signal = makeSignal(), gone = () => { fireSignal(signal, new DOMException('The connection was closed.', 'AbortError')); };
     if (this.#id !== undefined) departed.has(this.#id) ? gone() : leaving.set(this.#id, gone);
     return signal;
@@ -457,11 +476,14 @@ class Request extends Body {
   get referrerPolicy() { return this.#options?.referrerPolicy ?? ''; }
   get integrity() { return this.#options?.integrity ?? ''; }
   get keepalive() { return this.#options?.keepalive ?? false; }
-  get destination() { return ''; }
-  get duplex() { return 'half'; }
+  // The same for all; but only a Request has them.
+  get destination() { return this.#method && ''; }
+  get duplex() { return this.#method && 'half'; }
+  get isReloadNavigation() { return !this.#method; }
+  get isHistoryNavigation() { return !this.#method; }
   clone() {
     checkBody(this);
-    const copy = new Request(this.url, { method: this.method, headers: this.headers, signal: this.#signal, redirect: this.#redirect });
+    const copy = new Request(this.url, { method: this.method, headers: this.headers, signal: this.#follows ?? this.#signal, redirect: this.#redirect });
     copy.#options = this.#options;
     copyBody(this, copy);
     return copy;
@@ -485,8 +507,8 @@ const parsePeer = (text) => {
   return { address, port: Number(text.slice(at + 1)), family };
 };
 internal.splitAddress = (text) => parsePeer(text) ?? { address: text, port: undefined, family: undefined };
-const makeRequest = Request.make, requestId = Request.id, headerOf = Request.header, peerOf = Request.peer;
-for (const name of ['make', 'id', 'peer', 'header']) delete Request[name];
+const makeRequest = Request.make, requestId = Request.id, headerOf = Request.header, peerOf = Request.peer, signalOf = Request.signal;
+for (const name of ['make', 'id', 'peer', 'header', 'signal']) delete Request[name];
 
 // Certificates and keys as one PEM text. What separates the parts of an option cannot be in it.
 const pemText = (value) => {
@@ -519,11 +541,18 @@ const defaultAuthorities = () => {
   if (authorities === undefined) { const extra = extraAuthorities(); authorities = extra && `${systemAuthorities()}\n${extra}`; }
   return authorities;
 };
+// The environment can say that no certificate has to be right, as in Node.
+let toldInsecure = false;
+const allowsAnybody = () => {
+  if (process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0') return false;
+  if (!toldInsecure) process.emitWarning("Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.");
+  return (toldInsecure = true);
+};
 // Whom a client trusts, and who it says it is: see `make` in host/greet.cpp. Empty for the
 // system's authorities.
 const trustText = (options) => {
   refuseTls(options);
-  const { rejectUnauthorized = true } = options, ca = pemText(options.ca) || defaultAuthorities(), cert = pemText(options.cert), key = pemText(options.key);
+  const { rejectUnauthorized = !allowsAnybody() } = options, ca = pemText(options.ca) || defaultAuthorities(), cert = pemText(options.cert), key = pemText(options.key);
   if (!cert !== !key) throw new TypeError('tls: `cert` and `key` are needed together');
   return rejectUnauthorized !== false && !options.unnamed && !ca && !cert ? '' : [rejectUnauthorized !== false ? (options.unnamed ? 'unnamed' : '') : options.unnamed ? 'insecure unnamed' : 'insecure', ca, cert, key].join('\x01');
 };
@@ -563,6 +592,7 @@ class Response extends Body {
     return response;
   }
   static redirect(url, status = 302) {
+    if (!arguments.length) throw internal.check.missing('url');
     if (![301, 302, 303, 307, 308].includes(status)) throw new RangeError(`Response.redirect: ${status} is not a redirect`);
     const response = new Response(null, { status, headers: { location: new URL(url, globalThis.location?.href).href } });
     fixHeaders(response.#headers);
@@ -576,10 +606,10 @@ class Response extends Body {
     return response;
   }
   // What `fetch` got.
-  static make(status, url, headers, bytes, redirected) {
+  static make(status, url, headers, bytes, redirected, statusText = STATUS_TEXT[status] ?? '') {
     const response = new Response();
     response.#status = status;
-    response.#statusText = STATUS_TEXT[status] ?? '';
+    response.#statusText = statusText;
     response.#headers = fixHeaders(headers);
     response.#url = url;
     response.#redirected = redirected;
@@ -629,7 +659,7 @@ const STATUS_TEXT = {
 
 // data: and blob: URLs
 const percentDecode = (text) => Uint8Array.from(text.replace(/%([0-9a-f]{2})/gi, (_, byte) => String.fromCharCode(parseInt(byte, 16))), (c) => c.charCodeAt(0));
-const dataResponse = (href) => {
+const dataResponse = (href, empty) => {
   const at = href.indexOf(',');
   if (at < 0) return null;
   let type = href.slice(5, at).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, ''), bytes = percentDecode(href.slice(at + 1));
@@ -639,7 +669,7 @@ const dataResponse = (href) => {
     try { bytes = Uint8Array.fromBase64(latin1(bytes)); } catch { return null; }
   }
   const mime = parseMime(type.startsWith(';') ? `text/plain${type}` : type);
-  return makeResponse(200, href, new Headers({ 'content-type': mime ? mimeText(mime) : 'text/plain;charset=US-ASCII' }), bytes, false);
+  return makeResponse(200, href, new Headers({ 'content-type': mime ? mimeText(mime) : 'text/plain;charset=US-ASCII' }), empty ? new Uint8Array(0) : bytes, false);
 };
 const objectURLs = new Map();
 Object.defineProperties(URL, {
@@ -652,67 +682,123 @@ Object.defineProperties(URL, {
   revokeObjectURL: { value(url) { if (!arguments.length) throw internal.check.missing('url'); objectURLs.delete(`${url}`); }, writable: true, enumerable: true, configurable: true },
 });
 internal.resolveObjectURL = (url) => { const blob = objectURLs.get(`${url}`); return blob && giveBlob(blobBytes(blob), blob.type); };
-const localResponse = ({ method }, url) => {
+// The part of `size` bytes that a header asks for, as [from, to]; null if there is none.
+const rangeOf = (text, size) => {
+  const [, first, last] = /^bytes[\t ]*=[\t ]*(\d*)[\t ]*-[\t ]*(\d*)$/.exec(text) ?? [];
+  if (!first && !last) return null;
+  const from = first ? Number(first) : Math.max(size - Number(last), 0), to = first && last ? Math.min(Number(last), size - 1) : size - 1;
+  return from < size && from <= to && !(first && last && Number(first) > Number(last)) ? [from, to] : null;
+};
+const localResponse = ({ method, headers }, url) => {
   const href = url.href.slice(0, url.href.length - url.hash.length), blob = objectURLs.get(href);
-  if (url.protocol === 'data:') return dataResponse(href);
-  return blob && method === 'GET' ? makeResponse(200, href, new Headers({ 'content-type': blob.type, 'content-length': `${blob.size}` }), blobBytes(blob), false) : null;
+  if (url.protocol === 'data:') return dataResponse(href, method === 'HEAD');
+  if (!blob || method !== 'GET') return null;
+  const wanted = headers.get('range');
+  if (wanted === null) return makeResponse(200, href, new Headers({ 'content-type': blob.type, 'content-length': `${blob.size}` }), blobBytes(blob), false);
+  const range = rangeOf(wanted, blob.size);
+  if (!range) return null;
+  const [from, to] = range;
+  return makeResponse(206, href, new Headers({ 'content-type': blob.type, 'content-length': `${to + 1 - from}`, 'content-range': `bytes ${from}-${to}/${blob.size}` }), blobBytes(blob.slice(from, to + 1)), false);
+};
+
+// What a body has to be, if the program says so: of the strongest kind that is named, one has to be right.
+const checkIntegrity = async (text, bytes) => {
+  const named = [...text.matchAll(/(?:^|\s)sha(256|384|512)-([\w+/-]+=*)(?=[?\s]|$)/gi)], best = Math.max(...named.map(([, bits]) => bits));
+  if (!named.length) return;
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest(`SHA-${best}`, bytes)).toBase64({ omitPadding: true });
+  if (!named.some(([, bits, hash]) => Number(bits) === best && hash.replace(/=+$/, '').replaceAll('-', '+').replaceAll('_', '/') === digest)) throw new TypeError('fetch failed', { cause: new Error('integrity mismatch') });
+};
+const failed = (why, code) => new TypeError('fetch failed', { cause: code ? Object.assign(why, { code }) : new Error(why) });
+const REDIRECTS = [301, 302, 303, 307, 308];
+// Where an answer sends to: what is not ASCII there is taken as UTF-8.
+const nextOf = (location, url) => {
+  let next;
+  try { next = new URL(location.replace(/[\x80-\xff]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`), url); } catch { throw failed(`the redirect to ${JSON.stringify(location)} is not a URL`); }
+  if (next.protocol !== 'http:' && next.protocol !== 'https:') throw failed('a redirect has to go to http or https');
+  next.hash = '';
+  return next;
 };
 
 const fetch = async (input, init) => {
-  const request = new Request(input, init), url = new URL(request.url), { signal, redirect } = request;
-  signal.throwIfAborted();
+  const request = new Request(input, init), { redirect, integrity } = request, signal = signalOf(request);
+  let url = new URL(request.url), { method } = request;
+  if (signal?.aborted) { dropBody(request, signal.reason); throw signal.reason; }
   const timed = internal.timedFetch(url.href);
   if (url.protocol === 'data:' || url.protocol === 'blob:') {
     const response = localResponse(request, url);
-    if (!response) throw new TypeError('fetch failed', { cause: new Error(`there is nothing at this ${url.protocol} URL`) });
+    if (!response) throw failed(`there is nothing at this ${url.protocol} URL`);
+    if (integrity) await checkIntegrity(integrity, await response.clone().bytes());
     return response;
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new TypeError('fetch failed', { cause: new Error(`the scheme ${url.protocol} is not supported`) });
-  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw failed(`the scheme ${url.protocol} is not supported`);
   url.hash = '';
   const { headers } = request;
   if (!headers.has('accept')) headers.set('accept', '*/*');
+  if (!headers.has('accept-language')) headers.set('accept-language', '*');
   if (!headers.has('user-agent')) headers.set('user-agent', 'bao');
-  if (!headers.has('accept-encoding')) headers.set('accept-encoding', headers.has('range') ? 'identity' : 'gzip, deflate, zstd');
-  const body = await takeBody(request);
-  signal.throwIfAborted();
-  const joined = joinHeaders(headers);
+  if (!headers.has('accept-encoding')) headers.set('accept-encoding', headers.has('range') ? 'identity' : url.protocol === 'https:' ? 'gzip, deflate, br, zstd' : 'gzip, deflate, zstd'); // Brotli as in browsers and Node
   // Whom to trust instead of the system's authorities, as in Bun.
   if (init?.tls?.checkServerIdentity !== undefined) throw new TypeError('fetch: bao cannot ask a checkServerIdentity of yours; node:https can');
   const trust = trustText(init?.tls ?? {});
-  const start = `${request.method}\0${url.href}\0${redirect === 'follow' ? 20 : 0}\0${trust}\0`;
-  const head = typeof joined === 'string' ? start + joined : concat([__bao_encode(start), joined]);
 
-  const id = ++lastOperation, answer = __bao_op(id, FETCH, 0, head, body ?? undefined);
-  let bytes, fail = null; // `fail` ends the body's stream
+  let id, fail = null; // `fail` ends the body's stream
   const aborted = Promise.withResolvers();
   aborted.promise.catch(() => {});
-  const giveUp = () => { __bao_abort(id); __bao_queue(id, ABORT); };
+  const giveUp = () => { if (id !== undefined) { __bao_abort(id); __bao_queue(id, ABORT); } };
   const stop = () => { giveUp(); fail ? fail(signal.reason) : aborted.reject(signal.reason); };
-  signal.addEventListener('abort', stop, { once: true });
-  const over = () => signal.removeEventListener('abort', stop);
+  signal?.addEventListener('abort', stop, { once: true });
+  const over = () => signal?.removeEventListener('abort', stop);
+  let status, statusText, answerHeaders, data, goesOn, hops = 0;
+  const streamed = isStreamed(request);
   try {
-    bytes = await Promise.race([answer, aborted.promise]);
-  } catch (error) {
-    over();
-    if (signal.aborted) throw signal.reason;
-    throw new TypeError('fetch failed', { cause: Object.assign(error, { code: codeOf(error.message) }) });
-  }
-  const length = new DataView(bytes.buffer).getUint32(0, true);
-  const text = latin1(bytes.subarray(4, 4 + length)), first = text.indexOf('\0'), second = text.indexOf('\0', first + 1);
-  const status = Number(text.slice(0, first)), finalUrl = text.slice(first + 1, second), goesOn = text[second + 1] === '1';
-  if (redirect === 'error' && status >= 300 && status < 400 && status !== 304) {
+    let body = takeBody(request, false, signal);
+    if (body instanceof Promise) body = await Promise.race([body, aborted.promise]);
+    while (true) {
+      const joined = joinHeaders(headers, true), start = `${method}\0${url.href}\0${0}\0${trust}\0`;
+      const head = typeof joined === 'string' ? start + joined : concat([__bao_encode(start), joined]);
+      id = ++lastOperation;
+      const answer = __bao_op(id, FETCH, 0, head, body ?? undefined);
+      let bytes;
+      try { bytes = await Promise.race([answer, aborted.promise]); } catch (error) {
+        if (signal?.aborted) throw signal.reason;
+        throw failed(error, codeOf(error.message));
+      }
+      const length = new DataView(bytes.buffer).getUint32(0, true);
+      const text = latin1(bytes.subarray(4, 4 + length)), first = text.indexOf('\0'), second = text.indexOf('\0', first + 1);
+      status = Number(text.slice(0, first));
+      goesOn = text[second + 1] === '1';
+      statusText = text[second + 2] === '2' ? '' : undefined; // HTTP/2 has none
+      data = bytes.slice(4 + length);
+      answerHeaders = parseHeaders(text.slice(second + 4));
+      if (redirect === 'manual' || !REDIRECTS.includes(status)) break;
+      const location = answerHeaders.get('location');
+      if (location === null && redirect === 'follow') break;
+      if (goesOn) giveUp();
+      if (redirect === 'error') throw failed('unexpected redirect');
+      if (++hops > 20) throw failed('redirect count exceeded');
+      const next = nextOf(location, url);
+      if (streamed && status !== 303) throw failed('a stream that has been sent cannot be sent again');
+      if (status === 303 ? method !== 'GET' && method !== 'HEAD' : status < 303 && method === 'POST') {
+        method = 'GET';
+        body = null;
+        for (const name of ['content-encoding', 'content-language', 'content-location', 'content-type', 'content-length']) headers.delete(name);
+      }
+      if (next.origin !== url.origin) for (const name of ['authorization', 'proxy-authorization', 'cookie', 'host']) headers.delete(name);
+      url = next;
+    }
+  } catch (error) { over(); throw error; }
+  const whole = timed(status, answerHeaders);
+  if (method === 'HEAD') {
     over();
     if (goesOn) giveUp();
-    throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
+    whole(0);
+    return makeResponse(status, url.href, answerHeaders, null, hops > 0, statusText);
   }
-  let data = bytes.slice(4 + length);
-  const answerHeaders = parseHeaders(text.slice(second + 3)), whole = timed(status, answerHeaders);
   if (!goesOn) { over(); whole(data.length); } else {
     let size = data.length;
     const start = data;
     data = new ReadableStream({
+      type: 'bytes',
       start(controller) {
         fail = (reason) => controller.error(reason);
         if (start.length) controller.enqueue(start);
@@ -721,18 +807,37 @@ const fetch = async (input, init) => {
         let piece;
         try { piece = await operation(PULL, id); } catch (error) {
           over();
-          if (signal.aborted) return;
+          if (signal?.aborted) return;
           throw new TypeError('terminated', { cause: Object.assign(error, { code: codeOf(error.message) }) });
         }
-        if (signal.aborted) return;
-        if (piece.length) { size += piece.length; controller.enqueue(piece); } else { over(); controller.close(); whole(size); }
+        if (signal?.aborted) return;
+        if (piece.length) { size += piece.length; controller.enqueue(piece); return; }
+        over();
+        controller.close();
+        controller.byobRequest?.respond(0);
+        whole(size);
       },
       cancel() { over(); giveUp(); },
-    }, { highWaterMark: 0 });
+    });
     unread.register(data, id);
   }
-  return makeResponse(status, finalUrl, answerHeaders, data, finalUrl !== url.href);
+  const response = makeResponse(status, url.href, answerHeaders, data, hops > 0, statusText);
+  if (signal) watchBody(response, signal);
+  if (integrity) {
+    const bytes = await response.bytes();
+    await checkIntegrity(integrity, bytes);
+    return makeResponse(status, url.href, answerHeaders, bytes, hops > 0, statusText);
+  }
+  return response;
 };
 // A response that is dropped without being read gives its connection back.
 const unread = new FinalizationRegistry((id) => __bao_queue(id, ABORT));
+listAll(Blob, File, FormData, Headers, Body, Request, Response);
+Object.defineProperty(File.prototype, 'webkitRelativePath', { enumerable: false }); // Node has none
+// Programs see no Body behind the two.
+for (const { prototype } of [Request, Response]) {
+  const { constructor, ...members } = Object.getOwnPropertyDescriptors(Body.prototype);
+  Object.defineProperties(prototype, members);
+  Object.setPrototypeOf(prototype, Object.prototype);
+}
 expose({ Blob, File, FormData, Headers, Request, Response, fetch });

@@ -138,6 +138,13 @@ class URLSearchParams {
 Object.defineProperty(URLSearchParams.prototype, Symbol.iterator, { value: URLSearchParams.prototype.entries, writable: true, configurable: true });
 // What programs can list, as Web IDL has it.
 const listable = (target, names) => { for (const name of names) Object.defineProperty(target, name, { enumerable: true }); };
+// All that a class has, its static members too.
+const listAll = (...classes) => {
+  for (const Class of classes) {
+    listable(Class.prototype, Object.getOwnPropertyNames(Class.prototype).filter((name) => name !== 'constructor'));
+    listable(Class, Object.getOwnPropertyNames(Class).filter((name) => !['length', 'name', 'prototype'].includes(name)));
+  }
+};
 listable(URLSearchParams.prototype, ['size', 'append', 'delete', 'get', 'getAll', 'has', 'set', 'sort', 'forEach', 'entries', 'keys', 'values', 'toString']);
 
 class URL {
