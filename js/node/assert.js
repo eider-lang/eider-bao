@@ -99,13 +99,15 @@ class AssertionError extends Error {
     }
     super(text);
     this.generatedMessage = !message;
-    Object.defineProperty(this, 'name', { value: 'AssertionError', enumerable: false, writable: true, configurable: true });
+    Object.defineProperty(this, 'name', { __proto__: null, value: 'AssertionError', enumerable: false, writable: true, configurable: true });
     this.code = 'ERR_ASSERTION';
     this.actual = details ? undefined : actual;
     this.expected = details ? undefined : expected;
     this.operator = details ? undefined : operator;
     for (const [i, one] of details?.entries() ?? []) Object.assign(this, { [`message ${i}`]: one.message, [`actual ${i}`]: one.actual, [`expected ${i}`]: one.expected, [`operator ${i}`]: one.operator, [`stack trace ${i}`]: one.stack });
+    const { stack } = this;
     Error.captureStackTrace(this, stackStartFn || stackStartFunction);
+    if (!this.stack) this.stack = stack; // after an `await`, what called the function is gone
     this.diff = diff;
   }
   toString() { return `${this.name} [${this.code}]: ${this.message}`; }
@@ -266,7 +268,7 @@ const functions = {
     const error = new AssertionError({ actual: value, expected: null, operator: 'ifError', message: `ifError got unwanted exception: ${text}`, stackStartFn: ifError, diff: settings.get(this)?.diff });
     // Where the error came from is worth more than where it was found.
     if (typeof value.stack === 'string' && value.stack) {
-      const lines = value.stack.split('\n'), own = error.stack.split('\n'), common = own.findIndex((line) => lines.includes(line));
+      const lines = value.stack.split('\n').filter((line) => /:\d+:\d+\)?$|\[native code\]$/.test(line)), own = error.stack.split('\n'), common = own.findIndex((line) => lines.includes(line));
       error.stack = [...own.slice(0, common < 0 ? own.length : common), ...lines].join('\n');
     }
     throw error;

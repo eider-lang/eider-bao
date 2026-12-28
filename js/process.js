@@ -415,7 +415,11 @@ const checkCode = (code) => (code === undefined || code === null ? 0 : Number(co
 // The standard streams are made when they are first used: they need node:stream.
 const once = (make) => { let value; return () => (value ??= make()); };
 const standardMade = []; // for console
-const output = (fd) => once(() => (standardMade[fd] = new (requireBuiltin('tty').WriteStream)(fd)));
+const output = (fd) => once(() => {
+  const stream = standardMade[fd] = new (requireBuiltin('tty').WriteStream)(fd);
+  stream._destroy = (error, callback) => { callback(error); stream._undestroy(); if (!stream._writableState.emitClose) process.nextTick(() => stream.emit('close')); };
+  return stream;
+});
 const standard = { stdin: once(() => new (requireBuiltin('tty').ReadStream)(0)), stdout: output(1), stderr: output(2) };
 const hrtime = (before) => {
   const ns = BigInt(Math.round(__bao_now() * 1e6)), [s, n] = [Number(ns / 1000000000n), Number(ns % 1000000000n)];
@@ -590,6 +594,7 @@ const process = {
   title: 'bao', argv: [execPath, ...programArguments], get argv0() { return textAt('/proc/self/cmdline').split('\0', 1)[0] || 'bao'; }, execPath, execArgv: nodeOptions, env: environment,
   pid: __bao_system('pid'), get ppid() { return __bao_system('ppid'); }, debugPort: 9229, domain: null, platform: 'linux', arch: __bao_system('arch'), version: `v${VERSIONS.node}`, versions: VERSIONS, release: { name: 'node' },
   get stdin() { return standard.stdin(); },
+  binding(name) { return requireBuiltin('bao:binding')(name); },
   get stdout() { return standard.stdout(); },
   get stderr() { return standard.stderr(); },
   get exitCode() { return exitCode; },

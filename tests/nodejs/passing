@@ -1,10 +1,14 @@
 test-abortsignal-any.mjs
 test-als-defaultvalue.js
 test-arm-math-illegal-instruction.js
+test-assert-async.js
 test-assert-checktag.js
 test-assert-class-destructuring.js
 test-assert-deep-with-error.js
+test-assert-esm-cjs-message-verify.js
 test-assert-first-line.js
+test-assert-if-error.js
+test-assert-partial-deep-equal.js
 test-assert-typedarray-deepequal.js
 test-async-hooks-asyncresource-constructor.js
 test-async-hooks-close-during-destroy.js
@@ -645,6 +649,7 @@ test-double-tls-client.js
 test-double-tls-server.js
 test-duplex-error.js
 test-emit-after-uncaught-exception.js
+test-err-name-deprecation.js
 test-eval-strict-referenceerror.js
 test-eval.js
 test-event-capture-rejections.js
@@ -681,6 +686,23 @@ test-eventtarget-custom-inspect-does-not-throw.js
 test-eventtarget-once-twice.js
 test-exception-handler.js
 test-exception-handler2.js
+test-fastutf8stream-destroy.js
+test-fastutf8stream-end.js
+test-fastutf8stream-flush-mocks.js
+test-fastutf8stream-flush-sync.js
+test-fastutf8stream-flush.js
+test-fastutf8stream-fsync.js
+test-fastutf8stream-full-write-utf8.js
+test-fastutf8stream-minlength.js
+test-fastutf8stream-mode.js
+test-fastutf8stream-partial-write-utf8.js
+test-fastutf8stream-periodicflush.js
+test-fastutf8stream-reopen.js
+test-fastutf8stream-retry.js
+test-fastutf8stream-sync.js
+test-fastutf8stream-write-arraybufferview.js
+test-fastutf8stream-write-buffer.js
+test-fastutf8stream-write.js
 test-fetch-mock.js
 test-file-read-noexist.js
 test-file-validate-mode-flag.js
@@ -1174,6 +1196,7 @@ test-http-flush-headers.js
 test-http-flush-response-headers.js
 test-http-generic-streams.js
 test-http-get-pipeline-problem.js
+test-http-get-raw-header-names.js
 test-http-head-request.js
 test-http-head-response-has-no-body-end-implicit-headers.js
 test-http-head-response-has-no-body-end.js
@@ -1855,6 +1878,7 @@ test-net-perf_hooks.js
 test-net-persistent-keepalive.js
 test-net-pingpong.js
 test-net-pipe-connect-errors.js
+test-net-pipe-with-long-path.js
 test-net-reconnect.js
 test-net-remote-address-port.js
 test-net-remote-address.js
@@ -1950,6 +1974,7 @@ test-path-zero-length-strings.js
 test-path.js
 test-perf-gc-crash.js
 test-perf-hooks-eventlooputilization.js
+test-perf-hooks-histogram.js
 test-perf-hooks-monitor-event-loop-delay-resolution.js
 test-perf-hooks-resourcetiming-attributes.js
 test-perf-hooks-resourcetiming-fetch.mjs
@@ -1994,6 +2019,7 @@ test-process-argv-0.js
 test-process-available-memory.js
 test-process-beforeexit-throw-exit.js
 test-process-beforeexit.js
+test-process-binding-util.js
 test-process-chdir-errormessage.js
 test-process-chdir.js
 test-process-constants-noatime.js
@@ -2273,6 +2299,7 @@ test-stdio-closed.js
 test-stdio-pipe-access.js
 test-stdio-pipe-redirect.js
 test-stdio-pipe-stderr.js
+test-stdio-undestroy.js
 test-stdout-cannot-be-closed-child-process-pipe.js
 test-stdout-pipeline-destroy.js
 test-stdout-stderr-reading.js
@@ -2482,6 +2509,7 @@ test-string-decoder-fuzz.js
 test-string-decoder-utf8-large.js
 test-stringbytes-external.js
 test-structuredClone-domexception.js
+test-structuredClone-global.js
 test-sync-fileread.js
 test-sys.js
 test-timers-api-refs.js
@@ -2864,10 +2892,13 @@ test-webcrypto-supports-receiver.js
 test-webcrypto-usages-species.js
 test-websocket.js
 test-webstorage-without-sqlite.js
+test-webstream-encoding-inspect.js
 test-webstream-readable-from.js
 test-webstream-string-tag.js
+test-webstream-structured-clone-no-leftovers.mjs
 test-webstreams-abort-controller.js
 test-webstreams-adapters-writable-buffer-sources.js
+test-webstreams-clone-unref.js
 test-webstreams-compose.js
 test-webstreams-compression-bad-chunks.js
 test-webstreams-compression-buffer-source.js
@@ -3037,6 +3068,7 @@ test-worker-voluntarily-exit-followed-by-throw.js
 test-worker-workerdata-messageport.js
 test-worker.js
 test-worker.mjs
+test-x509-escaping.js
 test-zlib-brotli-16GB.js
 test-zlib-brotli-dictionary.js
 test-zlib-brotli-flush-invalid-kind.js

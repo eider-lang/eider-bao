@@ -169,6 +169,7 @@ const cloneWith = (value, transfer) => {
     if (isObject(one) && untransferable.has(one)) wrong('Cannot transfer object of unsupported type.');
     if (isA(one, ArrayBuffer)) { if (one.detached) wrong('An ArrayBuffer is detached and could not be cloned.'); }
     else if (one instanceof MessagePort) { if (!portUsable(one)) wrong('MessagePort in transfer list is already detached'); }
+    else if (isStream(one)) { if (one instanceof TransformStream ? one.readable.locked || one.writable.locked : one.locked) wrong(`Cannot transfer a locked ${one[Symbol.toStringTag]}`); }
     else if (isHandle(one)) { if (!internal.fileHandles.free(one)) wrong('Cannot transfer FileHandle while in use'); }
     else wrong('The value cannot be transferred');
   };
@@ -178,7 +179,7 @@ const cloneWith = (value, transfer) => {
     if (!isObject(v)) return v;
     if (seen.has(v)) return seen.get(v);
     const keep = (copy) => { seen.set(v, copy); return copy; };
-    if (transfer.includes(v)) { check(v); return keep(isA(v, ArrayBuffer) ? v.transfer() : isHandle(v) ? internal.fileHandles.move(v) : movePort(v)); }
+    if (transfer.includes(v)) { check(v); return keep(isA(v, ArrayBuffer) ? v.transfer() : isHandle(v) ? internal.fileHandles.move(v) : isStream(v) ? moveStream(v) : movePort(v)); }
     if (uncloneable.has(v) && !isArrayBuffer(v) && !ArrayBuffer.isView(v)) wrong('Cannot clone object of unsupported type.');
     const prototype = Object.getPrototypeOf(v);
     if (prototype !== Object.prototype && !Array.isArray(v)) {
@@ -223,7 +224,7 @@ const cloneWith = (value, transfer) => {
       if (isWebKey(v)) return keep(copyKey(v));
       if (internal.keyObjects?.is(v)) return keep(internal.keyObjects.make(internal.keyObjects.parts(v)));
       for (const kind of cloneKinds.values()) if (kind.is(v)) return keep(kind.copy(v));
-      if (v instanceof MessagePort || isHandle(v)) wrong('Object that needs transfer was found in message but not listed in transferList');
+      if (v instanceof MessagePort || isHandle(v) || isStream(v)) wrong('Object that needs transfer was found in message but not listed in transferList');
       if (isWasm(v)) return keep(v);
       if (v instanceof Promise || v instanceof WeakMap || v instanceof WeakSet || v instanceof WeakRef) refuse(Object.prototype.toString.call(v));
       if (!(v instanceof DOMException)) for (let p = prototype; p; p = Object.getPrototypeOf(p)) if (platform.has(p)) refuse(Object.prototype.toString.call(v));
@@ -235,7 +236,7 @@ const cloneWith = (value, transfer) => {
   const data = clone(value), ports = [];
   for (const one of transfer) {
     const moved = seen.get(one);
-    if (isA(one, ArrayBuffer)) { if (!moved) { check(one); one.transfer(); } } else if (isHandle(one)) { if (!moved) internal.fileHandles.move(one); } else { if (!moved) check(one); ports.push(moved ?? movePort(one)); }
+    if (isA(one, ArrayBuffer)) { if (!moved) { check(one); one.transfer(); } } else if (isHandle(one)) { if (!moved) internal.fileHandles.move(one); } else if (isStream(one)) { if (!moved) moveStream(one); } else { if (!moved) check(one); ports.push(moved ?? movePort(one)); }
   }
   return { data, ports };
 };

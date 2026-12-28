@@ -37,7 +37,7 @@ const systemError = (message, syscall, fields) => {
 // The path of a Unix socket as the system gets it. One that is too long for a socket only
 // because of the directory is given by way of that directory.
 const socketPath = (path) => {
-  if (path.startsWith('/')) return path;
+  if (path.startsWith('/')) { if (Buffer.byteLength(path) > 107) throw new Error('invalid argument'); return path; }
   const full = require('path').resolve(path);
   return Buffer.byteLength(full) > 107 ? `/proc/self/cwd/${path}` : full;
 };
@@ -215,7 +215,11 @@ class Socket extends Duplex {
       __bao_queue(id, CONNECT, Number(options.port ?? 0), [to, '', '', '', '', local, ''].join('\0'));
       if (!this.#ref) __bao_hold(id, false);
     };
-    if (options.path !== undefined) go(socketPath(host));
+    if (options.path !== undefined) {
+      let path;
+      try { path = socketPath(host); } catch (error) { process.nextTick(() => this.destroy(systemError(error.message, 'connect', { address: host }))); return this; }
+      go(path);
+    }
     else if (isIP(host)) {
       if (options.blockList?.check(host, `ipv${isIP(host)}`)) process.nextTick(() => this.destroy(blocked(host)));
       else go(host);
@@ -764,10 +768,10 @@ const bind = ({ port, host, path, reusePort, fd, readableAll, writableAll }, ope
   port = Number(port ?? 0);
   if (path === undefined && !(port >= 0 && port < 65536)) throw Object.assign(new RangeError(`options.port should be >= 0 and < 65536. Received ${port}.`), { code: 'ERR_SOCKET_BAD_PORT' });
   const attempt = (name) => {
-    try { return open(reusePort && !path ? `+${name}` : name, port); } catch (error) { throw systemError(error.message, 'listen', path ? { address: path } : { address: host ?? '::', port }); }
+    try { if (path) name = socketPath(name); return open(reusePort && !path ? `+${name}` : name, port); } catch (error) { throw systemError(error.message, 'listen', path ? { address: path } : { address: host ?? '::', port }); }
   };
   if (path) {
-    attempt(socketPath(String(path)));
+    attempt(String(path));
     if (readableAll || writableAll) require('fs').chmodSync(socketPath(String(path)), 0o755 | (readableAll ? 0o444 : 0) | (writableAll ? 0o222 : 0));
     return { host: path, address: path };
   }

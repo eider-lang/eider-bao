@@ -33,6 +33,7 @@ const pack = ({ data, ports }) => {
       if (isA(v, Date)) return ['d', put(+v)];
       if (isA(v, RegExp)) return ['r', v.source, v.flags];
       if (v instanceof MessagePort) return ['p', exportPort(v)];
+      if (streamPorts.has(v)) { const [kind, ...ports] = streamPorts.get(v); return ['S', kind, ...ports.map(put)]; }
       if (internal.fileHandles?.is(v)) return ['F', internal.fileHandles.take(v)];
       if (isWasm(v)) return ['W', __bao_wasm_give(v)];
       if (v instanceof DOMException) return ['D', v.message, v.name, `${v.stack ?? ''}`, ...(v instanceof QuotaExceededError ? [v.quota, v.requested] : [])];
@@ -49,6 +50,58 @@ const pack = ({ data, ports }) => {
   const text = toJSON([put(data), ports.map(put), nodes]);
   return [text, buffers];
 };
+// ---- Streams that are moved: what one end does, a pair of ports tells the other
+const isStream = (one) => one instanceof ReadableStream || one instanceof WritableStream || one instanceof TransformStream;
+const streamPorts = new WeakMap(); // of streams that have come this way: what they are and their ports, for `pack`
+const passOn = (port, type, value) => { try { port.postMessage({ type, value }); } catch (error) { port.postMessage({ type: 'error', value: error }); throw error; } };
+const readableFrom = (port) => {
+  let controller;
+  const over = () => { port.unref(); port.close(); };
+  port.onmessage = ({ data: { type, value } }) => {
+    port.unref();
+    if (type === 'chunk') controller.enqueue(value); else if (type === 'close') { controller.close(); over(); } else if (type === 'error') { controller.error(value); over(); }
+  };
+  port.unref();
+  port.addEventListener('messageerror', ({ data }) => { controller.error(data); over(); });
+  return new ReadableStream({
+    start(given) { controller = given; },
+    pull() { port.ref(); passOn(port, 'pull'); },
+    cancel(reason) { try { passOn(port, 'error', reason); } finally { over(); } },
+  }, { highWaterMark: 0 });
+};
+const writableFrom = (port) => {
+  let controller, asked = Promise.withResolvers();
+  const over = () => { port.unref(); port.close(); };
+  port.onmessage = ({ data: { type, value } }) => {
+    if (type === 'pull') asked.resolve(); else if (type === 'error') { controller.error(value); asked.resolve(); over(); }
+  };
+  port.unref();
+  return new WritableStream({
+    start(given) { controller = given; },
+    async write(chunk) {
+      port.ref();
+      await asked.promise;
+      port.unref();
+      asked = Promise.withResolvers();
+      try { passOn(port, 'chunk', chunk); } catch (error) { over(); throw error; }
+    },
+    close() { passOn(port, 'close'); over(); },
+    abort(reason) { try { passOn(port, 'error', reason); } finally { over(); } },
+  });
+};
+const streamFrom = (kind, ports) => {
+  const stream = kind === 'readable' ? readableFrom(ports[0]) : kind === 'writable' ? writableFrom(ports[0]) : internal.transformOf(readableFrom(ports[0]), writableFrom(ports[1]));
+  streamPorts.set(stream, [kind, ...ports]);
+  return stream;
+};
+const moveStream = (stream) => {
+  const give = (readable) => { const { port1, port2 } = new MessageChannel(); readable.pipeTo(writableFrom(port1)).catch(() => {}); return port2; };
+  const take = (writable) => { const { port1, port2 } = new MessageChannel(); readableFrom(port1).pipeTo(writable).catch(() => {}); return port2; };
+  if (stream instanceof ReadableStream) return streamFrom('readable', [give(stream)]);
+  if (stream instanceof WritableStream) return streamFrom('writable', [take(stream)]);
+  return streamFrom('transform', [give(stream.readable), take(stream.writable)]);
+};
+
 const ERRORS = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
 const unpack = (text, buffers) => {
   const [data, ports, nodes] = fromJSON(text), made = [];
@@ -74,6 +127,7 @@ const unpack = (text, buffers) => {
       case 'd': return keep(new Date(get(rest[0])));
       case 'r': return keep(new RegExp(rest[0], rest[1]));
       case 'p': return keep(importPort(rest[0]));
+      case 'S': return keep(streamFrom(rest[0], rest.slice(1).map(get)));
       case 'F': requireBuiltin('fs'); return keep(internal.fileHandles.make(rest[0]));
       case 'W': return keep(__bao_wasm_take(rest[0]));
       case 'D': {

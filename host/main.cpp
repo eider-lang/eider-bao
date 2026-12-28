@@ -197,9 +197,14 @@ static bool isNodeOption(std::string_view option)
             return true;
     return false;
 }
-// Those of node:test can have their value in the next argument.
+// Those of node:test, and some others, can have their value in the next argument.
 static bool wantsValue(const std::string& option)
 {
+    static constexpr std::string_view kOthers[] = {
+        "--input-type", "--unhandled-rejections", "--disable-warning", "--redirect-warnings", "--title", "--max-http-header-size", "--tls-cipher-list", "--tls-keylog",
+    };
+    if (std::find(std::begin(kOthers), std::end(kOthers), option) != std::end(kOthers))
+        return true;
     return option.find('=') == option.npos && (option.starts_with("--test-") || option.starts_with("--experimental-test-")) && isNodeOption(option + "=");
 }
 

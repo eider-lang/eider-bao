@@ -4,16 +4,17 @@ const NAMES = { __proto__: null, 550403: 'CN', 550404: 'SN', 550405: 'serialNumb
 const hexOf = (bytes) => Buffer.from(bytes).toString('hex');
 // The kinds of text that a name can have. Anything else is not a name.
 const textOf = ({ tag, body }) => (tag === 0x1e ? Buffer.from(body).swap16().toString('utf16le') : tag === 0x0c ? Buffer.from(body).toString() : [0x12, 0x13, 0x14, 0x16, 0x1a].includes(tag) ? Buffer.from(body).toString('latin1') : undefined);
-const namePairs = (body) => readDER(body).flatMap((set) => readDER(set.body).map((pair) => {
+const nameSets = (body) => readDER(body).map((set) => readDER(set.body).map((pair) => {
   const [id, value] = readDER(pair.body);
   return [NAMES[hexOf(id.body)] ?? dotted(id.body), textOf(value)];
-})).filter(([, text]) => text !== undefined);
+}).filter(([, text]) => text !== undefined)).filter((set) => set.length);
+const namePairs = (body) => nameSets(body).flat();
 const nameOf = (body) => {
   const out = Object.create(null);
   for (const [key, text] of namePairs(body)) out[key] = key in out ? [out[key], text].flat() : text;
   return out;
 };
-const nameLines = (body) => namePairs(body).map(([key, text]) => `${key}=${text.replace(/[\0-\x1f\x7f]/g, (c) => `\\${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`).replace(/[,+"\\<>;]/g, '\\$&')}`).join('\n');
+const nameLines = (body) => nameSets(body).map((set) => set.map(([key, text]) => `${key}=${text.replace(/[,+"\\<>;\0-\x1f\x7f]/g, (c) => `\\${c < ' ' || c === '\x7f' ? c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0') : c}`)}`).join(' + ')).join('\n');
 const dotted = (body) => {
   const out = [];
   let n = 0;
@@ -30,17 +31,34 @@ const timeOf = ({ tag, body }) => {
 };
 const ipText = (body) => {
   if (body.length === 4) return body.join('.');
-  if (body.length !== 16) return '<invalid>';
-  return new URL(`http://[${Array.from({ length: 8 }, (_, i) => (body[2 * i] * 256 + body[2 * i + 1]).toString(16)).join(':')}]/`).hostname.slice(1, -1);
+  if (body.length !== 16) return `<invalid length=${body.length}>`;
+  return Array.from({ length: 8 }, (_, i) => (body[2 * i] * 256 + body[2 * i + 1]).toString(16).toUpperCase()).join(':');
 };
-// A name with a separator in it is quoted, so that it cannot pass for two.
-const quoted = (text) => (/[^\x20-\x7e]|[,"'\\]/.test(text) ? JSON.stringify(text) : text);
-const otherNames = (body) => readDER(readDER(body)[0].body).map(({ tag, body: value }) => {
-  if (tag === 0x81) return `email:${quoted(Buffer.from(value).toString('latin1'))}`;
-  if (tag === 0x82) return `DNS:${quoted(Buffer.from(value).toString('latin1'))}`;
-  if (tag === 0x86) return `URI:${quoted(Buffer.from(value).toString('latin1'))}`;
-  return tag === 0x87 ? `IP Address:${ipText(value)}` : undefined;
-}).filter(Boolean).join(', ');
+// The other names that are known: what they are called, and the kind of text that they have.
+const OTHER = { __proto__: null, '1.3.6.1.4.1.311.20.2.3': ['UPN', 0x0c], '1.3.6.1.5.5.7.8.5': ['XmppAddr', 0x0c], '1.3.6.1.5.5.7.8.7': ['SRVName', 0x16], '1.3.6.1.5.5.7.8.8': ['NAIRealm', 0x0c], '1.3.6.1.5.5.7.8.9': ['SmtpUTF8Mailbox', 0x0c] };
+// A GeneralName: its kind, and its text; in `quoted` form with `utf8` if that is what it is in.
+const generalName = ({ tag, body }) => {
+  const text = () => Buffer.from(body).toString('latin1');
+  switch (tag) {
+    case 0x81: return ['email', text()];
+    case 0x82: return ['DNS', text()];
+    case 0x86: return ['URI', text()];
+    case 0x87: return ['IP Address', ipText(body)];
+    case 0x88: return ['Registered ID', dotted(body)];
+    case 0xa4: return ['DirName', namePairs(readDER(body)[0].body).reverse().map(([key, value]) => `${key}=${value.replace(/[,+"\\<>;]/g, '\\$&').replace(/^[ #]| $/g, '\\$&')}`).join(','), true];
+    case 0xa0: {
+      const [id, wrapped] = readDER(body), [name, kind] = OTHER[dotted(id.body)] ?? [], value = name && readDER(wrapped.body)[0];
+      return value?.tag === kind && name ? ['othername', `${name}:${Buffer.from(value.body).toString(kind === 0x0c ? 'utf8' : 'latin1')}`, kind === 0x0c] : ['othername', '<unsupported>'];
+    }
+    default: return undefined;
+  }
+};
+// A name with a separator in it is quoted, so that it cannot pass for two. `utf8`: other letters stay.
+const quoted = (text, utf8) => {
+  if (!(utf8 ? /[\0-\x1f\x7f,"'\\]/ : /[^\x20-\x7e]|[,"'\\]/).test(text)) return text;
+  return `"${text.replace(/["\\]/g, '\\$&').replace(utf8 ? /[\0-\x1f\x7f,']/g : /[^\x20-\x7e]|[,']/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}"`;
+};
+const otherNames = (body) => readDER(readDER(body)[0].body).map(generalName).filter(Boolean).map(([kind, text, utf8]) => `${kind}:${quoted(text, utf8)}`).join(', ');
 const pairs = (bytes) => bytes.toString('hex').toUpperCase().replace(/..(?!$)/g, '$&:');
 const ALGORITHMS = { __proto__: null, '1.2.840.113549.1.1.5': ['sha1WithRSAEncryption', 'sha1'], '1.2.840.113549.1.1.11': ['sha256WithRSAEncryption', 'sha256'], '1.2.840.113549.1.1.12': ['sha384WithRSAEncryption', 'sha384'], '1.2.840.113549.1.1.13': ['sha512WithRSAEncryption', 'sha512'],
   '1.2.840.10045.4.1': ['ecdsa-with-SHA1', 'sha1'], '1.2.840.10045.4.3.2': ['ecdsa-with-SHA256', 'sha256'], '1.2.840.10045.4.3.3': ['ecdsa-with-SHA384', 'sha384'], '1.2.840.10045.4.3.4': ['ecdsa-with-SHA512', 'sha512'], '1.3.101.112': ['ED25519', null], '1.2.840.113549.1.1.10': ['rsassaPss'] };
@@ -60,7 +78,8 @@ const accessOf = ({ extensions }) => {
   const value = extensions['2b06010505070101'];
   return value && readDER(readDER(value)[0].body).map(({ body }) => {
     const [method, place] = readDER(body);
-    return [`${ACCESS[hexOf(method.body)] ?? dotted(method.body)} - ${place.tag === 0x86 ? 'URI' : place.tag === 0x82 ? 'DNS' : 'othername'}`, Buffer.from(place.body).toString('latin1')];
+    const [kind, text, utf8] = generalName(place) ?? ['othername', '<unsupported>'];
+    return [`${ACCESS[hexOf(method.body)] ?? dotted(method.body)} - ${kind}`, text, utf8];
   });
 };
 const usesOf = ({ extensions }) => (extensions['551d25'] ? readDER(readDER(extensions['551d25'])[0].body).map(({ body }) => dotted(body)) : undefined);
@@ -121,7 +140,7 @@ class X509Certificate {
   get issuer() { return nameLines(this.#parts.issuer) || undefined; }
   get issuerCertificate() { return this.#issuer; }
   get subjectAltName() { const value = this.#parts.extensions['551d11']; return value && otherNames(value); }
-  get infoAccess() { return accessOf(this.#parts)?.map(([kind, place]) => `${kind}:${quoted(place)}`).join('\n'); }
+  get infoAccess() { return accessOf(this.#parts)?.map(([kind, place, utf8]) => `${kind}:${quoted(place, utf8)}`).join('\n'); }
   get validFrom() { return timeOf(this.#parts.from); }
   get validTo() { return timeOf(this.#parts.to); }
   get validFromDate() { return new Date(this.validFrom); }
@@ -233,7 +252,8 @@ const plainIP = (ip) => (isIP(ip) === 6 ? new URL(`http://[${ip}]/`).hostname.sl
 const altNames = (names) => {
   const dns = [], ips = [], email = [];
   for (const [, kind, value] of names ? String(names).matchAll(/(?:^|, )([A-Za-z ]+):("(?:[^"\\]|\\.)*"|[^,]*)/gy) : []) {
-    const one = value[0] === '"' ? JSON.parse(value) : value;
+    let one = value;
+    if (value[0] === '"') try { one = JSON.parse(value); } catch { throw check.make(Error, 'ERR_TLS_CERT_ALTNAME_FORMAT', 'Invalid subject alternative name string'); }
     if (kind === 'DNS') dns.push(one); else if (kind === 'email') email.push(one); else if (kind === 'IP Address') ips.push(plainIP(one));
   }
   return { dns, ips, email };

@@ -577,6 +577,9 @@ const pipe = (s, to, { preventClose, preventAbort, preventCancel, signal }) => {
   return done.promise;
 };
 
+// How util.inspect shows them.
+const shownAs = (stream, name, data, depth, options, inspect) => (depth < 0 ? stream : `${name} ${inspect(data, { ...options, depth: options.depth == null ? null : options.depth - 1 })}`);
+const SHOWN = Symbol.for('nodejs.util.inspect.custom');
 class ReadableStream {
   #s;
   static {
@@ -610,6 +613,7 @@ class ReadableStream {
     c.begin(() => (start ? Reflect.apply(start, source, [object]) : undefined));
   }
   get locked() { return this.#s.reader !== null; }
+  [SHOWN](...how) { if (!isReadable(this)) return this; const { state, controller } = this.#s; return shownAs(this, 'ReadableStream', { locked: this.locked, state, supportsBYOB: controller instanceof ByteControls }, ...how); }
   cancel(reason) {
     if (!isReadable(this)) return rejectedWith(wrongThis('ReadableStream'));
     if (this.#s.reader) return rejectedWith(badState('ReadableStream: the stream is locked'));
@@ -1011,6 +1015,7 @@ class WritableStream {
     c.begin(() => (start ? Reflect.apply(start, sink, [object]) : undefined));
   }
   get locked() { return this.#s.writer !== null; }
+  [SHOWN](...how) { return isWritable(this) ? shownAs(this, 'WritableStream', { locked: this.locked, state: this.#s.state }, ...how) : this; }
   abort(reason) {
     if (!isWritable(this)) return rejectedWith(wrongThis('WritableStream'));
     return this.#s.writer ? rejectedWith(badState('WritableStream: the stream is locked')) : wsAbort(this.#s, reason);
@@ -1127,7 +1132,12 @@ class TransformStream {
   }
   get readable() { return this.#t.readable.object ?? makeReadable(this.#t.readable); }
   get writable() { return (this.#t.writable.object ??= makeWritable(this.#t.writable)); }
+  [SHOWN](...how) { return #t in this ? shownAs(this, 'TransformStream', { readable: this.readable, writable: this.writable }, ...how) : this; }
+  // One that was moved: it has the ends, and what is between them is elsewhere.
+  static of(readable, writable) { const made = new TransformStream(); made.#t = { readable: { object: readable }, writable: { object: writable } }; return made; }
 }
+internal.transformOf = TransformStream.of;
+delete TransformStream.of;
 class TransformStreamDefaultController {
   #t;
   constructor(key, t) { if (key !== MAKE) throw illegal('TransformStreamDefaultController'); this.#t = t; }

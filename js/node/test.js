@@ -1170,12 +1170,14 @@ function run(options = {}) {
       root.take(test);
     }
   };
-  let interrupted = false, stopErrors, tearDown;
+  let interrupted = false, begun = false, stopErrors, tearDown;
   const cleanUp = async () => { const run = tearDown; tearDown = undefined; if (run) await run({ __proto__: null }); };
   const interrupt = async () => {
     if (interrupted) return;
     interrupted = true;
-    if (harness.current.size) harness.emit('test:interrupted', { __proto__: null, tests: [...harness.current].filter((one) => !one.children.length || !alone).map((one) => ({ __proto__: null, name: one.name, nesting: one.nesting, ...one.place })) });
+    // Before the first one has begun, all of them are waiting.
+    if (!alone && !begun) harness.emit('test:interrupted', { __proto__: null, tests: chosen.map((file) => ({ __proto__: null, name: file, nesting: 0, file: path.resolve(cwd, file), line: 1, column: 1 })) });
+    else if (harness.current.size) harness.emit('test:interrupted', { __proto__: null, tests: [...harness.current].filter((one) => !one.children.length || !alone).map((one) => ({ __proto__: null, name: one.name, nesting: one.nesting, ...one.place })) });
     for (const one of [...harness.current].reverse()) { for (const child of one.children_ ?? []) child.kill('SIGKILL'); if (one.over) continue; one.failWith(failure('test did not finish before its parent and was cancelled', 'cancelledByParent')); one.end(); }
     await cleanUp();
     if (watch) harness.end();
@@ -1207,7 +1209,9 @@ function run(options = {}) {
       if (options.inside && !forceExit && !flags().forceExit) await new Promise((resolve) => process.once('beforeExit', resolve));
       stopErrors();
     } else {
+      if (interrupted) return;
       for (const file of chosen) own(file);
+      real.setImmediate(() => { begun = true; });
       await root.drained();
     }
     // Each run in watch mode has its own numbers.

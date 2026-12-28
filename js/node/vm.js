@@ -117,9 +117,9 @@ function compileFunction(code, params, options = {}) {
 module.exports = {
   Script, createContext, isContext,
   createScript: (code, options) => new Script(code, options),
-  runInThisContext: (code, options) => { check.string(code, 'code'); return new Script(code, options).runInThisContext(runOptions(options)); },
-  runInContext: (code, context, options) => { check.string(code, 'code'); globalOf(context); return new Script(code, options).runInContext(context, runOptions(options)); },
-  runInNewContext: (code, context, options) => { check.string(code, 'code'); context = createContext(context, contextOptions(options)); return new Script(code, options).runInContext(context, runOptions(options)); },
+  runInThisContext: function runInThisContext(code, options) { check.string(code, 'code'); return new Script(code, options).runInThisContext(runOptions(options)); },
+  runInContext: function runInContext(code, context, options) { check.string(code, 'code'); globalOf(context); return new Script(code, options).runInContext(context, runOptions(options)); },
+  runInNewContext: function runInNewContext(code, context, options) { check.string(code, 'code'); context = createContext(context, contextOptions(options)); return new Script(code, options).runInContext(context, runOptions(options)); },
   compileFunction,
   constants: Object.freeze({ __proto__: null, USE_MAIN_CONTEXT_DEFAULT_LOADER: DEFAULT_LOADER, DONT_CONTEXTIFY }),
 };

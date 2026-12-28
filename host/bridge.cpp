@@ -502,7 +502,7 @@ void bao_exit()
 {
     bao::lastTurn();
     if (state().failed && bao::abortsOnError())
-        abort();
+        bao::abortProgram();
     bao::finish(state().failed ? state().failCode : state().exitCode);
 }
 

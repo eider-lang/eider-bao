@@ -773,6 +773,9 @@ fn live(id: i64, done: fn(i64) -> ()) uses io, fs, net, clock, threads, ffi {
     l.events.close() // first, as the next line wakes the task that watches the engine, to see this
     let code = unsafe { bao_worker_end() }
     unsafe { bao_direct_close() }
+    // Its ports are free, and its descriptors closed, by the time that others hear of its end.
+    for (id, s) in l.listeners { s.stop.cancel() }
+    for (id, s) in l.listeners { s.task.join() }
     done(code)
     l.leave()
 }

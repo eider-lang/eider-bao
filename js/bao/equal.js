@@ -14,7 +14,7 @@ const OWN_KINDS = new Set(['Array', 'TypedArray', 'DataView', 'Set', 'Map', 'Dat
 const bytesOf = (value) => (ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : new Uint8Array(value));
 
 const comparer = (mode, inside) => {
-  const loose = mode === 'loose', partial = mode === 'partial';
+  const loose = mode === 'loose', partial = mode === 'partial', partners = new Set();
   const equal = (a, b) => {
     if (a === b) return a !== 0 || loose || Object.is(a, b);
     if (!isObject(a) || !isObject(b)) return (a !== a && b !== b) || (loose && !isObject(a) && !isObject(b) && a == b);
@@ -63,9 +63,10 @@ const comparer = (mode, inside) => {
   // One that is inside itself is the same if the other is too, at the same place.
   const content = (a, b, keys, items) => {
     if (!inside) return sameKeys(a, b, keys) && (!items || items(a, b));
-    if (inside.has(a) || inside.has(b)) return inside.has(a) && inside.has(b);
-    inside.add(a).add(b);
-    try { return sameKeys(a, b, keys) && (!items || items(a, b)); } finally { inside.delete(a); inside.delete(b); }
+    if (inside.has(a)) return inside.get(a) === b;
+    if (partners.has(b)) return false;
+    inside.set(a, b); partners.add(b);
+    try { return sameKeys(a, b, keys) && (!items || items(a, b)); } finally { inside.delete(a); partners.delete(b); }
   };
   const sameKeys = (a, b, keys) => keys.every((key) => enumerable(a, key) && equal(a[key], b[key]));
   const sameItems = (a, b) => {
@@ -109,5 +110,5 @@ const plain = Object.fromEntries(['loose', 'strict', 'bare', 'partial'].map((mod
 let careful = false; // after the first one was found
 module.exports = (a, b, mode = 'strict') => {
   if (!careful) try { return plain[mode](a, b); } catch { careful = true; }
-  return comparer(mode, new Set())(a, b);
+  return comparer(mode, new Map())(a, b);
 };

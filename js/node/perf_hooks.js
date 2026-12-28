@@ -58,7 +58,8 @@ delete Histogram.data;
 
 const put = (data, value) => {
   const step = 10 ** Math.max(0, Math.floor(Math.log10(value || 1)) - 3), key = Math.floor(value / step) * step;
-  data.counts.set(key, (data.counts.get(key) ?? 0) + 1);
+  value += 0; // no -0
+  data.counts.set(key + 0, (data.counts.get(key + 0) ?? 0) + 1);
   data.min = data.count ? Math.min(data.min, value) : value;
   data.max = Math.max(data.max, value);
   data.count++;
@@ -88,6 +89,15 @@ class RecordableHistogram extends Histogram {
     to.max = Math.max(to.max, from.max);
     to.count += from.count; to.sum += from.sum; to.exceeds += from.exceeds;
   }
+}
+
+// Copies, in other threads too, count on in the same histogram as far as this thread goes.
+const { cloneKinds } = globalThis.__bao_internal;
+for (const [name, Type] of [['perf_hooks RecordableHistogram', RecordableHistogram], ['perf_hooks Histogram', Histogram]]) {
+  cloneKinds.set(name, {
+    is: (value) => value instanceof Type, copy: (value) => new Type(secret, dataOf(value)),
+    give: (value) => ({ ...dataOf(value) }), take: (data) => new Type(secret, data),
+  });
 }
 
 class ELDHistogram extends Histogram {

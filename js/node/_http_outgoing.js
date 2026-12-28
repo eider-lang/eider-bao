@@ -323,7 +323,7 @@ const members = {
     return this[kOutHeaders]?.get(name.toLowerCase())?.[1];
   },
   getHeaderNames() { return this[kOutHeaders] ? [...this[kOutHeaders].keys()] : []; },
-  getRawHeaderNames() { return this[kOutHeaders] ? [...this[kOutHeaders].values()].map(([name]) => name) : []; },
+  getRawHeaderNames() { return this[kOutHeaders] ? Object.values(Object.assign({ __proto__: null }, Object.fromEntries([...this[kOutHeaders]].map(([key, [name]]) => [key, name])))) : []; },
   getHeaders() {
     const out = Object.create(null);
     for (const [field, [, value]] of this[kOutHeaders] ?? []) out[field] = value;

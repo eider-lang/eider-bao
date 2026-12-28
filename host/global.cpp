@@ -55,6 +55,7 @@
 #include <sys/inotify.h>
 #endif
 #include <termios.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #include <unordered_set>
@@ -513,6 +514,16 @@ void GlobalObject::uncaughtException(JSGlobalObject* globalObject, Exception* ex
     printError(globalObject, exception->value());
 }
 
+// Ends the process as abort() does. Where the limit for core dumps is 0 there is none: the system
+// would still write out all that the engine has reserved if a program gets the dumps.
+[[noreturn]] void abortProgram()
+{
+    struct rlimit limit { };
+    if (!getrlimit(RLIMIT_CORE, &limit) && !limit.rlim_cur)
+        prctl(PR_SET_DUMPABLE, 0);
+    abort();
+}
+
 bool abortsOnError()
 {
     return !state().worker && std::any_of(nodeOptions.begin(), nodeOptions.end(), [](auto& option) { return option.starts_with("--abort") && option.ends_with("exception"); });
@@ -545,7 +556,7 @@ bool programHandles(JSGlobalObject* globalObject, JSValue value, JSPromise* prom
             return true;
         }
         if (abortsOnError())
-            abort();
+            abortProgram();
         finish(7);
     }
     if (!answer.isTrue())
@@ -1044,7 +1055,7 @@ JSC_DEFINE_HOST_FUNCTION(uncaught, (JSGlobalObject* globalObject, CallFrame* cal
         return JSValue::encode(jsUndefined());
     printError(globalObject, callFrame->argument(0));
     if (abortsOnError())
-        abort();
+        abortProgram();
     finish(1);
 }
 

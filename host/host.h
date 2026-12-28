@@ -155,6 +155,7 @@ GlobalObject* createGlobalObject(JSC::VM&);
 // errors it was caused by or holds.
 void printError(JSC::JSGlobalObject*, JSC::JSValue);
 // Whether the program listens for such errors (process.on) and has been told of this one.
+[[noreturn]] void abortProgram();
 bool abortsOnError(); // --abort-on-uncaught-exception
 bool programHandles(JSC::JSGlobalObject*, JSC::JSValue, JSC::JSPromise* = nullptr, bool late = false);
 

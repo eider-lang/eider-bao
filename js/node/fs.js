@@ -1078,6 +1078,7 @@ module.exports = {
 // node:stream needs node:events only, so there is no circle.
 const { ReadStream, WriteStream } = require('bao:filestreams')(module.exports, { optionsOf, plainPath, checkFd, FileHandle, hold: (handle) => handle[HOLD](), letGo: (handle) => handle[LET_GO]() });
 // A program may put its own there.
+Object.defineProperty(module.exports, 'Utf8Stream', { get: () => require('bao:utf8stream'), enumerable: true, configurable: true });
 for (const [name, first] of [['ReadStream', ReadStream], ['WriteStream', WriteStream]]) {
   let Type = first;
   for (const at of [name, `File${name}`]) Object.defineProperty(module.exports, at, { get: () => Type, set(value) { Type = value; }, enumerable: true, configurable: true });
