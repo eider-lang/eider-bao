@@ -15,6 +15,7 @@ check() { if [ "$2" != "$3" ]; then printf 'FAIL cli: %s\n  expected: %s\n  actu
 check "--version" 0 "$("$bao" --version > /dev/null; echo $?)"
 check "an unknown option" "error: unknown option --nope 2" "$("$bao" --nope 2>&1 > /dev/null | head -1) $("$bao" --nope 2> /dev/null; echo $?)"
 check "--print with statements" 5 "$("$bao" -p 'let a: number = 2; const { EOL } = require("os"); a + 3;')"
+check "--print with a promise" "Promise { <pending> } 4" "$(echo $("$bao" -p 'setTimeout(process.exit, 10, 4); new Promise(() => {})'; echo $?))"
 check "--print" 3 "$("$bao" -p '(1 as number) + 2')"
 check "--eval with arguments" "7 a b" "$("$bao" -e 'enum E { x = 7 } console.log(E.x, ...process.argv.slice(2))' a b)"
 check "--eval imports" "3" "$("$bao" -e 'import { add } from "./math"; console.log(add(1, 2))')"
@@ -23,6 +24,7 @@ check "standard input" "from stdin" "$(echo 'console.log("from stdin" as string)
 echo 'globalThis.early = module.isPreloading;' > "$tmp/early.cjs"; printf '#!/usr/bin/env bao\nlet n: number = 1;\nreturn;\n' > "$tmp/good.cts"; echo 'let = = 1;' > "$tmp/bad.js"
 check "a program from standard input" "piped a" "$(echo 'console.log("piped" as string, process.argv.at(-1))' | "$bao" --no-warnings - a)"
 echo 'console.log(early, module.isPreloading)' > "$tmp/late.cjs"
+check "--check of standard input" "0 1" "$(echo 'let a: number' | "$bao" --check; echo -n "$? "; echo 'let a =' | "$bao" --check 2> /dev/null; echo $?)"
 check "--require" "true false" "$("$bao" -r "$tmp/early.cjs" "$tmp/late.cjs")"
 check "--import after --eval" "true" "$("$bao" --print --eval 'early' --import "$tmp/early.cjs")"
 check "--check" "0  1" "$("$bao" --check "$tmp/good.cts" > /dev/null 2>&1; echo $?)  $("$bao" -c "$tmp/bad.js" > /dev/null 2>&1; echo $?)"
@@ -53,7 +55,8 @@ check ".env by NODE_ENV" '["local","local-x","$A","two\nlines"]' "$(NODE_ENV=sta
 check ".env in tests" '"1"' "$(NODE_ENV=test "$bao" -p 'JSON.stringify(process.env.A)')"
 check "--env-file" '["other",null,null,null]' "$("$bao" --env-file other.env env.ts)"
 check "--no-env-file" '[null,null,null,null]' "$("$bao" --no-env-file env.ts)"
-check "--env-file that is missing" 1 "$("$bao" --env-file=none.env env.ts > /dev/null 2>&1; echo $?)"
+check "--env-file that is missing" 9 "$("$bao" --env-file=none.env env.ts > /dev/null 2>&1; echo $?)"
+check "--env-file-if-exists" '["other",null,null,null]' "$("$bao" --env-file-if-exists=none.env --env-file-if-exists=other.env env.ts 2> /dev/null)"
 popd > /dev/null
 
 # --watch: each step waits for the output of the one before.

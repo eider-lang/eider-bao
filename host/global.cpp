@@ -249,7 +249,7 @@ static int loadModule(const std::string& path)
     if (transpiled(source))
         return Load::Module;
     // `bao -p` with more than an expression (host/main.cpp): the value of its last statement.
-    constexpr std::string_view start = "console.log((", end = "\n))";
+    constexpr std::string_view start = "__bao_internal.printed((", end = "\n))";
     if (source.starts_with(start) && source.ends_with(end) && transpiled(source.substr(start.size(), source.size() - start.size() - end.size()))) {
         std::string text;
         for (char c : state().result) {
@@ -260,7 +260,7 @@ static int loadModule(const std::string& path)
             } else
                 text += c;
         }
-        if (transpiled("Object.assign(globalThis, { require, module, exports: module.exports }); console.log(require('vm').runInThisContext(\"" + text + "\", '[eval]'));"))
+        if (transpiled("Object.assign(globalThis, { require, module, exports: module.exports }); __bao_internal.printed(require('vm').runInThisContext(\"" + text + "\", '[eval]'));"))
             return Load::Module;
     }
     transpiled(source); // for its error
@@ -484,17 +484,24 @@ JSObject* GlobalObject::importMeta(JSGlobalObject* globalObject, JSModuleLoader*
     size_t slash = path.rfind('/');
     std::string directory = slash == std::string::npos || !slash ? "/" : path.substr(0, slash);
     meta->putDirect(vm, Identifier::fromString(vm, "dirname"_s), jsString(vm, String::fromUTF8(directory.c_str())));
+    if (auto* make = state().metaResolve.get()) {
+        MarkedArgumentBuffer arguments;
+        arguments.append(key);
+        JSValue resolve = call(globalObject, make, arguments, "not a function"_s);
+        RETURN_IF_EXCEPTION(scope, nullptr);
+        meta->putDirect(vm, Identifier::fromString(vm, "resolve"_s), resolve);
+    }
     return meta;
 }
 
 // A promise that gets a handler later in the turn is found handled when the turn ends.
 void GlobalObject::trackRejection(JSGlobalObject* globalObject, JSPromise* promise, JSPromiseRejectionOperation operation)
 {
+    VM& vm = globalObject->vm();
     if (operation == JSPromiseRejectionOperation::Reject)
-        {
-        VM& vm = globalObject->vm();
         state().rejected.push_back({ { vm, promise }, { vm, vm.asyncContext() } });
-    }
+    else if (state().toldOfRejection)
+        state().handledLate.push_back({ vm, promise });
 }
 
 // From work the engine ran on its own run loop, such as a FinalizationRegistry callback.
@@ -506,7 +513,12 @@ void GlobalObject::uncaughtException(JSGlobalObject* globalObject, Exception* ex
     printError(globalObject, exception->value());
 }
 
-bool programHandles(JSGlobalObject* globalObject, JSValue value, JSPromise* promise)
+bool abortsOnError()
+{
+    return !state().worker && std::any_of(nodeOptions.begin(), nodeOptions.end(), [](auto& option) { return option.starts_with("--abort") && option.ends_with("exception"); });
+}
+
+bool programHandles(JSGlobalObject* globalObject, JSValue value, JSPromise* promise, bool late)
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
@@ -516,6 +528,7 @@ bool programHandles(JSGlobalObject* globalObject, JSValue value, JSPromise* prom
     MarkedArgumentBuffer arguments;
     arguments.append(value);
     arguments.append(promise ? JSValue(promise) : jsUndefined());
+    arguments.append(jsBoolean(late));
     JSValue answer = call(globalObject, run, arguments, "not a function"_s);
     if (vm.hasPendingTerminationException()) { // a worker, which has told of the error and stops
         scope.clearException();
@@ -531,8 +544,12 @@ bool programHandles(JSGlobalObject* globalObject, JSValue value, JSPromise* prom
             state().failed = true;
             return true;
         }
+        if (abortsOnError())
+            abort();
         finish(7);
     }
+    if (!answer.isTrue())
+        state().failCode = state().exitCode;
     return answer.isTrue();
 }
 
@@ -547,6 +564,12 @@ JSC_DEFINE_HOST_FUNCTION(onTicks, (JSGlobalObject* globalObject, CallFrame* call
 JSC_DEFINE_HOST_FUNCTION(tick, (JSGlobalObject*, CallFrame*))
 {
     state().ticks = true;
+    return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(onMetaResolve, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    state().metaResolve.set(globalObject->vm(), asObject(callFrame->argument(0)));
     return JSValue::encode(jsUndefined());
 }
 
@@ -609,7 +632,8 @@ static JSObject* codedError(JSGlobalObject* globalObject, JSObject* error, ASCII
     return error;
 }
 
-// __bao_resolve(specifier, file): the path or `node:` name of what `require(specifier)` in `file` loads
+// __bao_resolve(specifier, file, import): the path or `node:` name of what `require(specifier)` in `file`
+// loads, or `import` if that is true
 JSC_DEFINE_HOST_FUNCTION(resolveRequired, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     VM& vm = globalObject->vm();
@@ -618,7 +642,7 @@ JSC_DEFINE_HOST_FUNCTION(resolveRequired, (JSGlobalObject* globalObject, CallFra
     RETURN_IF_EXCEPTION(scope, { });
     std::string referrer = bytesOf(globalObject, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, { });
-    if (!findModule(specifier, referrer, true)) {
+    if (!findModule(specifier, referrer, !callFrame->argument(2).isTrue())) {
         std::string message = "Cannot find module '" + specifier + "' from " + referrer + ": " + state().result;
         throwException(globalObject, scope, codedError(globalObject, createError(globalObject, fromUTF8(message)), "MODULE_NOT_FOUND"_s));
         return { };
@@ -1019,6 +1043,8 @@ JSC_DEFINE_HOST_FUNCTION(uncaught, (JSGlobalObject* globalObject, CallFrame* cal
     if (state().worker)
         return JSValue::encode(jsUndefined());
     printError(globalObject, callFrame->argument(0));
+    if (abortsOnError())
+        abort();
     finish(1);
 }
 
@@ -1588,7 +1614,7 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
     RETURN_IF_EXCEPTION(scope, { });
     char path[4096];
     if (name == "cwd"_s)
-        return JSValue::encode(jsString(vm, fromUTF8(getcwd(path, sizeof path) ? path : "/")));
+        return getcwd(path, sizeof path) ? JSValue::encode(jsString(vm, fromUTF8(path))) : JSValue::encode(jsUndefined());
     if (name == "eval"_s) // what the program is called that has no file
         return JSValue::encode(state().evalPath.empty() ? jsUndefined() : JSValue(jsString(vm, fromUTF8(state().evalPath))));
     if (name == "env"_s)
@@ -1937,6 +1963,7 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_exit"_s, exitNow, 1);
     add("__bao_exit_code"_s, setExitCode, 1);
     add("__bao_at_exit"_s, atExit, 1);
+    add("__bao_on_meta"_s, onMetaResolve, 1);
     add("__bao_on_error"_s, onError, 1);
     add("__bao_crypto"_s, cryptoNow, 2);
     add("__bao_hold"_s, hold, 2);

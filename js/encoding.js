@@ -104,8 +104,9 @@ class TextDecoder {
   get [Symbol.toStringTag]() { return 'TextDecoder'; }
 }
 
-const btoa = (text) => {
-  text = String(text);
+const btoa = function (text) {
+  if (!arguments.length) throw checks.missing('input');
+  text = `${text}`;
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
@@ -114,8 +115,10 @@ const btoa = (text) => {
   }
   return bytes.toBase64();
 };
-const atob = (text) => {
-  try { return latin1(Uint8Array.fromBase64(String(text))); } catch {
+const atob = function (text) {
+  if (!arguments.length) throw checks.missing('input');
+  text = `${text}`;
+  try { return latin1(Uint8Array.fromBase64(text)); } catch {
     throw new DOMException('atob: the text is not valid base64', 'InvalidCharacterError');
   }
 };
@@ -148,6 +151,14 @@ const isTracking = ({ buffer, byteLength }, view) => {
 // What node:worker_threads has marked.
 const untransferable = new WeakSet(), uncloneable = new WeakSet();
 const isWasm = (v) => typeof WebAssembly === 'object' && Object.prototype.toString.call(v) === '[object WebAssembly.Module]' && v instanceof WebAssembly.Module;
+// Objects of the node: modules that can be copied, by a name: is(value), copy(value), and for other threads
+// give(value), which answers what `take`, in the module named, makes one from.
+const cloneKinds = internal.cloneKinds = new Map();
+const copyException = (from) => {
+  const copy = from instanceof QuotaExceededError ? new QuotaExceededError(from.message, from) : new DOMException(from.message, from.name);
+  Object.defineProperty(copy, 'stack', { value: from.stack, writable: true, configurable: true });
+  return copy;
+};
 // The copy of a value, and the new ports for those in the transfer list, in its order.
 const cloneWith = (value, transfer) => {
   const seen = new Map(), refuse = (what) => { throw new DOMException(`${what} could not be cloned.`, 'DataCloneError'); };
@@ -158,8 +169,8 @@ const cloneWith = (value, transfer) => {
     if (isObject(one) && untransferable.has(one)) wrong('Cannot transfer object of unsupported type.');
     if (isA(one, ArrayBuffer)) { if (one.detached) wrong('An ArrayBuffer is detached and could not be cloned.'); }
     else if (one instanceof MessagePort) { if (!portUsable(one)) wrong('MessagePort in transfer list is already detached'); }
-    else if (!isHandle(one)) wrong('The value cannot be transferred');
-    else if (!internal.fileHandles.free(one)) wrong('Cannot transfer FileHandle while in use');
+    else if (isHandle(one)) { if (!internal.fileHandles.free(one)) wrong('Cannot transfer FileHandle while in use'); }
+    else wrong('The value cannot be transferred');
   };
   transfer.forEach(check);
   const clone = (v) => {
@@ -199,7 +210,7 @@ const cloneWith = (value, transfer) => {
         for (const inner of [...v]) copy.add(clone(inner));
         return copy;
       }
-      if (v instanceof DOMException) return keep(v instanceof QuotaExceededError ? new QuotaExceededError(v.message, v) : new DOMException(v.message, v.name));
+      if (v instanceof DOMException && isException(v)) return keep(copyException(v));
       if (Error.isError(v)) {
         const Type = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError }[v.name] ?? Error, message = Object.getOwnPropertyDescriptor(v, 'message');
         const copy = keep(message && 'value' in message ? new Type(message.value) : new Type());
@@ -211,10 +222,11 @@ const cloneWith = (value, transfer) => {
       if (v instanceof Blob) return keep(giveBlob(blobBytes(v), v.type));
       if (isWebKey(v)) return keep(copyKey(v));
       if (internal.keyObjects?.is(v)) return keep(internal.keyObjects.make(internal.keyObjects.parts(v)));
+      for (const kind of cloneKinds.values()) if (kind.is(v)) return keep(kind.copy(v));
       if (v instanceof MessagePort || isHandle(v)) wrong('Object that needs transfer was found in message but not listed in transferList');
       if (isWasm(v)) return keep(v);
       if (v instanceof Promise || v instanceof WeakMap || v instanceof WeakSet || v instanceof WeakRef) refuse(Object.prototype.toString.call(v));
-      for (let p = prototype; p; p = Object.getPrototypeOf(p)) if (platform.has(p)) refuse(Object.prototype.toString.call(v));
+      if (!(v instanceof DOMException)) for (let p = prototype; p; p = Object.getPrototypeOf(p)) if (platform.has(p)) refuse(Object.prototype.toString.call(v));
     }
     const copy = keep(Array.isArray(v) ? new Array(v.length) : {});
     for (const key of Object.keys(v)) if (Object.hasOwn(v, key)) Object.defineProperty(copy, key, { value: clone(v[key]), writable: true, enumerable: true, configurable: true });
@@ -228,8 +240,12 @@ const cloneWith = (value, transfer) => {
   return { data, ports };
 };
 function structuredClone(value, options) {
-  if (!arguments.length) throw Object.assign(new TypeError('The "value" argument must be specified'), { code: 'ERR_MISSING_ARGS' });
-  return cloneWith(value, [...(options?.transfer ?? [])]).data;
+  if (!arguments.length) throw checks.missing('value');
+  const wrong = (why) => checks.make(TypeError, 'ERR_INVALID_ARG_TYPE', `Failed to execute 'structuredClone': ${why}`);
+  if (options !== undefined && options !== null && !isObject(options)) throw wrong('Options cannot be converted to a dictionary');
+  const transfer = options?.transfer;
+  if (transfer !== undefined && (!isObject(transfer) || typeof transfer[Symbol.iterator] !== 'function')) throw wrong('transfer in Options cannot be converted to sequence.');
+  return cloneWith(value, [...(transfer ?? [])]).data;
 }
 Object.assign(internal, { viewOf, untransferable, uncloneable });
 listAll(TextEncoder, TextDecoder);

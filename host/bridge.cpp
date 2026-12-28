@@ -74,12 +74,18 @@ static void settle(VM& vm)
 static void checkRejections()
 {
     State& s = state();
+    auto tellHandled = [&] {
+        for (auto& promise : std::exchange(s.handledLate, { }))
+            programHandles(global(), jsUndefined(), promise.get(), true);
+    };
+    tellHandled();
     for (auto& [rejection, stores] : std::exchange(s.rejected, { })) {
         if (s.stopping)
             return;
         if (rejection->isHandled())
             continue;
         s.vm->setAsyncContext(stores.get());
+        s.toldOfRejection = true;
         bool handled = programHandles(global(), rejection->result(), rejection.get());
         s.vm->setAsyncContext(JSValue());
         if (handled) {
@@ -89,6 +95,7 @@ static void checkRejections()
         s.failed = true;
         printError(global(), rejection->result());
     }
+    tellHandled();
     auto* promise = s.entry.get();
     if (!promise || promise->status() == JSPromise::Status::Pending)
         return;
@@ -168,7 +175,7 @@ void lastTurn()
             s.exitCode = s.entryCode;
         else {
             fprintf(stderr, "error: %s is still waiting on a promise that nothing will settle\n", s.file.c_str());
-            s.failed = true;
+            s.exitCode = 13; // as in Node
         }
     }
     if (!s.failed && s.atExit) {
@@ -494,7 +501,9 @@ bool bao_idle()
 void bao_exit()
 {
     bao::lastTurn();
-    bao::finish(state().failed ? 1 : state().exitCode);
+    if (state().failed && bao::abortsOnError())
+        abort();
+    bao::finish(state().failed ? state().failCode : state().exitCode);
 }
 
 }

@@ -35,12 +35,13 @@ const pack = ({ data, ports }) => {
       if (v instanceof MessagePort) return ['p', exportPort(v)];
       if (internal.fileHandles?.is(v)) return ['F', internal.fileHandles.take(v)];
       if (isWasm(v)) return ['W', __bao_wasm_give(v)];
-      if (v instanceof DOMException) return ['D', v.message, v.name];
+      if (v instanceof DOMException) return ['D', v.message, v.name, `${v.stack ?? ''}`, ...(v instanceof QuotaExceededError ? [v.quota, v.requested] : [])];
       if (Error.isError(v)) return ['e', v.name, Object.hasOwn(v, 'message') ? v.message : null, `${v.stack ?? ''}`, ...('cause' in v ? [put(v.cause)] : [])];
       if (v instanceof File) return ['f', put(blobBytes(v).slice().buffer), v.type, v.name, v.lastModified];
       if (v instanceof Blob) return ['b', put(blobBytes(v).slice().buffer), v.type];
       if (isA(v, Boolean) || isA(v, Number) || isA(v, String) || isA(v, BigInt)) return ['w', put(v.valueOf())];
       if (isWebKey(v)) return ['c', put(structuredClone(partsOfKey(v)))];
+      for (const [name, kind] of cloneKinds) if (kind.is(v)) return ['x', name, put(kind.give(v))];
       if (internal.keyObjects?.is(v)) return ['k', put(structuredClone(internal.keyObjects.parts(v)))];
     }
     return ['o', ...Object.keys(v).flatMap((key) => [key, put(v[key])])];
@@ -75,7 +76,10 @@ const unpack = (text, buffers) => {
       case 'p': return keep(importPort(rest[0]));
       case 'F': requireBuiltin('fs'); return keep(internal.fileHandles.make(rest[0]));
       case 'W': return keep(__bao_wasm_take(rest[0]));
-      case 'D': return keep(new DOMException(...rest));
+      case 'D': {
+        const [message, name, stack, quota, requested] = rest;
+        return keep(copyException({ __proto__: quota === undefined ? DOMException.prototype : QuotaExceededError.prototype, message, name, stack, quota, requested }));
+      }
       case 'e': {
         const e = keep(new (ERRORS[rest[0]] ?? Error)(...(rest[1] === null ? [] : [rest[1]])));
         Object.defineProperty(e, 'stack', { value: rest[2], writable: true, configurable: true });
@@ -86,6 +90,7 @@ const unpack = (text, buffers) => {
       case 'b': return keep(giveBlob(new Uint8Array(get(rest[0])), rest[1]));
       case 'w': return keep(Object(get(rest[0])));
       case 'c': return keep(keyOfParts(get(rest[0])));
+      case 'x': requireBuiltin(rest[0].split(' ')[0]); return keep(cloneKinds.get(rest[0]).take(get(rest[1])));
       case 'k': requireBuiltin('crypto'); return keep(internal.keyObjects.make(get(rest[0])));
     }
   };
@@ -274,7 +279,7 @@ if (booted) {
   Object.assign(env, variables);
   if (sharedEnv) joinEnv(sharedEnv);
   process.argv.splice(kind === 'node' ? 1 : 2, Infinity, ...argv);
-  process.execArgv = execArgv;
+  process.execArgv = execArgv.filter((one) => one !== '--');
   let given;
   internal.worker = { stdin, trackFiles, limits, control, get data() { return (given ??= unpack(data.text, data.buffers)).data; }, port, thread: booted[2], name, kind, shared };
   // What nothing here has caught ends this thread, and is an error of the Worker outside. After
@@ -302,7 +307,6 @@ if (booted) {
     const refuse = (what) => () => { throw checks.make(TypeError, 'ERR_WORKER_UNSUPPORTED_OPERATION', `process.${what} is not supported in workers`); }, channel = 'NODE_CHANNEL_FD' in env;
     for (const name of ['abort', 'chdir', ...(channel ? ['send', 'disconnect'] : []), 'setuid', 'seteuid', 'setgid', 'setegid', 'setgroups', 'initgroups']) process[name] = Object.assign(refuse(`${name}()`), { disabled: true });
     if (channel) for (const name of ['channel', 'connected']) Object.defineProperty(process, name, { get: refuse(name), configurable: true });
-    process._fatalException = (error) => dealWith(error);
   }
   control.postMessage({ type: 'online' });
   // The scope of a worker in the web. Its events are those of the port.

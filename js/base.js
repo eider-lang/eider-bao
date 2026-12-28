@@ -7,7 +7,11 @@ const queueImmediate = __bao_immediate, uncaught = __bao_uncaught;
 const platform = new WeakSet();
 const expose = (names) => {
   for (const [name, value] of Object.entries(names)) {
-    if (typeof value === 'function' && value.prototype) platform.add(value.prototype);
+    if (typeof value === 'function' && value.prototype) {
+      platform.add(value.prototype);
+      // The classes have a getter for it, as they are written; the standards say a value.
+      if (Object.getOwnPropertyDescriptor(value.prototype, Symbol.toStringTag)?.get) Object.defineProperty(value.prototype, Symbol.toStringTag, { value: name, writable: false, configurable: true });
+    }
     Object.defineProperty(globalThis, name, { value, writable: true, configurable: true });
   }
 };

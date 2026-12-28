@@ -383,7 +383,8 @@ const fork = (path, args, options) => {
   else if (!options.stdio.includes('ipc')) throw check.make(Error, 'ERR_CHILD_PROCESS_IPC_REQUIRED', "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio");
   const own = options.execPath === process.execPath;
   if (own) {
-    path = require('path').resolve(options.cwd ? pathOf(options.cwd, 'options.cwd') : '', path);
+    // An option in its place, such as -e, is one.
+    if (!path.startsWith('-')) path = require('path').resolve(options.cwd ? pathOf(options.cwd, 'options.cwd') : '', path);
     options.env = { __proto__: options.env, ...(options.env ?? process.env), BAO_AS_BAO: '1' };
   }
   return spawn(options.execPath, [...execArgv, path, ...args], options);

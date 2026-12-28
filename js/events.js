@@ -6,8 +6,10 @@ INVALID_STATE_ERR InvalidStateError SYNTAX_ERR SyntaxError INVALID_MODIFICATION_
 TYPE_MISMATCH_ERR TypeMismatchError SECURITY_ERR SecurityError NETWORK_ERR NetworkError ABORT_ERR AbortError URL_MISMATCH_ERR URLMismatchError QUOTA_EXCEEDED_ERR QuotaExceededError
 TIMEOUT_ERR TimeoutError INVALID_NODE_TYPE_ERR InvalidNodeTypeError DATA_CLONE_ERR DataCloneError`.split(/\s/);
 const EXCEPTION_CODES = Object.fromEntries(EXCEPTIONS.flatMap((name, i) => (i % 2 && name !== '-' ? [[name, (i + 1) / 2]] : [])));
+let isException; // made by the constructor
 class DOMException extends Error {
   #name;
+  static { isException = (value) => #name in value; }
   constructor(message = '', options = 'Error') {
     super(message, isObject(options) && 'cause' in options ? { cause: options.cause } : undefined);
     this.#name = isObject(options) ? String(options.name ?? 'Error') : String(options);
@@ -19,14 +21,25 @@ class DOMException extends Error {
 EXCEPTIONS.forEach((name, i) => { if (i % 2 === 0) for (const on of [DOMException, DOMException.prototype]) Object.defineProperty(on, name, { value: i / 2 + 1, enumerable: true }); });
 class QuotaExceededError extends DOMException {
   #quota; #requested;
-  constructor(message = '', { quota = null, requested = null } = {}) {
+  constructor(message = '', options = undefined) {
     super(message, 'QuotaExceededError');
-    this.#quota = quota;
-    this.#requested = requested;
+    const read = (name) => {
+      const value = options?.[name];
+      if (value === undefined || value === null) return null;
+      const n = Number(value);
+      if (!Number.isFinite(n)) throw new TypeError(`QuotaExceededError: ${name} must be a finite number`);
+      if (n < 0) throw new RangeError(`QuotaExceededError: ${name} must not be negative`);
+      return n;
+    };
+    this.#quota = read('quota');
+    this.#requested = read('requested');
+    if (this.#quota !== null && this.#requested !== null && this.#requested < this.#quota) throw new RangeError('QuotaExceededError: requested must not be less than quota');
   }
-  get quota() { return this.#quota; }
-  get requested() { return this.#requested; }
+  get quota() { if (!(#quota in this)) throw checks.make(TypeError, 'ERR_INVALID_THIS', 'Value of "this" must be of type QuotaExceededError'); return this.#quota; }
+  get requested() { if (!(#quota in this)) throw checks.make(TypeError, 'ERR_INVALID_THIS', 'Value of "this" must be of type QuotaExceededError'); return this.#requested; }
+  get [Symbol.toStringTag]() { return 'QuotaExceededError'; }
 }
+for (const name of ['quota', 'requested']) Object.defineProperty(QuotaExceededError.prototype, name, { enumerable: true });
 
 // On the instances, as programs must not be able to replace it.
 const trusted = { get isTrusted() { return eventState(this).trusted; } }, isTrusted = { ...Object.getOwnPropertyDescriptor(trusted, 'isTrusted'), configurable: false };

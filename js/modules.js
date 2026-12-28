@@ -144,7 +144,7 @@ const resolveName = (request, parent, isMain, options) => {
   const plain = options?.paths === undefined && Module._findPath === findPath && Module._resolveLookupPaths === lookupPaths && (isRelative(request) || request[0] === '/' || request[0] === '#' || (usual && paths.length === usual.length && paths[0] === usual[0]));
   let why;
   if (plain) {
-    const found = lookUp(request, from || `${process.cwd()}/_`);
+    const found = lookUp(request, from || `${currentFolder()}/_`);
     if (found.path?.startsWith('node:')) { builtinNames.set(request, found.path); return request; }
     if (found.path) return found.path;
     ({ why } = found);
@@ -160,7 +160,7 @@ const resolveName = (request, parent, isMain, options) => {
   const found = Module._findPath(request, list, isMain);
   if (found) return found;
   // The package that the file is in goes by its own name too.
-  const inside = from || (parent?.id === '<repl>' && `${process.cwd()}/_`);
+  const inside = from || (parent?.id === '<repl>' && `${currentFolder()}/_`);
   if (!plain && inside && options?.paths === undefined) {
     const last = lookUp(request, inside);
     if (last.path) return last.path;
@@ -268,7 +268,7 @@ Object.assign(Module, {
   _preloadModules(requests) {
     if (!Array.isArray(requests)) return;
     const parent = new Module('internal/preload', null);
-    parent.paths = Module._nodeModulePaths(process.cwd());
+    parent.paths = Module._nodeModulePaths(currentFolder());
     internal.preloading = true;
     for (const request of requests) parent.require(request);
     internal.preloading = false;
@@ -418,3 +418,14 @@ if (process.execArgv.length) {
 }
 started = true;
 internal.readyAt = __bao_now();
+// import.meta.resolve: the URL of what `import` would load. As in Node a relative one need not be there.
+__bao_on_meta((parent) => function resolve(specifier) {
+  if (specifier === undefined) throw checks.missing('specifier');
+  specifier = `${specifier}`;
+  if (/^(?:\.{0,2}\/|\.{1,2}$)/.test(specifier)) return new URL(specifier, parent).href;
+  if (URL.canParse(specifier)) return new URL(specifier).href;
+  const url = requireBuiltin('url'), from = url.fileURLToPath(parent);
+  let found;
+  try { found = __bao_resolve(specifier, from, true); } catch (error) { throw checks.make(Error, 'ERR_MODULE_NOT_FOUND', `Cannot find package '${specifier}' imported from ${from}: ${error.message.replace(/^.*?: /, '')}`); }
+  return found.startsWith('/') ? url.pathToFileURL(found).href : found;
+});

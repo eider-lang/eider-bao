@@ -880,16 +880,24 @@ class BlockList {
   removeRange(start, end, family = 'ipv4') { this.#rules.delete(this.#range(start, end, family)[0]); }
   removeSubnet(network, prefix, family = 'ipv4') { this.#rules.delete(this.#subnet(network, prefix, family)[0]); }
   addAddresses(addresses, family = 'ipv4') { for (const rule of check.array(addresses, 'addresses').map((one) => this.#address(one, family))) this.#rules.set(...rule); }
-  addCIDRs(cidrs) {
-    const rules = check.array(cidrs, 'cidrs').map((one, i) => {
-      check.string(one, `cidrs[${i}]`);
-      const [network, prefix, more] = one.split('/'), family = isIP(network) === 6 ? 'ipv6' : 'ipv4';
-      if (!isIP(network) || more !== undefined || !/^\d+$/.test(prefix ?? '') || Number(prefix) > (family === 'ipv4' ? 32 : 128)) throw check.invalidValue(`cidrs[${i}]`, one, 'must be in CIDR notation');
-      return this.#subnet(network, Number(prefix), family);
-    });
-    for (const rule of rules) this.#rules.set(...rule);
+  // As CIDRs: private networks, this machine, and the addresses of a link.
+  static PRIVATE_RANGES = Object.freeze(['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '169.254.0.0/16', '::1/128', 'fc00::/7', 'fe80::/10']);
+  #cidr(one, name) {
+    check.string(one, name);
+    const [network, prefix, more] = one.split('/'), family = isIP(network) === 6 ? 'ipv6' : 'ipv4';
+    if (!isIP(network) || more !== undefined || !/^\d+$/.test(prefix ?? '') || Number(prefix) > (family === 'ipv4' ? 32 : 128)) throw check.invalidValue(name, one, 'must be in CIDR notation');
+    return this.#subnet(network, Number(prefix), family);
   }
-  addCIDR(cidr) { check.string(cidr, 'cidr'); this.addCIDRs([cidr]); }
+  addCIDRs(cidrs) { for (const rule of check.array(cidrs, 'cidrs').map((one, i) => this.#cidr(one, `cidrs[${i}]`))) this.#rules.set(...rule); }
+  addCIDR(cidr) { this.#rules.set(...this.#cidr(cidr, 'cidr')); }
+  removeCIDR(cidr) { this.#rules.delete(this.#cidr(cidr, 'cidr')[0]); }
+  get size() { return this.#rules.size; }
+  // A copy in the same thread has the same rules, as in Node; one in another thread has them as they are then.
+  static { globalThis.__bao_internal.cloneKinds.set('net BlockList', {
+    is: (value) => BlockList.isBlockList(value), give: (list) => list.rules.reverse(),
+    copy(list) { const copy = new BlockList(); copy.#rules = list.#rules; return copy; },
+    take(rules) { const list = new BlockList(); list.fromJSON(rules); return list; },
+  }); }
   clear() { this.#rules.clear(); }
   check(address, family = 'ipv4') {
     if (!SocketAddress.isSocketAddress(address)) {

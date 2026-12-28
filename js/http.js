@@ -135,7 +135,7 @@ const checkName = (name) => {
   return name.toLowerCase();
 };
 const checkValue = (value) => {
-  value = String(value).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+  value = `${value}`.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
   if (/[\0\r\n]|[^\0-\xff]/.test(value)) throw new TypeError(`Headers: ${JSON.stringify(value)} is not a header value`);
   return value;
 };

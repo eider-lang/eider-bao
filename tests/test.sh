@@ -23,11 +23,11 @@ for t in timers immediates read engine; do
   check "event loop: $t" "$(cat "$root/tests/run/loop/$t.out")" "$(timeout 30 "$bao" "$root/tests/run/loop/$t.mjs" 2>&1)"
 done
 
-error() { # name source expected-first-line-fragment
+error() { # name source expected-first-line-fragment exit-code
   printf '%s\n' "$2" > "$tmp/case.mjs"
   local out code
   out=$(timeout 10 "$bao" "$tmp/case.mjs" 2>&1); code=$?
-  check "$1: exit code" 1 "$code"
+  check "$1: exit code" "${4:-1}" "$code"
   case $out in
     *"$3"*) ;;
     *) check "$1: message" "... $3 ..." "$out" ;;
@@ -57,8 +57,8 @@ error "a thrown value without text" "throw Object.create(null);" "cannot be conv
 error "a thrown symbol" "throw Symbol('s');" "Symbol(s)"
 printf "%s\n" "const p = Promise.reject(new Error('x')); await null; p.catch(() => console.log('handled'));" > "$tmp/ok.mjs"
 check "a rejection handled in the same turn" handled "$(timeout 10 "$bao" "$tmp/ok.mjs" 2>&1)"
-error "never settles" "await new Promise(() => {});" "nothing will settle"
-error "never settles, after a timer" "setTimeout(() => {}, 5); await new Promise(() => {});" "nothing will settle"
+error "never settles" "await new Promise(() => {});" "nothing will settle" 13
+error "never settles, after a timer" "setTimeout(() => {}, 5); await new Promise(() => {});" "nothing will settle" 13
 error "rejects after a wait" "setInterval(() => {}, 1); await new Promise((_, no) => setTimeout(() => no(new Error('late')), 5));" "error: Error: late"
 error "uncaught error in a timer" "setInterval(() => {}, 1); setTimeout(() => { throw new Error('in a timer'); }, 5);" "error: Error: in a timer"
 error "setTimeout without a function" "setTimeout('code');" "The \"callback\" argument must be of type function"

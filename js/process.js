@@ -335,7 +335,7 @@ const performance = new Performance(ENTRY);
 
 // `node`: the version whose behaviour is followed. `openssl`: the version whose
 // interface AWS-LC, the library in use, says it is compatible with.
-const VERSIONS = { bao: '0.0.5', node: '24.0.0', openssl: '3.0.0', awslc: '5.12.0', modules: '137' };
+const VERSIONS = { bao: '0.0.5', node: '24.0.0', openssl: '3.0.0', awslc: '5.12.0', uv: '1.53.0', modules: '137' };
 const env = Object.fromEntries(__bao_env().map((entry) => {
   const at = entry.indexOf('=', 1);
   return [entry.slice(0, at), entry.slice(at + 1)];
@@ -362,9 +362,14 @@ const expandEnv = (value, known) => value.replace(/\\\$|\$\{([A-Za-z_]\w*)(?::-(
 // What is set already stays. A later file goes before an earlier one.
 const loadEnv = (files, needed) => {
   const found = { __proto__: null };
-  for (const file of files) {
+  for (let file of files) {
+    // Marked like this by --env-file-if-exists.
+    const optional = file[0] === '?';
+    if (optional) file = file.slice(1);
     let text;
     try { text = internal.toText(__bao_file(1, file)); } catch (error) {
+      if (optional && internal.codeOf(error.message) === 'ENOENT') { __bao_write(2, `${file} not found. Continuing without it.\n`); continue; }
+      if (needed && internal.codeOf(error.message) === 'ENOENT') { __bao_write(2, `${__bao_arguments()[0]}: ${file}: not found\n`); __bao_exit(9); }
       if (!needed && internal.codeOf(error.message) !== 'EACCES') continue;
       throw Object.assign(new Error(`cannot read ${file}: ${error.message}`), { code: internal.codeOf(error.message), path: file });
     }
@@ -386,6 +391,8 @@ const loadEnv = (files, needed) => {
     loadEnv(['.env', `.env.${mode}`, ...(mode === 'test' ? [] : ['.env.local']), `.env.${mode}.local`], false);
   } else if (given !== '-') loadEnv(given.split('\0').slice(0, -1), true);
 }
+// The root when it was removed, which only process.cwd() minds.
+const currentFolder = internal.currentFolder = () => __bao_system('cwd') ?? '/';
 const listeners = new Map();
 // What process.nextTick is given runs when what runs now is done, before promises, and again when they are.
 const ticks = []; // callback, arguments and context of each
@@ -470,7 +477,7 @@ const applyOptions = (options) => {
 };
 // Modules to load before the program, each once.
 const preload = (options) => {
-  const load = requireFrom(`${process.cwd()}/_`);
+  const load = requireFrom(`${currentFolder()}/_`);
   internal.preloading = true;
   options.forEach((option, i) => { const name = /^(?:-r|--require|--import)$/.test(option) ? options[i + 1] : /^--(?:require|import)=(.*)$/s.exec(option)?.[1]; if (name) load(name.startsWith('file:') ? requireBuiltin('url').fileURLToPath(name) : name); });
   internal.preloading = false;
@@ -479,6 +486,7 @@ const preload = (options) => {
 const [execPath, ...programArguments] = __bao_arguments();
 const nodeOptions = __bao_system('options').split('\0').slice(0, -1);
 const optionOf = (options, name) => options.findLast((option) => option.startsWith(`${name}=`))?.slice(name.length + 1);
+const abortsOnError = nodeOptions.some((one) => /^--abort[-_]on[-_]uncaught[-_]exception$/.test(one));
 if (nodeOptions.includes('--insecure-http-parser')) internal.insecureHttp = true;
 if (Number(optionOf(nodeOptions, '--max-http-header-size')) > 0) internal.http1Limit = Math.floor(Number(optionOf(nodeOptions, '--max-http-header-size')));
 // An error of the system, as Node writes it.
@@ -590,13 +598,17 @@ const process = {
     exitCode = code ?? undefined;
     __bao_exit_code(checkCode(code));
   },
-  cwd: () => __bao_system('cwd'),
+  cwd() {
+    const path = __bao_system('cwd');
+    if (path === undefined) throw Object.assign(new Error('ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd'), { errno: -2, code: 'ENOENT', syscall: 'uv_cwd' });
+    return path;
+  },
   chdir(directory) {
     checks.string(directory, 'directory');
     if (internal.worker) throw checks.make(TypeError, 'ERR_WORKER_UNSUPPORTED_OPERATION', 'process.chdir() is not supported in workers');
     try { __bao_file(50, directory); } catch (error) {
       const number = Number(/^errno (\d+)$/.exec(error.message)?.[1]), [code, why] = { 2: ['ENOENT', 'no such file or directory'], 13: ['EACCES', 'permission denied'], 20: ['ENOTDIR', 'not a directory'], 36: ['ENAMETOOLONG', 'name too long'] }[number] ?? [`E${number}`, 'cannot change the directory'];
-      throw Object.assign(new Error(`${code}: ${why}, chdir ${process.cwd()} -> '${directory}'`), { errno: -number, code, syscall: 'chdir', path: process.cwd(), dest: directory });
+      throw Object.assign(new Error(`${code}: ${why}, chdir ${currentFolder()} -> '${directory}'`), { errno: -number, code, syscall: 'chdir', path: currentFolder(), dest: directory });
     }
   },
   loadEnvFile(path = '.env') {
@@ -762,7 +774,7 @@ for (const [name, kind] of [['setuid', 'User'], ['seteuid', 'User'], ['setgid', 
   const become = (...ids) => {
     const result = __bao_identity(name, ...ids);
     if (result < 0) throw checks.make(Error, 'ERR_UNKNOWN_CREDENTIAL', `${name === 'initgroups' && result === -1 ? 'User' : kind} identifier does not exist: ${ids[-result - 1]}`);
-    if (result) throw systemError(result, name);
+    if (result) { const error = systemError(result, name); error.message = error.message.replace(/: (.)(.*), \w+$/, (all, first, more) => `, ${first.toUpperCase()}${more}`); throw error; }
   };
   process[name] = name === 'setgroups' ? (groups) => become(...checks.array(groups, 'groups').map((one, i) => id(one, `groups[${i}]`)))
     : name === 'initgroups' ? (user, extraGroup) => become(id(user, 'user'), id(extraGroup, 'extraGroup')) : (one) => become(id(one, 'id'));
@@ -771,6 +783,7 @@ for (const [name, kind] of [['setuid', 'User'], ['seteuid', 'User'], ['setgid', 
   let made;
   Object.defineProperty(process, 'finalization', { get: () => (made ??= makeFinalization()), set(value) { made = value; }, enumerable: true, configurable: true });
 }
+Object.defineProperty(process, 'exitCode', { configurable: false });
 // An instance of `process`, which node:events makes an event emitter when a program asks for that.
 Object.setPrototypeOf(process, (function process() {}).prototype);
 process.addListener = process.on;
@@ -787,43 +800,77 @@ Object.defineProperty(process, 'addTo', {
   },
 });
 Object.defineProperty(process, Symbol.toStringTag, { value: 'process' });
-const warnOfRejection = (error) => {
+const warnOfRejection = (error, promise) => {
   if (rejections === 'none') return true;
-  const warning = new Error('Unhandled promise rejection. This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). To terminate the process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict` (see https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode).');
+  const warning = new Error(`Unhandled promise rejection. This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). To terminate the node process on unhandled promise rejection, use the CLI flag \`--unhandled-rejections=strict\` (see https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode). (rejection id: ${toldOf.get(promise)})`);
   warning.name = 'UnhandledPromiseRejectionWarning';
-  process.emitWarning(Error.isError(error) ? `${error.name}: ${error.message}\n${error.stack}` : internal.inspect(error), 'UnhandledPromiseRejectionWarning');
+  const like = isObject(error) && Object.hasOwn(error, 'stack');
+  if (like) warning.stack = String(error.stack);
+  process.emitWarning(like ? `${error.name === undefined ? '' : `${error.name}: `}${error.message}\n${error.stack}` : typeof error === 'string' ? error : internal.inspect(error), 'UnhandledPromiseRejectionWarning');
   process.emitWarning(warning);
   if (rejections === 'warn-with-error-codes') process.exitCode = 1;
   return true;
 };
 // Whether the program itself deals with an error that nothing caught.
+const toldOf = new WeakMap(); // promise → its number, of rejections that the program heard of
+let rejectionIds = 0;
+// What a listener throws is an error that nothing caught.
+const tellRejection = (name, ...args) => { try { process.emit(name, ...args); } catch (error) { __bao_error(error); } };
 const dealWith = (error, promise) => {
+  if (promise) toldOf.set(promise, ++rejectionIds);
   if (promise && rejections !== 'strict' && process.listenerCount('unhandledRejection')) {
-    process.emit('unhandledRejection', error, promise);
-    return rejections === 'warn' ? warnOfRejection(error) : true;
+    tellRejection('unhandledRejection', error, promise);
+    return rejections === 'warn' ? warnOfRejection(error, promise) : true;
   }
-  if (promise && rejections !== 'throw' && rejections !== 'strict') return warnOfRejection(error);
+  if (promise && rejections !== 'throw' && rejections !== 'strict') return warnOfRejection(error, promise);
+  const reason = error;
+  if (promise && !(isObject(error) && Object.hasOwn(error, 'stack'))) {
+    error = checks.make(Error, 'ERR_UNHANDLED_REJECTION', `This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "${internal.inspect(error)}".`);
+    Object.defineProperty(error, 'name', { value: 'UnhandledPromiseRejection', writable: true, configurable: true });
+  }
   const origin = promise ? 'unhandledRejection' : 'uncaughtException';
   process.emit('uncaughtExceptionMonitor', error, origin);
-  const handled = () => { internal.hooks?.settle(); return true; };
+  const handled = () => {
+    internal.hooks?.settle();
+    if (promise && rejections === 'strict' && !process.emit('unhandledRejection', reason, promise)) warnOfRejection(reason, promise);
+    return true;
+  };
+  // Then the program's listeners do not hear of it, as in Node, but a domain does.
+  if (abortsOnError && !internal.worker && !capture) return false;
   if (capture) { capture(error); return handled(); }
   if (moreCaptures.some((one) => one(error, origin) === true)) return handled();
   if (process.emit('uncaughtException', error, origin)) return handled();
-  return internal.worker ? internal.workerFailed(error) ?? true : false;
+  if (internal.worker) return internal.workerFailed(error) ?? true;
+  // The host prints the error when this is over, and ends with the code that is set then.
+  if (!exiting) {
+    exiting = true;
+    process.exitCode = 1;
+    try { process.emit('exit', 1); } catch { /* the first error counts */ }
+  } else process.exitCode = 1;
+  return false;
 };
-__bao_on_error((error, promise) => {
+Object.defineProperty(process, '_fatalException', { value: (error) => dealWith(error), writable: true, enumerable: false, configurable: true });
+__bao_on_error((error, promise, late) => {
+  if (late) {
+    if (!toldOf.has(promise)) return true;
+    if (rejections.startsWith('warn')) process.emitWarning(`Promise rejection was handled asynchronously (rejection id: ${toldOf.get(promise)})`, 'PromiseRejectionHandledWarning');
+    toldOf.delete(promise);
+    tellRejection('rejectionHandled', promise);
+    return true;
+  }
   // With what AsyncLocalStorage had in the callback that the error left.
   const { thrown } = context, stores = !promise && thrown && Object.is(thrown.error, error) ? thrown.stores : undefined;
   context.thrown = null;
   if (stores) context.now = stores;
+  if ((internal.worker?.kind ?? 'node') === 'node' && typeof process._fatalException !== 'function') process.reallyExit(6);
   if (!internal.worker) return dealWith(error, promise);
-  if (internal.worker.kind === 'node' && typeof process._fatalException !== 'function') process.reallyExit(6);
   try { return dealWith(error, promise); } catch (thrown) { return internal.workerFailed(thrown, true) ?? true; }
 });
 __bao_at_exit((code, idle) => {
   if (exiting) return false;
   if (idle) return process.emit('beforeExit', code);
   exiting = true;
+  if (exitCode === undefined && code) process.exitCode = code;
   process.emit('exit', code);
 });
 expose({ Performance, PerformanceEntry, PerformanceObserver, PerformanceObserverEntryList, PerformanceResourceTiming, PerformanceMark, PerformanceMeasure, performance, process, global: globalThis });
@@ -841,6 +888,14 @@ const theNavigator = new Navigator(internal);
 Object.defineProperty(globalThis, 'navigator', { get: () => theNavigator, configurable: true });
 // Those that `for (name in globalThis)` finds in Node too.
 for (const name of ['global', 'atob', 'btoa', 'performance', 'structuredClone', 'fetch', 'crypto', 'navigator']) if (name in globalThis) Object.defineProperty(globalThis, name, { enumerable: true });
+// For `bao -p`: a promise is shown when it is settled, or when the program ends before that.
+internal.printed = (value) => {
+  if (!(value instanceof Promise)) return console.log(value);
+  let shown = false;
+  const show = () => { if (!shown) { shown = true; console.log(value); } };
+  value.then(show, (error) => { show(); throw error; });
+  process.on('exit', show);
+};
 Object.assign(internal, { SIGNALS, parseEnvFile });
 
 // What packages that look at their callers use: V8's CallSite objects, from the engine's text.

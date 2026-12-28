@@ -358,7 +358,7 @@ class REPLServer extends Interface {
       Object.defineProperty(context, 'console', { value: new Console(this.output), writable: true, configurable: true });
     }
     const own = new Module('<repl>');
-    own.paths = Module._nodeModulePaths(process.cwd());
+    own.paths = Module._nodeModulePaths(globalThis.__bao_internal.currentFolder());
     Object.defineProperty(context, 'module', { value: own, writable: true, configurable: true });
     Object.defineProperty(context, 'require', { value: globalThis.__bao_internal.requireOf(own), writable: true, configurable: true });
     addBuiltins(context);
@@ -534,7 +534,7 @@ const modulesFor = (repl, [, wanted, sub = ''], isImport) => {
   const found = [], known = isImport ? ['.js', '.json', '.node', '.wasm', '.cjs', '.mjs', '.ts', '.mts', '.cts'] : extensions(), indexes = [...known.map((one) => `index${one}`), 'package.json', ...(isImport ? [] : ['index'])];
   if (wanted === '.') return ['./', '../'];
   if (wanted === '..') return ['../'];
-  const paths = /^\.\.?\//.test(wanted) ? [process.cwd()] : isImport ? Module._nodeModulePaths(process.cwd()) : [...Module._nodeModulePaths(process.cwd()), ...Module.globalPaths];
+  const paths = /^\.\.?\//.test(wanted) ? [globalThis.__bao_internal.currentFolder()] : isImport ? Module._nodeModulePaths(globalThis.__bao_internal.currentFolder()) : [...Module._nodeModulePaths(globalThis.__bao_internal.currentFolder()), ...Module.globalPaths];
   for (const each of paths) {
     const dir = path.resolve(each, sub), inPackages = path.basename(dir) === 'node_modules';
     for (const entry of entries(dir, { withFileTypes: true }) ?? []) {

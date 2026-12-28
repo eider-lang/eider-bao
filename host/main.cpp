@@ -114,7 +114,7 @@ void bao::dropEngine()
     {
         VM& vm = *s.vm;
         JSLockHolder lock(vm); // and it goes when this lock does
-        for (auto* function : { &s.fire, &s.dispatch, &s.event, &s.describe, &s.atExit, &s.onError, &s.runTicks, &s.onMessage })
+        for (auto* function : { &s.fire, &s.dispatch, &s.event, &s.describe, &s.atExit, &s.onError, &s.runTicks, &s.metaResolve, &s.onMessage })
             function->clear();
         s.buffers.clear();
         s.entry.clear();
@@ -144,6 +144,7 @@ Commands
 Options
   --watch                 Starts again when a file that was loaded changes
   --env-file <file>       Reads this file of variables, not .env, .env.<NODE_ENV> and .env.local
+  --env-file-if-exists <file>     The same, but the file may be missing
   --no-env-file           Reads none
   -e, --eval <code>       Runs TypeScript from the command line; - reads it from standard input
   -p, --print <code>      Prints the value of an expression, or of the last statement
@@ -173,7 +174,7 @@ static bool isNodeOption(std::string_view option)
     static constexpr std::string_view kKnown[] = {
         "--insecure-http-parser", "--pending-deprecation", "--preserve-symlinks", "--preserve-symlinks-main", "--no-warnings", "--warnings", "--trace-warnings", "--no-deprecation", "--trace-deprecation",
         "--throw-deprecation", "--trace-uncaught", "--expose-gc", "--expose_gc", "--enable-source-maps", "--use-system-ca", "--no-use-system-ca", "--use-bundled-ca", "--use-openssl-ca", "--node-snapshot",
-        "--no-node-snapshot", "--abort-on-uncaught-exception", "--verify-base-objects", "--no-addons", "--track-heap-objects", "--experimental-strip-types",
+        "--no-node-snapshot", "--abort-on-uncaught-exception", "--abort_on_uncaught_exception", "--verify-base-objects", "--no-addons", "--track-heap-objects", "--experimental-strip-types",
         "--no-experimental-strip-types", "--experimental-transform-types", "--experimental-vm-modules", "--experimental-worker", "--experimental-require-module",
         "--no-experimental-require-module", "--experimental-detect-module", "--experimental-eventsource", "--experimental-websocket", "--experimental-fetch",
         "--experimental-global-webcrypto", "--experimental-import-meta-resolve", "--experimental-test-coverage", "--async-context-frame",
@@ -181,7 +182,7 @@ static bool isNodeOption(std::string_view option)
     };
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
-        "--title=", "--require=", "--import=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
+        "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
     };
     for (auto known : kKnown)
         if (option == known)
@@ -378,10 +379,14 @@ int main(int argc, char** argv)
         if (print || option == "-e" || option == "--eval" || option.starts_with("--eval=")) {
             if (option.starts_with("--eval="))
                 code = option.substr(7);
-            else if (at + 1 == arguments.size())
-                misuse(option + " needs code");
+            else if (at + 1 == arguments.size() || isNodeOption(arguments[at + 1]) || arguments[at + 1] == "-p" || arguments[at + 1] == "-e" || arguments[at + 1] == "-r") {
+                fprintf(stderr, "%s: %s requires an argument\n", called.c_str(), option.c_str());
+                return 9;
+            }
             else
                 code = arguments[++at];
+            if (print && code.starts_with("\\-")) // `-p "\-42"`, so that it is no option
+                code.erase(0, 1);
             eval = true;
             at++;
             // More options may follow; the first that is not one of these is the program's.
@@ -424,6 +429,13 @@ int main(int argc, char** argv)
                 env.clear();
             env.append(option == "--env-file" ? arguments[++at] : option.substr(11)).push_back('\0');
         }
+        else if (option == "--env-file-if-exists" || option.starts_with("--env-file-if-exists=")) {
+            if (option == "--env-file-if-exists" && at + 1 == arguments.size())
+                misuse(option + " needs a file");
+            if (env == "-")
+                env.clear();
+            env.append("?" + (option == "--env-file-if-exists" ? arguments[++at] : option.substr(21))).push_back('\0');
+        }
         else if (option == "-c" || option == "--check")
             check = true;
         else if (isNodeOption(option))
@@ -445,9 +457,10 @@ int main(int argc, char** argv)
     // A program can come from standard input; without one there is a prompt.
     if (!eval && at == arguments.size() && !watch && !check && isatty(STDIN_FILENO))
         interactive = true;
+    bool piped = false;
     if (!eval && !interactive && at == arguments.size() && !watch && !isatty(STDIN_FILENO)) {
         code = readInput();
-        eval = true;
+        eval = piped = true;
     }
     auto given = [](std::string_view option) { return std::find(bao::nodeOptions.begin(), bao::nodeOptions.end(), option) != bao::nodeOptions.end(); };
     if (given("--tls-min-v1.3") && given("--tls-max-v1.2")) {
@@ -460,7 +473,7 @@ int main(int argc, char** argv)
             misuse("invalid value for --unhandled-rejections");
     }
     if (print)
-        code = "console.log((" + code + "\n))";
+        code = "__bao_internal.printed((" + code + "\n))";
     if (interactive) {
         if (std::any_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& option) { return option.starts_with("--input-type"); })) {
             fputs("Cannot specify --input-type for REPL\n", stderr);
@@ -487,13 +500,20 @@ int main(int argc, char** argv)
             again.push_back("--no-env-file");
         else
             for (size_t from = 0, to; (to = env.find('\0', from)) != std::string::npos; from = to + 1)
-                again.push_back("--env-file=" + env.substr(from, to - from));
+                again.push_back(env[from] == '?' ? "--env-file-if-exists=" + env.substr(from + 1, to - from - 1) : "--env-file=" + env.substr(from, to - from));
         again.insert(again.end(), bao::nodeOptions.begin(), bao::nodeOptions.end());
         again.push_back(command);
         again.insert(again.end(), rest.begin(), rest.end());
         bao::watch(std::move(again));
     }
     bao::state().envFiles = env;
+    if (check && eval) {
+        if (!piped) {
+            fprintf(stderr, "%s: either --check or --eval can be used, not both\n", called.c_str());
+            bao::finish(9);
+        }
+        runProgram("node:bao:check", { "[stdin]", std::move(code) });
+    }
     if (eval) {
         char here[4096];
         bao::state().evalPath = std::string(getcwd(here, sizeof here) ? here : "") + "/[eval].tsx";

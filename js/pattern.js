@@ -541,7 +541,7 @@ class BroadcastChannel extends EventTarget {
   ref() { BroadcastChannel.#check(this).#loose = false; this.#hold(); return this; }
   unref() { BroadcastChannel.#check(this).#loose = true; this.#hold(); return this; }
   close() { BroadcastChannel.#check(this).#closed = true; this.#hold(); channels.get(this.#name).delete(this); }
-  [Symbol.for('nodejs.util.inspect.custom')](depth, options, inspect) { return !(#name in this) ? this : depth < 0 ? 'BroadcastChannel' : `BroadcastChannel ${inspect({ name: this.#name, active: !this.#closed }, options)}`; }
+  [Symbol.for('nodejs.util.inspect.custom')](depth, options, inspect) { return BroadcastChannel.#check(this) !== this ? this : depth < 0 ? 'BroadcastChannel' : `BroadcastChannel ${inspect({ name: this.#name, active: !this.#closed }, options)}`; }
   get [Symbol.toStringTag]() { return 'BroadcastChannel'; }
 }
 for (const type of ['message', 'messageerror']) eventAttribute(BroadcastChannel, type);

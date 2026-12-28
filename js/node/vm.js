@@ -20,7 +20,7 @@ const importsFrom = (how, filename) => {
   if (how === undefined) return undefined;
   if (how !== DEFAULT_LOADER) { if (typeof how !== 'symbol') check.function(how, 'options.importModuleDynamically'); return undefined; }
   if (filename.startsWith('file:')) return require('url').fileURLToPath(filename);
-  return filename.startsWith('/') ? filename : require('path').resolve('vm.js');
+  return filename.startsWith('/') ? filename : require('path').join(globalThis.__bao_internal.currentFolder(), 'vm.js');
 };
 const optionsOf = (options, file = 'evalmachine.<anonymous>') => {
   if (typeof options === 'string') options = { filename: options };

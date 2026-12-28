@@ -86,9 +86,13 @@ struct State {
         JSC::Strong<JSC::Unknown> stores; // what AsyncLocalStorage had
     };
     std::vector<Rejection> rejected; // in this turn, with no handler yet
+    std::vector<JSC::Strong<JSC::JSPromise>> handledLate; // got a handler after the program heard of them
+    bool toldOfRejection = false;
     int64_t engineAt = INT64_MAX;          // when the engine's next timer is due
+    JSC::Strong<JSC::JSObject> metaResolve; // makes import.meta.resolve for a module
     JSC::Strong<JSC::JSObject> onMessage;  // the one that hears from other threads
     bool failed = false;                   // an error ended the program
+    int failCode = 1;                      // what to end with then
     bool exited = false;                   // process.exit was called, in a worker
     int entryCode = 1;                     // to end with when the program's module is never done
     int64_t worker = 0;                    // which thread this is; 0 is the main one
@@ -151,7 +155,8 @@ GlobalObject* createGlobalObject(JSC::VM&);
 // errors it was caused by or holds.
 void printError(JSC::JSGlobalObject*, JSC::JSValue);
 // Whether the program listens for such errors (process.on) and has been told of this one.
-bool programHandles(JSC::JSGlobalObject*, JSC::JSValue, JSC::JSPromise* = nullptr);
+bool abortsOnError(); // --abort-on-uncaught-exception
+bool programHandles(JSC::JSGlobalObject*, JSC::JSValue, JSC::JSPromise* = nullptr, bool late = false);
 
 // Lets the engine's run loop wake the event loop. Call once, before the VM exists.
 bool watchEngine(); // false if the process may open no more files

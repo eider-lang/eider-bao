@@ -6,18 +6,16 @@ const normal = (encoding) => {
   return { 'utf-8': 'utf8', ucs2: 'utf16le', 'ucs-2': 'utf16le', 'utf-16le': 'utf16le', binary: 'latin1' }[name] ?? name;
 };
 const utf8 = new TextDecoder('utf-8', { ignoreBOM: true });
-const lengthOf = (lead) => (lead >= 0xc2 && lead < 0xe0 ? 2 : lead >= 0xe0 && lead < 0xf0 ? 3 : lead >= 0xf0 && lead < 0xf5 ? 4 : 1);
+// As in Node by the first byte alone, also where no character begins with it: such bytes come out later, as
+// the same signs.
+const lengthOf = (lead) => (lead >= 0xc0 && lead < 0xe0 ? 2 : lead >= 0xe0 && lead < 0xf0 ? 3 : lead >= 0xf0 && lead < 0xf8 ? 4 : 1);
 // How many bytes at the end begin a character that more bytes could complete.
 const unfinished = (bytes) => {
   const { length } = bytes;
   for (let back = 1; back <= 3 && back <= length; back++) {
     const lead = bytes[length - back];
     if ((lead & 0xc0) === 0x80) continue;
-    if (lengthOf(lead) <= back) return 0;
-    const second = back > 1 ? bytes[length - back + 1] : 0x80;
-    // Some second bytes make it no character at all.
-    if (back > 1 && ((lead === 0xe0 && second < 0xa0) || (lead === 0xed && second > 0x9f) || (lead === 0xf0 && second < 0x90) || (lead === 0xf4 && second > 0x8f))) return 0;
-    return back;
+    return lengthOf(lead) <= back ? 0 : back;
   }
   return 0;
 };
@@ -47,7 +45,7 @@ class Decoder {
   end(bytes) {
     const out = bytes === undefined ? '' : this.write(bytes), rest = this.#rest;
     this.#rest = Buffer.alloc(0);
-    return rest.length ? out + (this.encoding === 'utf8' ? '\ufffd' : rest.toString(this.encoding, 0, this.encoding === 'utf16le' ? rest.length & ~1 : rest.length)) : out;
+    return rest.length ? out + (this.encoding === 'utf8' ? utf8.decode(rest) : rest.toString(this.encoding, 0, this.encoding === 'utf16le' ? rest.length & ~1 : rest.length)) : out;
   }
   text(bytes, from) { this.#rest = Buffer.alloc(0); return this.write(bytes.slice(from)); }
 }
