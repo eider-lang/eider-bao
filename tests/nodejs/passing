@@ -1501,6 +1501,7 @@ test-http2-compat-serverresponse-destroy.js
 test-http2-compat-serverresponse-drain.js
 test-http2-compat-serverresponse-end-after-statuses-without-body.js
 test-http2-compat-serverresponse-end-stream-flow-control.js
+test-http2-compat-serverresponse-end.js
 test-http2-compat-serverresponse-finished.js
 test-http2-compat-serverresponse-flushheaders.js
 test-http2-compat-serverresponse-headers-after-destroy.js
@@ -2030,6 +2031,7 @@ test-process-dlopen-undefined-exports.js
 test-process-domain-segfault.js
 test-process-emit.js
 test-process-env-delete.js
+test-process-env-deprecation.js
 test-process-env-ignore-getter-setter.js
 test-process-env-symbols.js
 test-process-env-tz.js
@@ -2370,6 +2372,7 @@ test-stream-pipeline-process.js
 test-stream-pipeline-queued-end-in-destroy.js
 test-stream-pipeline-uncaught.js
 test-stream-pipeline-with-empty-string.js
+test-stream-pipeline.js
 test-stream-preprocess.js
 test-stream-promises.js
 test-stream-push-order.js
@@ -2576,6 +2579,7 @@ test-tls-cert-chains-in-ca.js
 test-tls-cert-regression.js
 test-tls-certcb-sync-write.js
 test-tls-certificate-compression.js
+test-tls-check-server-identity.js
 test-tls-cipher-list.js
 test-tls-cli-min-max-conflict.js
 test-tls-cli-min-version-1.0.js
@@ -2698,6 +2702,7 @@ test-tls-session-reuse-different-servername.js
 test-tls-session-timeout-errors.js
 test-tls-set-ciphers-error.js
 test-tls-set-default-ca-certificates-append-https-request.js
+test-tls-set-default-ca-certificates-basic.js
 test-tls-set-default-ca-certificates-error.js
 test-tls-set-default-ca-certificates-extra-override.js
 test-tls-set-default-ca-certificates-mixed-types.js
@@ -2921,6 +2926,7 @@ test-whatwg-events-add-event-listener-options-signal.js
 test-whatwg-events-customevent.js
 test-whatwg-events-event-constructors.js
 test-whatwg-events-eventtarget-this-of-listener.js
+test-whatwg-headers.js
 test-whatwg-readablebytestream-bad-buffers-and-views.js
 test-whatwg-readablebytestreambyob.js
 test-whatwg-readablestream-async-iterator-shape.js
@@ -3013,6 +3019,7 @@ test-worker-message-port-transfer-self.js
 test-worker-message-port-transfer-target.js
 test-worker-message-port-transfer-terminate.js
 test-worker-message-port-wasm-module.js
+test-worker-message-port.js
 test-worker-message-transfer-port-mark-as-untransferable.js
 test-worker-messageerror-listener-cleanup.js
 test-worker-messageport-hasref.js

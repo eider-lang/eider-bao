@@ -1844,7 +1844,7 @@ class Http2ServerResponse extends Stream {
     if (typeof encoding === 'function') [encoding, callback] = ['utf8', encoding];
     let error;
     if (s.ending) error = check.make(Error, 'ERR_STREAM_WRITE_AFTER_END', 'write after end');
-    else if (s.closed) error = problem('INVALID_STREAM');
+    else if (s.closed || (s.stream.closed && !s.destroyed)) error = problem('INVALID_STREAM');
     else if (s.destroyed || s.stream.destroyed) return false;
     if (error) {
       if (typeof callback === 'function') process.nextTick(callback, error);
@@ -1858,7 +1858,7 @@ class Http2ServerResponse extends Stream {
     const s = this[own], { stream } = s;
     if (typeof chunk === 'function') [chunk, callback] = [undefined, chunk];
     else if (typeof encoding === 'function') [encoding, callback] = ['utf8', encoding];
-    if ((s.closed || s.ending) && stream.headRequest === s.headRequest) {
+    if (((s.closed || s.ending) && stream.headRequest === s.headRequest) || (stream.closed && stream.destroyed)) {
       if (typeof callback === 'function') process.nextTick(callback);
       return this;
     }

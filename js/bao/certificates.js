@@ -254,7 +254,7 @@ const altNames = (names) => {
   for (const [, kind, value] of names ? String(names).matchAll(/(?:^|, )([A-Za-z ]+):("(?:[^"\\]|\\.)*"|[^,]*)/gy) : []) {
     let one = value;
     if (value[0] === '"') try { one = JSON.parse(value); } catch { throw check.make(Error, 'ERR_TLS_CERT_ALTNAME_FORMAT', 'Invalid subject alternative name string'); }
-    if (kind === 'DNS') dns.push(one); else if (kind === 'email') email.push(one); else if (kind === 'IP Address') ips.push(plainIP(one));
+    if (kind === 'DNS') dns.push(one); else if (kind === 'email') email.push(one); else if (kind === 'IP Address' && isIP(one)) ips.push(plainIP(one));
   }
   return { dns, ips, email };
 };

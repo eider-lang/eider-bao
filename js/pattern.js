@@ -423,7 +423,11 @@ class Port extends EventTarget {
     const now = countListeners(this, 'message');
     if (!before !== !now) { this.#wanted = now > 0; this.#hold(); }
   }
-  addEventListener(...args) { this.#count(() => EventTarget.prototype.addEventListener.apply(this, args)); }
+  // Listening for messages starts it, as in Node; browsers wait for `start`.
+  addEventListener(...args) {
+    this.#count(() => EventTarget.prototype.addEventListener.apply(this, args));
+    if (`${args[0]}` === 'message') this.start();
+  }
   removeEventListener(...args) { this.#count(() => EventTarget.prototype.removeEventListener.apply(this, args)); }
   get onmessage() { return this.#handler; }
   set onmessage(handler) {
@@ -431,7 +435,6 @@ class Port extends EventTarget {
     this.#run ??= (event) => this.#handler.call(this, event);
     if (!this.#handler) return this.removeEventListener('message', this.#run);
     this.addEventListener('message', this.#run);
-    this.start();
   }
   ref() { this.#wanted = true; this.#hold(); return this; }
   unref() { this.#wanted = false; this.#hold(); return this; }
@@ -451,7 +454,6 @@ class Port extends EventTarget {
       all.set(listener, wrapper);
       this.addEventListener(type, wrapper, options);
     }
-    if (type === 'message') this.start();
     return this;
   }
   on(type, listener) { return this.#listen(type, listener); }

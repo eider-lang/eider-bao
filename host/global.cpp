@@ -1233,6 +1233,8 @@ JSC_DEFINE_HOST_FUNCTION(hold, (JSGlobalObject*, CallFrame* callFrame))
     queue({ .kind = Op::Hold, .id = callFrame->argument(0).asAnyInt(), .number = callFrame->argument(1).isTrue() });
     return JSValue::encode(jsUndefined());
 }
+// Eider's way to catch a signal (2) or to let it do what it does (0): see its core.
+extern "C" int64_t ec_signal_set(int32_t signal, int32_t how);
 JSC_DEFINE_HOST_FUNCTION(signalWanted, (JSGlobalObject*, CallFrame* callFrame))
 {
     if (state().worker) // they are the main thread's
@@ -1245,9 +1247,14 @@ JSC_DEFINE_HOST_FUNCTION(signalWanted, (JSGlobalObject*, CallFrame* callFrame))
     for (size_t i = ops.size(); i--;) {
         if (ops[i].kind == Op::Signal && ops[i].id == id && !!ops[i].number != on) {
             ops.erase(ops.begin() + i);
+            if (!on)
+                ec_signal_set(static_cast<int32_t>(id), 0);
             return JSValue::encode(jsUndefined());
         }
     }
+    // It is caught from now on, not only when the loop comes to it. What arrives until then waits.
+    if (on)
+        ec_signal_set(static_cast<int32_t>(id), 2);
     queue({ .kind = Op::Signal, .id = id, .number = on });
     return JSValue::encode(jsUndefined());
 }

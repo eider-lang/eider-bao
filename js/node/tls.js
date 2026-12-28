@@ -982,9 +982,9 @@ const setDefaultCACertificates = (certificates) => {
   for (const [i, one] of certificates.entries()) if (typeof one !== 'string' && !ArrayBuffer.isView(one)) throw check.invalidType(`certs[${i}]`, ['string', 'ArrayBufferView'], one);
   const all = certificates.flatMap((one) => listOf(host.pemText(one)));
   if (certificates.length && !all.length) throw check.make(Error, 'ERR_CRYPTO_OPERATION_FAILED', 'No valid certificates found in the provided array');
-  const text = all.map((one) => {
+  const text = [...new Set(all.map((one) => {
     try { return new X509Certificate(one).toString(); } catch { throw opensslError('0488000D', 'PEM routines', 'ASN1 lib', 'ERR_OSSL_PEM_ASN1_LIB'); }
-  }).join('');
+  }))].join('');
   // Without any, nobody is trusted: text that is not empty says so.
   host.setAuthorities(text || '\n');
 };

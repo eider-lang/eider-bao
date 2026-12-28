@@ -524,8 +524,15 @@ const moreCaptures = [];
 // The environment, which holds only text.
 const asText = (value) => { if (typeof value === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string'); return `${value}`; };
 const setTimeZone = (name) => { if (!internal.worker) __bao_timezone(name && name.replace(/^:/, '')); };
+let warnedOfEnvironment = !nodeOptions.includes('--pending-deprecation');
+const warnEnvironment = () => {
+  if (warnedOfEnvironment) return;
+  warnedOfEnvironment = true;
+  process.emitWarning('Assigning any value other than a string, number, or boolean to a process.env property is deprecated. Please make sure to convert the value to a string before setting process.env with it.', 'DeprecationWarning', 'DEP0104');
+};
 const envTraps = {
   set(target, name, value) {
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean' && typeof value !== 'symbol') warnEnvironment();
     [name, value] = [asText(name), asText(value)];
     if (name) target[name] = value;
     if (name === 'TZ') setTimeZone(value);

@@ -166,6 +166,7 @@ class Headers {
   }
   // Those of a response that came from elsewhere cannot be changed.
   static fix(headers) { headers.#fixed = true; return headers; }
+  static #check(it) { if (!isObject(it) || !(#map in it)) throw checks.make(TypeError, 'ERR_INVALID_THIS', 'Value of "this" must be of type Headers'); }
   #change() { if (this.#fixed) throw new TypeError('Headers: immutable'); }
   // From the host's form: name, NUL, value, NUL.
   static parse(text) {
@@ -186,17 +187,17 @@ class Headers {
     this.#map.set(name, old === undefined ? value : `${old}${name === 'cookie' ? '; ' : ', '}${value}`);
   }
   // How the program wrote it, which is for those who look at it.
-  append(name, value) { needArguments(arguments, 2); const given = `${name}`; name = checkName(name); value = checkValue(value); this.#change(); this.#names[name] ??= given; this.#add(name, value); }
-  delete(name) { needArguments(arguments, 1); name = checkName(name); this.#change(); this.#map.delete(name); delete this.#names[name]; if (name === 'set-cookie') this.#cookies = []; }
-  get(name) {
+  append(name, value) { Headers.#check(this); needArguments(arguments, 2); const given = `${name}`; name = checkName(name); value = checkValue(value); this.#change(); this.#names[name] ??= given; this.#add(name, value); }
+  delete(name) { Headers.#check(this); needArguments(arguments, 1); name = checkName(name); this.#change(); this.#map.delete(name); delete this.#names[name]; if (name === 'set-cookie') this.#cookies = []; }
+  get(name) { Headers.#check(this);
     needArguments(arguments, 1);
     name = checkName(name);
     if (name === 'set-cookie') return this.#cookies.length ? this.#cookies.join(', ') : null;
     return this.#map.get(name) ?? null;
   }
-  getSetCookie() { return [...this.#cookies]; }
-  has(name) { needArguments(arguments, 1); name = checkName(name); return name === 'set-cookie' ? this.#cookies.length > 0 : this.#map.has(name); }
-  set(name, value) {
+  getSetCookie() { Headers.#check(this); return [...this.#cookies]; }
+  has(name) { Headers.#check(this); needArguments(arguments, 1); name = checkName(name); return name === 'set-cookie' ? this.#cookies.length > 0 : this.#map.has(name); }
+  set(name, value) { Headers.#check(this);
     needArguments(arguments, 2);
     const given = `${name}`;
     name = checkName(name);
@@ -206,12 +207,12 @@ class Headers {
     if (name === 'set-cookie') this.#cookies = [value];
     else this.#map.set(name, value);
   }
-  forEach(callback, self = undefined) { for (const [name, value] of this.#sorted()) callback.call(self, value, name, this); }
+  forEach(callback, self = undefined) { Headers.#check(this); for (const [name, value] of this.#sorted()) callback.call(self, value, name, this); }
   // Subclasses replace these one by one, so none of them calls another.
   #sorted() { return [...this.#map, ...this.#cookies.map((value) => ['set-cookie', value])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)); }
-  entries() { return headersIterator(() => this.#sorted(), pairOf); }
-  keys() { return headersIterator(() => this.#sorted(), nameOf); }
-  values() { return headersIterator(() => this.#sorted(), valueOf); }
+  entries() { Headers.#check(this); return headersIterator(() => this.#sorted(), pairOf); }
+  keys() { Headers.#check(this); return headersIterator(() => this.#sorted(), nameOf); }
+  values() { Headers.#check(this); return headersIterator(() => this.#sorted(), valueOf); }
   [CUSTOM](depth, options, inspect) {
     const shown = Object.fromEntries(Array.from(this.#map, ([name, value]) => [this.#names[name] ?? name, value]));
     if (this.#cookies.length) shown[this.#names['set-cookie'] ?? 'set-cookie'] = this.#cookies.length > 1 ? [...this.#cookies] : this.#cookies[0];

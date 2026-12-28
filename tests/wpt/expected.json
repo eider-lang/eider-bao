@@ -2177,10 +2177,16 @@
  "webmessaging/MessageEvent-trusted.any.js": [
   "With a BroadcastChannel"
  ],
+ "webmessaging/MessagePort_initial_disabled.any.js": [
+  "MessagePort_initial_disabled"
+ ],
  "webmessaging/message-channels/historical.any.js": [
   "MessagePort should not have an onclose event handler IDL attribute",
   "No close event should be fired on a port when it is closed",
   "No close event should be fired when an entangled port is closed"
+ ],
+ "webmessaging/message-channels/no-start.any.js": [
+  "no-start"
  ],
  "webmessaging/message-channels/user-activation.tentative.any.js": [
   "user-activation"

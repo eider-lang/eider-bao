@@ -1129,7 +1129,9 @@ const end = (stream, error) => {
   else if (isRequest(stream.req ?? {})) stream.req.abort();
   else if (typeof stream.destroy === 'function') stream.destroy(error);
   else if (typeof stream.close === 'function') stream.close();
-  if (!stream.destroyed) try { stream.destroyed = true; } catch { /* it does not say so */ }
+  else tick(() => { if (error) stream.emit('error', error); tick(() => stream.emit('close')); }); // one of the older kind
+  // A response is over only when its connection is, which says so to it.
+  if (!stream.destroyed && !stream._readableState && !stream._writableState) try { stream.destroyed = true; } catch { /* it does not say so */ }
 };
 
 // ---- finished and pipeline
@@ -1265,7 +1267,7 @@ const pipeline = (...steps) => {
 const pipeSteps = (steps, callback, options) => {
   if (steps.length === 1 && Array.isArray(steps[0])) [steps] = steps;
   if (steps.length < 2) throw check.missing('streams');
-  const own = new AbortController(), { signal } = own, outer = options?.signal, ends = options?.end !== false;
+  const own = new AbortController(), { signal } = own, outer = options?.signal;
   check.signal(outer, 'options.signal');
   const closers = [], atSuccess = [];
   let failure, value, waiting = 0, over = false;
@@ -1294,7 +1296,7 @@ const pipeSteps = (steps, callback, options) => {
     closers.push((error) => { if (!ended) { ended = true; end(stream, error ?? destroyedBefore('pipe')); } });
     return stop;
   };
-  const join = (source, target) => {
+  const join = (source, target, ends) => {
     waiting += 2;
     let ended = false;
     target.on('close', () => { if (!ended) noticed(early()); });
@@ -1313,9 +1315,12 @@ const pipeSteps = (steps, callback, options) => {
   };
   let current;
   steps.forEach((step, i) => {
-    const reads = i < steps.length - 1, writes = i > 0, last = !reads;
+    // `end: false` is about the last one only.
+    const reads = i < steps.length - 1, writes = i > 0, last = !reads, ends = reads || options?.end !== false;
     if (isNode(step)) {
-      const stop = (reads || ends) && !(last && isStandard(step)) ? guard(step, reads, writes) : nothing;
+      const next = steps[i + 1];
+      if (next?.closed || next?.destroyed) throw coded('ERR_STREAM_UNABLE_TO_PIPE', 'Cannot pipe to a closed or destroyed stream');
+      const stop = ends && !(last && isStandard(step)) ? guard(step, reads, writes) : nothing;
       const failed = (error) => { if (error && error.name !== 'AbortError' && error.code !== 'ERR_STREAM_PREMATURE_CLOSE') noticed(error); };
       step.on('error', failed);
       if (last && isReadable(step)) atSuccess.push(() => { step.removeListener('error', failed); stop(); });
@@ -1350,7 +1355,7 @@ const pipeSteps = (steps, callback, options) => {
       if (last) atSuccess.push(stop);
     } else if (isNode(step)) {
       if (readsNode(current)) {
-        const stop = join(current, step);
+        const stop = join(current, step, ends);
         if (last && isReadable(step)) atSuccess.push(stop);
       } else if (isWebPair(current) || isIterable(current)) { waiting++; pour(isWebPair(current) ? current.readable : current, step, done, ends); }
       else throw check.invalidType('val', ['Readable', 'Iterable', 'AsyncIterable', 'ReadableStream', 'TransformStream'], current);
@@ -1377,7 +1382,9 @@ const promises = {
       const last = steps.at(-1);
       let options;
       if (last && typeof last === 'object' && !isNode(last) && !isIterable(last) && !isWeb(last)) options = steps.pop();
-      pipeSteps(steps, (error, value) => (error ? reject(error) : resolve(value)), options);
+      const final = steps.length === 1 && Array.isArray(steps[0]) ? steps[0].at(-1) : steps.at(-1);
+      const result = pipeSteps(steps, (error, value) => (error ? reject(error) : resolve(value)), options);
+      if (typeof final === 'function' && result.readable) result.resume(); // nobody else reads what it yields
     });
   },
 };

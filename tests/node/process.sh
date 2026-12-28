@@ -20,6 +20,7 @@ check "stopped early" "one =0" "$({ echo one; sleep 3; } | { run 'for await (con
 check "a closed readline: ends" "=0" "$(sleep 3 | { run 'import { createInterface } from "readline"; createInterface(process.stdin).close();'; pkill -P $$ sleep; })"
 check "a tick after a compile of WebAssembly" "true =0" "$(run 'const t = setInterval(() => {}, 2000), from = Date.now(); await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])); await new Promise((done) => process.nextTick(done)); console.log(Date.now() - from < 1500); clearInterval(t);' | tr '\n' ' ')"
 check "a signal" "SIGTERM 15 =3" "$(run 'process.on("SIGTERM", (name, n) => { console.log(name, n); process.exit(3); }); process.kill(process.pid); setInterval(() => {}, 1000);' | tr '\n' ' ')"
+check "a signal right after the listener" "caught =0" "$(run 'import { execFileSync } from "child_process"; process.once("SIGTERM", () => console.log("caught")); execFileSync("sh", ["-c", "kill -TERM $PPID"]); setTimeout(() => {}, 50);' | tr '\n' ' ')"
 check "a listener does not keep it alive" "=0" "$(run 'process.on("SIGINT", () => {});')"
 check "once, then the default" "first =143" "$(run 'process.once("SIGTERM", () => { console.log("first"); setTimeout(() => process.kill(process.pid), 20); }); process.kill(process.pid); setInterval(() => {}, 1000);' | tr '\n' ' ')"
 printf 'process.on("SIGINT", () => { console.log("stopping"); clearInterval(t); }); const t = setInterval(() => {}, 1000); console.log("ready");' > s.mjs

@@ -1209,8 +1209,7 @@ function run(options = {}) {
       if (options.inside && !forceExit && !flags().forceExit) await new Promise((resolve) => process.once('beforeExit', resolve));
       stopErrors();
     } else {
-      if (interrupted) return;
-      for (const file of chosen) own(file);
+      for (const file of interrupted ? [] : chosen) own(file);
       real.setImmediate(() => { begun = true; });
       await root.drained();
     }
