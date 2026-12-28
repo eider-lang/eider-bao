@@ -43,7 +43,7 @@ struct Op {
         Listen = 18, // id, number: what `listenOn` answered
         Unlisten = 19, // id of a Listen
         More = 20, // id of a socket that is ready for its next piece
-        Worker = 23, // id, number: what __bao_worker answered; its thread runs from now on
+        Worker = 23, // id, number: what __bao_worker answered; settles when its thread has ended
         Signal = 14, // id: which signal, number: 1 to be told of it
     };
     Kind kind = None;
@@ -90,6 +90,8 @@ struct State {
     bool toldOfRejection = false;
     int64_t engineAt = INT64_MAX;          // when the engine's next timer is due
     JSC::Strong<JSC::JSObject> metaResolve; // makes import.meta.resolve for a module
+    JSC::Strong<JSC::JSObject> hookResolve, hookLoad; // the program's own say in how modules are loaded
+    WTF::String hookAnswer;                // the last key from hookResolve
     JSC::Strong<JSC::JSObject> onMessage;  // the one that hears from other threads
     bool failed = false;                   // an error ended the program
     int failCode = 1;                      // what to end with then

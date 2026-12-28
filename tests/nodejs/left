@@ -60,6 +60,7 @@ test-vm-syntax-error-message.js
 test-vm-syntax-error-stderr.js
 test-worker-process-cwd.js
 test-worker-terminate-source-map.js
+test-async-loader-hooks-source-maps-cjs.mjs
 
 # Algorithms, curves and options that AWS-LC does not have, or its own rules for keys, tickets and versions
 test-crypto-dh-stateless.js
@@ -130,6 +131,8 @@ test-zlib-zip-sync.js
 test-zlib-zip-writable.js
 test-zlib-zip-zip64.js
 test-zlib-zip.js
+test-module-hooks-builtin-require.js
+test-module-hooks-load-builtin-require.js
 
 # Options of Node that bao does not have
 test-cli-eval.js
@@ -160,6 +163,7 @@ test-trace-exit-stack-limit.js
 test-trace-exit.js
 test-watch-mode-kill-signal-invalid.mjs
 test-watch-mode-kill-signal-override.mjs
+test-async-loader-hooks-use-hooks-require-esm.mjs
 
 # There is no permission model (`--permission`)
 test-cli-permission-deny-fs.js
@@ -190,6 +194,9 @@ test-permission-net-tcp.js
 test-permission-processbinding.js
 test-permission-warning-flags.js
 test-process-load-env-file.js
+test-async-loader-hooks-with-worker-permission-allowed.mjs
+test-async-loader-hooks-with-worker-permission-restricted.mjs
+test-async-loader-hooks-without-worker-permission.mjs
 
 # They reach into Node's own objects: `_handle`, `_sharedCreds`, `cluster._getServer`, symbols, sizes of buffers and how often something is written
 test-dgram-bind-socket-close-before-cluster-reply.js
@@ -353,7 +360,6 @@ test-blob-file-backed.js
 test-buffer-pool-untransferable.js
 test-cluster-net-listen-relative-path.js
 test-domain-with-abort-on-uncaught-exception.js
-test-find-package-json.js
 test-fs-cp-sync-dereference-nested-symlink.mjs
 test-fs-readdir-ucs2.js
 test-h2-large-header-cause-client-to-hangup.js
@@ -535,3 +541,12 @@ test-zlib-sync-without-options.js
 # FIPS mode
 test-crypto-digest-cache-fips.js
 test-crypto-no-algorithm.js
+
+# Hooks of modules: `resolve` does not hear of the attributes of an import, which the engine keeps to itself, nor of the text of --eval; and an await that nothing settles ends a program in bao's words
+test-async-loader-hooks-called-with-expected-args.mjs
+test-async-loader-hooks-called-with-register.mjs
+test-async-loader-hooks-never-settling-load-esm-no-warning.mjs
+test-async-loader-hooks-never-settling-load-esm-with-warning.mjs
+test-async-loader-hooks-never-settling-resolve-esm-no-warning.mjs
+test-async-loader-hooks-never-settling-resolve-esm-with-warning.mjs
+test-async-loader-hooks-register-with-require.mjs

@@ -7,6 +7,7 @@ import bao_core.files
 import bao_core.install as installer
 import bao_core.jobs
 import bao_core.loop
+import bao_core.packages
 import bao_core.resolve
 import bao_core.scripts
 import bao_core.serve
@@ -14,9 +15,11 @@ import bao_core.serve
 /// Starts Eider's worker threads, which otherwise start with the first task.
 export fn start_tasks() uses threads { spawn(|| -> () {}).join() }
 
-/// `require` is 1 for `require(specifier)` and 0 for an import, and 2 more if symlinks stay in the answer.
+/// `require` is 1 for `require(specifier)` and 0 for an import, 2 more if symlinks stay in the answer,
+/// 4 more if the host has names of conditions as the text of an operation, and 8 more if only those hold.
 export fn resolve_module(specifier: str, referrer: str, require: i32) -> i32 uses fs, ffi {
-    resolve.resolve(sys.lit(specifier), sys.lit(referrer), require % 2 == 1, require > 1)
+    let names = if require / 4 % 2 == 1 { loop.text(0) } else { List.new() }
+    resolve.resolve(sys.lit(specifier), sys.lit(referrer), packages.Want(require % 2 == 1, false, names, require / 8 % 2 == 1), require / 2 % 2 == 1)
 }
 
 export fn load_module(file: str, mocks: i32) -> i32 uses fs, ffi {
@@ -78,6 +81,9 @@ export fn build() uses io, fs, clock, ffi {
 
 /// `bao run <name>` (scripts.ei).
 export fn find_script(name: str) -> i32 uses fs, ffi { scripts.find(sys.lit(name)) }
+
+/// Runs a worker on the thread that calls this.
+export fn run_worker(id: i64) uses io, fs, net, clock, threads, ffi { loop.live(id) }
 
 /// Does not return: the loop ends the process.
 export fn run_loop() uses io, fs, net, clock, threads, ffi {

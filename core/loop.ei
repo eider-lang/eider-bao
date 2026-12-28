@@ -66,6 +66,11 @@ extern "c" fn bao_worker_begin(id: i64) -> bool
 extern "c" fn bao_worker_end() -> i64
 // when no task of the loop is left
 extern "c" fn bao_worker_gone()
+// tells who waits for it that its JavaScript has ended, and how
+extern "c" fn bao_worker_done(id: i64, code: i64)
+// For the thread that made it: a descriptor that can be read then, and the exit code.
+extern "c" fn bao_worker_fd(id: i64) -> i32
+extern "c" fn bao_worker_code(id: i64) -> i64
 
 // HTTP on one CPU (host/direct.cpp).
 extern "c" fn bao_direct_open() -> i32
@@ -119,13 +124,13 @@ const CONNECT: i32 = 17 // id, number: port, or -1 for a WebSocket, text: where 
 const LISTEN: i32 = 18 // id, number: what serve.listen answered, text: as for SERVE, or "raw" if JavaScript only wants the descriptors of the connections
 const UNLISTEN: i32 = 19 // id of a LISTEN
 const MORE: i32 = 20 // id of a socket that is ready for its next piece
-const WORKER: i32 = 23 // id, number: what __bao_worker answered; settles with its exit code
+const WORKER: i32 = 23 // id, number: what __bao_worker answered, whose thread runs already; settles with its exit code
 const ADOPT: i32 = 22 // id, number: a descriptor times 4, plus 0 to read, 1 to write, 2 for both (with a text it is a connection, of which JavaScript is told more), 3 for the server's side of TLS with text: as for LISTEN
 const RESECURE: i32 = 24 // id of a LISTEN, text: as for LISTEN, for the connections from now on; nothing for no TLS
 
 const NEVER: i64 = 9223372036854775807
 
-type Event = | Request(c: serve.Call) | Done(id: i64, r: Result[List[u8], String]) | Fetched(id: i64) | Signal(n: i64) | Told(id: i64, kind: i32, data: List[u8]) | Accepted(id: i64, socket: i32, peer: List[u8]) | Engine | Ended(id: i64) | Joined(server: i64, socket: i32, peer: List[u8], back: chan.Channel[serve.Over]) | Connected(id: i64, socket: i32, greeting: List[u8])
+type Event = | Request(c: serve.Call) | Done(id: i64, r: Result[List[u8], String]) | Fetched(id: i64) | Signal(n: i64) | Told(id: i64, kind: i32, data: List[u8]) | Accepted(id: i64, socket: i32, peer: List[u8]) | Engine | Joined(server: i64, socket: i32, peer: List[u8], back: chan.Channel[serve.Over]) | Connected(id: i64, socket: i32, greeting: List[u8])
 
 // The events that wait for the loop. While that sleeps for the connections it serves itself, whoever sends
 // one wakes it: `asleep` is 1 then, and `wake` a descriptor, or -1 if it never does.
@@ -182,7 +187,6 @@ type Loop = {
     listeners: Map[i64, serve.Server],
     acceptors: Map[i64, sockets.Acceptor], // of the listeners that speak TLS
     raw: Map[i64, bool], // listeners whose connections JavaScript passes on
-    workers: Map[i64, Task[()]], // their threads, until they have ended
     loose: Map[i64, bool], // lines and listeners that do not keep the program alive
     slots: Map[i64, chan.Channel[serve.Over]], // the connections that the loop serves itself: where their tasks wait
     slot: i64, // the last of them
@@ -449,11 +453,10 @@ impl Loop {
                 if number == 1 { self.pass_signals() }
             } else if kind == WORKER {
                 let events = self.events
-                self.work.insert(id, spawn(|| -> () {})) // until the thread says that it is done
-                self.workers.insert(id, task.spawn_thread(|| -> () {
-                    live(number, |code: i64| -> () { let sent = events.send(Done(id, Ok(bytes.from_i64(code))), time.never()) })
-                    unsafe { bao_worker_gone() }
-                    let sent = events.send(Ended(id), time.never())
+                self.work.insert(id, spawn(|| -> () {
+                    let never = task.root()
+                    let ended = never.wait_fd(unsafe { bao_worker_fd(number) }, fd.READY_READ, time.never())
+                    let sent = events.send(Done(id, Ok(bytes.from_i64(unsafe { bao_worker_code(number) }))), time.never())
                 }))
             } else if kind == ABORT {
                 match self.fetches.get(id) {
@@ -646,7 +649,6 @@ impl Loop {
                 unsafe { bao_event(id, sockets.ACCEPTED, who) }
             }
             Engine => {}
-            Ended(id) => { self.workers.remove(id) } // joins it, which gives its stack back
             Connected(id, s, greeting) => { self.connected(id, s, greeting) }
             Joined(server, s, peer, back) => {
                 self.slot += 1
@@ -753,7 +755,7 @@ impl Loop {
 }
 
 fn new() -> Loop uses ffi {
-    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
+    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
 }
 
 /// The main thread's loop. It ends the process: tasks may still be waiting, and returning would
@@ -764,9 +766,9 @@ pub fn run() uses io, fs, net, clock, threads, ffi {
     unsafe { bao_exit() }
 }
 
-/// A worker's life, on its own thread. `done` is told the exit code as soon as its JavaScript has
-/// ended; this returns when its tasks have, too.
-fn live(id: i64, done: fn(i64) -> ()) uses io, fs, net, clock, threads, ffi {
+/// A worker's life, on its own thread, which the host started. Who waits is told the exit code as soon as
+/// its JavaScript has ended; this returns when its tasks have, too.
+pub fn live(id: i64) uses io, fs, net, clock, threads, ffi {
     let mut l = new()
     let ready = unsafe { bao_worker_begin(id) }
     if ready { go(inout l) }
@@ -776,7 +778,7 @@ fn live(id: i64, done: fn(i64) -> ()) uses io, fs, net, clock, threads, ffi {
     // Its ports are free, and its descriptors closed, by the time that others hear of its end.
     for (id, s) in l.listeners { s.stop.cancel() }
     for (id, s) in l.listeners { s.task.join() }
-    done(code)
+    unsafe { bao_worker_done(id, code) }
     l.leave()
 }
 

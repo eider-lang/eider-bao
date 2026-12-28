@@ -9,3 +9,4 @@ true
 [ 1, 1, 1, 1 ]
 all threads ended
 no leak
+ok

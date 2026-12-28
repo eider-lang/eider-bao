@@ -1,6 +1,6 @@
 # Node's own tests on bao
 
-Node v26.14.0's `test/parallel`, without the tests that need Node's internals or its experimental options, and those that skip themselves. `tests/nodejs/run.sh --all` writes this; the ones that pass are in `passing`, and CI runs them. `left` has the reason for each of the others.
+Node v26.14.0's `test/parallel` and `test/module-hooks`, without the tests that need Node's internals or its experimental options, and those that skip themselves. `tests/nodejs/run.sh --all` writes this; the ones that pass are in `passing`, and CI runs them. `left` has the reason for each of the others.
 
 | Module | Pass | Tests | |
 |---|--:|--:|--:|
@@ -20,7 +20,7 @@ Node v26.14.0's `test/parallel`, without the tests that need Node's internals or
 | http | 396 | 403 | 98 % |
 | http2 | 252 | 262 | 96 % |
 | https | 64 | 67 | 95 % |
-| module | 41 | 49 | 83 % |
+| module | 138 | 158 | 87 % |
 | net | 156 | 170 | 91 % |
 | os | 6 | 6 | 100 % |
 | path | 16 | 16 | 100 % |
@@ -43,5 +43,5 @@ Node v26.14.0's `test/parallel`, without the tests that need Node's internals or
 | webstreams | 17 | 17 | 100 % |
 | worker_threads | 109 | 129 | 84 % |
 | zlib | 72 | 92 | 78 % |
-| others | 109 | 266 | 40 % |
-| **all** | 3171 | 3631 | 87 % |
+| others | 110 | 266 | 41 % |
+| **all** | 3269 | 3740 | 87 % |

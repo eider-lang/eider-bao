@@ -67,6 +67,8 @@ const pathsAbove = (directory) => {
 };
 let modulePaths = []; // $NODE_PATH and the like, for what is in no node_modules
 let started = false; // the program, after what is loaded before it
+const hookedText = new Map(), withHooks = new Set(); // js/bao/hooks.js: the text of CommonJS modules, and those whose `require` asks a hooks thread
+const placeKey = Symbol('url'); // where a `require` is from, if that is no plain file
 const relativeKnown = new Map(); // by directory: what the names in its files led to
 const builtinNames = new Map(); // names that led to a module of bao's own, and this one's
 const fileSystem = () => requireBuiltin('fs');
@@ -76,7 +78,7 @@ const notFound = (request, parent, why) => {
   const stack = [];
   for (let at = parent; at && !stack.includes(at.filename || at.id); at = at[parentKey]) stack.push(at.filename || at.id);
   const error = new Error(`Cannot find module '${request}'${why ? `: ${why}` : ''}${stack.length ? `\nRequire stack:\n- ${stack.join('\n- ')}` : ''}`);
-  return Object.assign(error, { code: 'MODULE_NOT_FOUND', requireStack: stack });
+  return Object.assign(error, { code: why?.includes(' does not export ') ? 'ERR_PACKAGE_PATH_NOT_EXPORTED' : 'MODULE_NOT_FOUND', requireStack: stack });
 };
 const lookUp = (request, from) => {
   try { return { path: __bao_resolve(request, from) }; } catch (error) {
@@ -113,7 +115,7 @@ const cachedExports = (module, parent) => {
   addChild(parent, module);
   return module.loaded === false ? exportsSoFar(module) : module.exports;
 };
-const loadPath = (path, parent, isMain) => {
+const loadPath = (path, parent, isMain, hooked) => {
   const module = new Module(path, parent);
   if (isMain) {
     mainModule = module;
@@ -122,7 +124,7 @@ const loadPath = (path, parent, isMain) => {
   Module._cache[path] = module;
   let done = false;
   try {
-    module.load(path);
+    if (hooked) loadHooked(module, path, hooked); else if (hookedText.has(path)) loadGiven(module, path); else module.load(path);
     done = true;
     if (isMain) runTicks(); // before promises, as in Node, where the program is no promise's work
   } finally {
@@ -134,6 +136,54 @@ const loadPath = (path, parent, isMain) => {
     } else if (isPlainExports(module.exports, unfinishedExports)) Reflect.setPrototypeOf(module.exports, Object.prototype);
   }
   return module.exports;
+};
+
+// A module whose text a hook gave, or may give.
+const loadGiven = (module, path, text = hookedText.get(path)) => {
+  hookedText.delete(path);
+  module.filename ??= path;
+  module.paths ??= path[0] === '/' ? Module._nodeModulePaths(directoryOf(path)) : [];
+  if (module._compile === compileScript) runScript(module, path, text, true); else module._compile(text, path);
+  module.loaded = true;
+};
+const loadHooked = (module, path, { url, format, parent }) => {
+  const hooks = internal.moduleHooks, found = hooks.text(url, format, parent);
+  if (!found) { // as the file is; if it is an ES module the host need not ask again
+    hooks.ready.set(path, undefined);
+    try { module.load(path); } finally { hooks.ready.delete(path); }
+    return;
+  }
+  let { source } = found;
+  switch (found.format) {
+    case 'commonjs-typescript': source = hooks.strip(source, path); // and then
+    case 'commonjs': loadGiven(module, path, source); return;
+    case 'json': own(module, 'exports', JSON.parse(source)); break;
+    case 'module': case 'module-typescript': case undefined:
+      // The text shows what it is. The host keeps that of an ES module.
+      if (found.format === undefined && __bao_commonjs(path, source)) { loadGiven(module, path, source); return; }
+      hooks.ready.set(path, found.format && found);
+      try {
+        module.exports = fromESModule(__bao_require_module(path));
+      } finally { hooks.ready.delete(path); }
+      break;
+    default: throw hooks.unknown(found.format, url);
+  }
+  module.filename ??= path;
+  module.loaded = true;
+};
+const loadWithHooks = (request, parent, isMain) => {
+  const { url, format, path } = internal.moduleHooks.place(request, parent, isMain), hooked = { url, format, parent };
+  if (path.startsWith('node:')) {
+    const found = internal.moduleHooks.text(url, format, parent);
+    if (!found || found.format === 'builtin') return requireBuiltin(isBuiltinName(path) ? builtinNames.get(path) : path);
+    const module = new Module(path, parent);
+    if (found.format === 'json') return JSON.parse(found.source);
+    if (found.format === 'commonjs') loadGiven(module, path, found.source);
+    else { internal.moduleHooks.ready.set(path, found); module.exports = fromESModule(__bao_require_module(path)); }
+    return module.exports;
+  }
+  const known = Module._cache[path];
+  return known === undefined ? loadPath(path, parent, isMain, hooked) : cachedExports(known, parent);
 };
 
 const resolveName = (request, parent, isMain, options) => {
@@ -210,12 +260,12 @@ const lookupPaths = (request, parent) => {
 // Runs a file. Where somebody has put a function in the place of `_compile`, or changed the wrapper, that
 // gets the text; otherwise the host reads the file by itself.
 let wrapper = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'], wrapperChanged = false, actualOnly = false;
-const runScript = (module, path, text) => {
+const runScript = (module, path, text, sure) => {
   let run;
   if (wrapperChanged) {
     text ??= internal.toText(__bao_file(1, path));
     run = requireBuiltin('vm').runInThisContext(Module.wrap(text.replace(/^#!/, '//')), { filename: path });
-  } else run = __bao_commonjs(path, text);
+  } else run = __bao_commonjs(path, text, sure);
   if (run) return Reflect.apply(run, module.exports, [module.exports, requireOf(module), module, path, directoryOf(path)]);
   module.exports = fromESModule(__bao_require_module(path, actualOnly));
 };
@@ -240,6 +290,7 @@ Object.assign(Module, {
     '.ts': loadScript, '.cts': loadScript, '.mts': loadScript,
   }),
   _load(request, parent, isMain) {
+    if (internal.moduleHooks) return loadWithHooks(request, parent, isMain);
     const directory = parent?.path;
     let names = parent ? relativeKnown.get(directory) : undefined, path = names?.[request];
     if (path !== undefined) {
@@ -333,15 +384,21 @@ const fromESModule = (names) => {
 // The `require` of a module.
 const requireOf = (module) => {
   const require = function require(id) { return module.require(id); };
-  require.resolve = function resolve(request, options) { return Module._resolveFilename(checks.string(request, 'request'), module, false, options); };
+  require.resolve = function resolve(request, options) {
+    checks.string(request, 'request');
+    if (!internal.moduleHooks) return Module._resolveFilename(request, module, false, options);
+    const { path } = internal.moduleHooks.place(request, module, false, options);
+    return path.startsWith('node:') && !request.startsWith('node:') && isBuiltinName(path.slice(5)) ? path.slice(5) : path;
+  };
   require.resolve.paths = function paths(request) { return Module._resolveLookupPaths(checks.string(request, 'request'), module); };
   own(require, 'main', mainModule);
   require.extensions = Module._extensions;
   require.cache = Module._cache;
   return require;
 };
-const requireFrom = (file) => {
+const requireFrom = (file, url) => {
   const module = new Module(file);
+  if (url) own(module, placeKey, url, false);
   module.filename = file;
   module.paths = Module._nodeModulePaths(module.path);
   return requireOf(module);
@@ -376,7 +433,13 @@ __bao_on_module((key, names, entry) => {
 });
 const followers = [];
 Object.defineProperty(globalThis, '__bao_import', { value: Object.assign((key) => loadCommonJS(key), { follow: (run) => followers.push(run) }) });
-Object.assign(internal, { followers, requireFrom, requireOf, requireBuiltin, requireCache, Module, actuals, loadActual });
+internal.urlOfModule = (module) => module[placeKey];
+internal.resolveWith = (request, parent, conditions) => {
+  try { return __bao_resolve(request, parent?.filename || `${currentFolder()}/_`, false, conditions); } catch (error) {
+    throw error.code === 'MODULE_NOT_FOUND' ? notFound(request, parent, error.message.replace(/^.*?: /, '')) : error;
+  }
+};
+Object.assign(internal, { hookedText, withHooks, followers, requireFrom, requireOf, requireBuiltin, requireCache, Module, actuals, loadActual });
 
 // Code that is not in a file is a module, and has `require` too, as in Node.
 internal.webCrypto = crypto; // node:crypto takes its name below
@@ -407,12 +470,17 @@ applyOptions(process.execArgv);
   let known;
   Object.defineProperty(process, 'mainModule', { get: () => known ?? mainModule, set(value) { known = value; }, enumerable: true, configurable: true });
   Module._initPaths();
+  Object.defineProperty(process, 'moduleLoadList', { get: () => [...builtinCache.keys()].map((name) => `NativeModule ${name}`), enumerable: true, configurable: true });
 }
 if (process.execArgv.length) {
   if (process.execArgv.includes('--pending-deprecation')) {
     const { deprecate } = requireBuiltin('util'), { get, set } = Object.getOwnPropertyDescriptor(Module.prototype, 'parent');
     const old = (run) => deprecate(run, 'module.parent is deprecated due to accuracy issues. Please use require.main to find program entry point instead.', 'DEP0144');
     Object.defineProperty(Module.prototype, 'parent', { get: old(get), set: old(set), configurable: true });
+  }
+  for (const option of process.execArgv) {
+    const loader = /^--(?:experimental-)?loader=([^]*)$/.exec(option)?.[1];
+    if (loader !== undefined) requireBuiltin('bao:hooks-thread').registerFirst(loader, requireBuiltin('url').pathToFileURL(`${currentFolder()}/`).href);
   }
   const { runMain } = Module;
   preload(process.execArgv);
@@ -424,6 +492,7 @@ internal.readyAt = __bao_now();
 __bao_on_meta((parent) => function resolve(specifier) {
   if (specifier === undefined) throw checks.missing('specifier');
   specifier = `${specifier}`;
+  if (internal.moduleHooks) return requireBuiltin('bao:hooks').resolve(specifier, parent);
   if (/^(?:\.{0,2}\/|\.{1,2}$)/.test(specifier)) return new URL(specifier, parent).href;
   if (URL.canParse(specifier)) return new URL(specifier).href;
   const url = requireBuiltin('url'), from = url.fileURLToPath(parent);

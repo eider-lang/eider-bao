@@ -31,4 +31,7 @@ for (let i = 0; i < 12; i++) await round();
 await Bao.sleep(200);
 console.log(threads() <= running + 4 ? 'all threads ended' : `${threads() - running} threads are left`);
 const grown = rss() - before; console.log(grown < 100 ? 'no leak' : `grew by ${grown} MB`);
+// A thread runs while the one that made it waits for it.
+const turn = new Int32Array(new SharedArrayBuffer(4)), early = new Worker(code('onmessage = ({ data }) => { Atomics.store(data, 0, 1); Atomics.notify(data, 0); close(); }'));
+early.postMessage(turn); console.log(Atomics.wait(turn, 0, 0, 10000));
 new Worker(code('setInterval(() => {}, 1000)')).unref();

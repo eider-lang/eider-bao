@@ -11,12 +11,12 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 version=v26.14.0
 tests=${BAO_NODE_TESTS:-$HOME/.cache/bao-node-tests}
-if [ "$(cat "$tests/version" 2>/dev/null)" != "$version" ]; then
+if [ "$(cat "$tests/version" 2>/dev/null)" != "$version, module-hooks" ]; then
   mkdir -p "$tests"
   git -C "$tests" init -q
-  git -C "$tests" sparse-checkout set --no-cone /test/parallel /test/common /test/fixtures
+  git -C "$tests" sparse-checkout set --no-cone /test/parallel /test/module-hooks /test/common /test/fixtures
   git -C "$tests" fetch -q --depth 1 --filter=blob:none https://github.com/nodejs/node.git "refs/tags/$version" && git -C "$tests" checkout -q FETCH_HEAD || exit 1
-  echo "$version" > "$tests/version"
+  echo "$version, module-hooks" > "$tests/version"
 fi
 [ "${1:-}" = --fetch ] && exit 0
 all=; [ "${1:-}" = --all ] && { all=1; shift; }
@@ -26,12 +26,13 @@ bao=$(realpath "$bao")
 cd "$tests/test/parallel"
 # Those about Node's insides, its options and V8 say nothing of bao.
 if [ -n "$all" ]; then
-  ls | grep -E '^test-.*\.m?js$' | while read -r f; do grep -qE 'internal/|internalBinding|expose.internals|allow-natives|Flags:.*--(experimental|permission|test|inspect|v8|harmony|stack|max|no-)|%[A-Z][a-zA-Z]+\(|expose_gc|expose-gc|getHeapSnapshot' "$f" || echo "$f"; done | cat - "$here/passing" | LC_ALL=C sort -u
+  ls . ../module-hooks | grep -E '^test-.*\.m?js$' | while read -r f; do at=$f; [ -e "$f" ] || at=../module-hooks/$f; grep -qE 'internal/|internalBinding|expose.internals|allow-natives|Flags:.*--(experimental|permission|test|inspect|v8|harmony|stack|max|no-)|%[A-Z][a-zA-Z]+\(|expose_gc|expose-gc|getHeapSnapshot' "$at" || echo "$f"; done | cat - "$here/passing" | LC_ALL=C sort -u
 elif [ -n "${LIST:-}" ]; then grep -xFf "$LIST" "$here/passing"
 else cat "$here/passing"; fi | grep -E "${1:-.}" > "$out/list"
 # Each in a process namespace of its own where that is allowed, so that nothing stays behind.
 export apart=; unshare -Ur --pid --fork --kill-child --mount-proc true 2>/dev/null && apart="unshare -Ur --pid --fork --kill-child --mount-proc"
 one() {
+  [ -e "$1" ] || cd ../module-hooks
   # A second time alone does not hide a failure, but a busy machine. One that is new to the list
   # has to pass three times.
   known=1; grep -qxF "$1" "$here/passing" || known=
@@ -71,13 +72,13 @@ if [ -n "$all" ]; then
       split("async=async_hooks asyncresource=async_hooks child=child_process cli=process stdin=process stdout=process stdio=process signal=process next=process diagnostics=diagnostics_channel event=events eventtarget=events eventemitter=events file=fs filehandle=fs fastutf8stream=fs listen=net socket=net pipe=net perf=perf_hooks performance=perf_hooks promise=process require=module string=string_decoder stream2=stream stream3=stream readable=stream webstream=webstreams webstreams=webstreams whatwg=web_APIs blob=buffer webcrypto=webcrypto worker=worker_threads runner=test", more, " ")
       for (i in more) { split(more[i], pair, "="); known[pair[1]] = pair[2] }
     }
-    { name = $2; sub(/^test-/, "", name); sub(/[^a-z0-9].*/, "", name); m = (name in known) ? known[name] : "~"
+    { name = $2; sub(/^test-(async-loader)?/, "", name); if ($2 ~ /^test-async-loader/) name = "module"; sub(/[^a-z0-9].*/, "", name); m = (name in known) ? known[name] : "~"
       if ($1 == "skip") next; all[m]++; if ($1 == "0") good[m]++ }
     END { for (m in all) printf "%s %d %d %d\n", m, good[m], all[m], 100 * good[m] / all[m] }' | LC_ALL=C sort | sed 's/^~/others/;s/^web_APIs/web APIs/' |
     sed -E 's/^(.*) ([0-9]+) ([0-9]+) ([0-9]+)$/| \1 | \2 | \3 | \4 % |/')
   echo "$table"
   [ -z "${1:-}" ] && printf '# %s\n\n%s\n\n| Module | Pass | Tests | |\n|---|--:|--:|--:|\n%s\n| **all** | %s | %s | %s %% |\n' "Node's own tests on bao" \
-    "Node $version's \`test/parallel\`, without the tests that need Node's internals or its experimental options, and those that skip themselves. \`tests/nodejs/run.sh --all\` writes this; the ones that pass are in \`passing\`, and CI runs them. \`left\` has the reason for each of the others." \
+    "Node $version's \`test/parallel\` and \`test/module-hooks\`, without the tests that need Node's internals or its experimental options, and those that skip themselves. \`tests/nodejs/run.sh --all\` writes this; the ones that pass are in \`passing\`, and CI runs them. \`left\` has the reason for each of the others." \
     "$table" "$passed" "$((passed + failed))" "$((100 * passed / (passed + failed)))" > "$here/RESULTS.md"
   grep -v '^#' "$here/left" | grep . | LC_ALL=C sort > "$out/left"
   grep -v '^\(0\|skip\) ' "$out/results" | cut -d' ' -f2 | LC_ALL=C sort | LC_ALL=C comm -23 - "$out/left" | sed 's/$/ fails, and has no reason in `left`/'

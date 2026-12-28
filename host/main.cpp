@@ -114,7 +114,7 @@ void bao::dropEngine()
     {
         VM& vm = *s.vm;
         JSLockHolder lock(vm); // and it goes when this lock does
-        for (auto* function : { &s.fire, &s.dispatch, &s.event, &s.describe, &s.atExit, &s.onError, &s.runTicks, &s.metaResolve, &s.onMessage })
+        for (auto* function : { &s.fire, &s.dispatch, &s.event, &s.describe, &s.atExit, &s.onError, &s.runTicks, &s.metaResolve, &s.hookResolve, &s.hookLoad, &s.onMessage })
             function->clear();
         s.buffers.clear();
         s.entry.clear();
@@ -153,6 +153,7 @@ Options
   -c, --check             Only checks that the file can be read as JavaScript or TypeScript
   --test [<pattern>...]   Runs files of tests that use node:test, as Node does, with its --test-... options
   -r, --require <module>  Loads this module before the program; --import does the same
+  -C, --conditions <name> One more condition for the exports of packages
   --unhandled-rejections=<mode>   throw, strict, warn, none or warn-with-error-codes
   --no-warnings, --disable-warning=<code|type>, --trace-warnings, --redirect-warnings=<file>
   --no-deprecation, --trace-deprecation, --throw-deprecation, --stack-trace-limit=<n>, --expose-gc
@@ -185,7 +186,7 @@ static bool isNodeOption(std::string_view option)
     };
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
-        "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
+        "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--conditions=", "--experimental-loader=", "--loader=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
         "--test-name-pattern=", "--test-skip-pattern=", "--test-reporter=", "--test-reporter-destination=", "--test-concurrency=", "--test-timeout=", "--test-isolation=",
         "--experimental-test-isolation=", "--test-shard=", "--test-random-seed=", "--test-global-setup=", "--test-rerun-failures=", "--experimental-test-tag-filter=",
     };
@@ -201,7 +202,7 @@ static bool isNodeOption(std::string_view option)
 static bool wantsValue(const std::string& option)
 {
     static constexpr std::string_view kOthers[] = {
-        "--input-type", "--unhandled-rejections", "--disable-warning", "--redirect-warnings", "--title", "--max-http-header-size", "--tls-cipher-list", "--tls-keylog",
+        "--input-type", "--unhandled-rejections", "--disable-warning", "--redirect-warnings", "--title", "--max-http-header-size", "--tls-cipher-list", "--tls-keylog", "--conditions", "--experimental-loader", "--loader",
     };
     if (std::find(std::begin(kOthers), std::end(kOthers), option) != std::end(kOthers))
         return true;
@@ -482,10 +483,10 @@ int main(int argc, char** argv)
         else if (option == "--test") {
             tests = true;
             bao::nodeOptions.push_back(option);
-        } else if (wantsValue(option)) {
+        } else if (option == "-C" || wantsValue(option)) {
             if (at + 1 == arguments.size())
                 misuse(option + " needs a value");
-            bao::nodeOptions.push_back(option + "=" + arguments[++at]);
+            bao::nodeOptions.push_back((option == "-C" ? "--conditions" : option) + "=" + arguments[++at]);
         } else if (option == "-i" || option == "--interactive")
             interactive = true;
         else if (option == "--no-env-file")
@@ -660,7 +661,8 @@ int main(int argc, char** argv)
         bao::runScript(command, rest);
     } else if (!isFile(command))
         bao::runScript(command, rest);
-    if (!isFile(command) && command.find_first_of("./") == std::string::npos) {
+    bool hooked = std::any_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& option) { return option.find("loader=") != std::string::npos; }); // which may know it
+    if (!hooked && !isFile(command) && command.find_first_of("./") == std::string::npos) {
         fprintf(stderr, "error: there is no script, command or file %s\n", command.c_str());
         bao::finish(1);
     }

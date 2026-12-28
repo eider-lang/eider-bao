@@ -391,4 +391,4 @@ if (booted) {
   for (const [key, value] of Object.entries(scope)) Object.defineProperty(globalThis, key, { value, writable: true, configurable: true });
   for (const type of ['onmessage', 'onmessageerror']) Object.defineProperty(globalThis, type, { get: () => port[type], set: (handler) => { port[type] = handler; }, configurable: true });
 }
-Object.assign(internal, { startWorker, pack, unpack, errorOf });
+Object.assign(internal, { startWorker, pack, unpack, errorOf, tellError });

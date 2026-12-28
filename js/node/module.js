@@ -95,12 +95,14 @@ const inspected = (value) => check.invalidValue('filename', value, FILENAME);
 module.exports = Object.assign(Module, {
   Module, builtinModules: names, isBuiltin: (name) => typeof name === 'string' && names.includes(name.replace(/^node:/, '')),
   createRequire(filename) {
-    let file = filename;
+    let file = filename, url;
     if (filename instanceof URL || (typeof filename === 'string' && !path.isAbsolute(filename))) {
-      try { file = fileURLToPath(new URL(filename)); } catch { throw inspected(filename); }
+      try { url = new URL(filename); file = fileURLToPath(url); } catch { throw inspected(filename); }
     } else if (typeof filename !== 'string') throw inspected(filename);
-    return requireFrom(file.endsWith('/') ? `${file}noop.js` : file);
+    return requireFrom(file.endsWith('/') ? `${file}noop.js` : file, url && (url.search || url.hash) ? url.href : undefined);
   },
+  registerHooks: (hooks) => require('bao:hooks').registerHooks(hooks),
+  register: (specifier, parentURL, options) => require('bao:hooks-thread').register(specifier, parentURL, options),
   // `import { … } from 'node:…'` gets what the module exports now.
   syncBuiltinESMExports() { for (const follow of followers) follow(); },
   findPackageJSON(specifier, base = 'data:') {

@@ -11,7 +11,10 @@ import json
 import bao_core.typescript
 
 /// Who asks for a module: `require` or an import, for this program or for a browser.
-pub type Want = { require: bool, browser: bool }
+// `names` are more conditions, each ended by a NUL; with `only` there are no others but `default`.
+pub type Want = { require: bool, browser: bool, names: List[u8], only: bool }
+
+pub fn want(require: bool, browser: bool) -> Want { Want(require, browser, List.new(), false) }
 
 /// A file, or why there is none.
 pub type Found = Result[List[u8], List[u8]]
@@ -189,6 +192,10 @@ fn stays_inside(target: List[u8]) -> bool {
 
 // `require` finds packages by other conditions than `import`.
 fn condition_holds(name: List[u8], want: Want) -> bool {
+    if want.names.len() > 0 {
+        for one in bytes.split(want.names, 0) { if one.len() > 0 && bytes.eq(one, name) { return true } }
+    }
+    if want.only { return is(name, "default") }
     let kind = is(name, if want.require { "require" } else { "import" }) || is(name, "default")
     let place = if want.browser { is(name, "browser") || is(name, "module") } else { is(name, "node") || is(name, "module-sync") }
     kind || place
@@ -467,7 +474,7 @@ fn extended(d: json.Doc, file: List[u8]) -> List[List[u8]] uses fs {
             out.push(if is_file(p) { p } else { bytes.concat(p, sys.lit(".json")) })
         } else {
             // A shared configuration package that is not installed must not stop the program.
-            match package(one, file, Want(false, false)) {
+            match package(one, file, want(false, false)) {
                 Ok(p) => out.push(p)
                 Err(_) => {}
             }

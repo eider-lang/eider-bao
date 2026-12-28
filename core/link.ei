@@ -194,12 +194,12 @@ impl Linker {
                 None => {}
             }
         }
-        let file = resolve.resolve_path(wanted, referrer, packages.Want(require, self.opt.browser))?
+        let file = resolve.resolve_path(wanted, referrer, packages.want(require, self.opt.browser))?
         if self.opt.browser {
             match browser_map(file, file)? {
                 Some(other) => {
                     if other.len() == 0 { return Ok(self.nothing(file)) }
-                    return self.module_at(resolve.resolve_path(other, file, packages.Want(require, true))?)
+                    return self.module_at(resolve.resolve_path(other, file, packages.want(require, true))?)
                 }
                 None => {}
             }

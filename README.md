@@ -79,12 +79,14 @@ run on the server and in the browser.
   `jest.mock`, `vi.mock` and `mock.module` replace a module, also for the static imports of the
   test file. Files that import from `vitest` or `@jest/globals` get bao's functions.
 - **Modules.** ES modules from files and packages, with `exports` and `imports` in
-  `package.json`, JSON modules, dynamic `import`, top-level `await` and `import.meta`. As in Bun,
+  `package.json`, JSON modules, dynamic `import`, top-level `await` and `import.meta`. An import with another query
+  (`./a.js?v=2`) loads the file again. As in Bun,
   imports may leave out extensions and `index` files.
 - **CommonJS.** `require`, `module` and `exports`, from the same resolver; ES modules can import
   CommonJS ones with their named exports, and `require` loads ES modules that have no top-level
   `await`. Tools can hook in as in Node, through `Module._load`, `Module._resolveFilename`,
-  `require.extensions` and `module._compile`; `module.register` and `module.registerHooks` are missing. Native addons
+  `require.extensions` and `module._compile`, or with `module.registerHooks`, `module.register` and
+  `--experimental-loader`; `--conditions` adds a condition for `exports`. Native addons
   (`.node`) do not load.
 - **Web APIs.** `fetch` (also of `data:` and `blob:` URLs), `Request`, `Response`, `Headers`,
   `FormData`, `Blob`, `File`, `URL`, `URLSearchParams`, `URLPattern`, the streams with their byte

@@ -269,7 +269,8 @@ static int loadModule(const std::string& path)
 }
 
 // Finds a module: true and its path or `node:` name in state().result, or false and why not.
-static bool findModule(const std::string& specifier, const std::string& referrer, bool require)
+// `conditions`, each ended by a NUL, hold instead of the usual ones.
+static bool findModule(const std::string& specifier, const std::string& referrer, bool require, const std::string* conditions = nullptr)
 {
     if (specifier.starts_with("data:")) {
         state().result = specifier;
@@ -308,12 +309,31 @@ static bool findModule(const std::string& specifier, const std::string& referrer
     };
     static const bool keepsLinks = keeps("--preserve-symlinks", "NODE_PRESERVE_SYMLINKS"),
                       keepsMain = keeps("--preserve-symlinks-main", "NODE_PRESERVE_SYMLINKS_MAIN");
-    if (!eider_resolve_module(specifier.c_str(), referrer.c_str(), require + 2 * (referrer.empty() ? keepsMain : keepsLinks)))
+    static const std::string more = [] { // --conditions
+        std::string names;
+        for (std::string_view option : nodeOptions)
+            if (option.starts_with("--conditions="))
+                names.append(option.substr(13)).push_back('\0');
+        return names;
+    }();
+    int flags = require + 2 * (referrer.empty() ? keepsMain : keepsLinks) + (conditions ? 12 : more.empty() ? 0 : 4);
+    if (flags & 4)
+        state().op.first = conditions ? *conditions : more;
+    if (!eider_resolve_module(specifier.c_str(), referrer.c_str(), flags))
         return true;
     if (!isNodeModule(name))
         return false;
     state().result = "node:" + name;
     return true;
+}
+
+// Whether the last module was not found because its package does not export it.
+static bool notExported() { return state().result.find(" does not export ") != std::string::npos; }
+
+// The URL of a file, or of a module that hooks have made and that is no file.
+static URL urlOf(const std::string& path)
+{
+    return path.starts_with('/') ? URL::fileURLWithFileSystemPath(fromUTF8(path)) : URL({ }, fromUTF8(path));
 }
 
 // Calls a function of the prelude's that answers a module's source.
@@ -330,6 +350,7 @@ static String describeModule(JSGlobalObject* globalObject, const std::string& ke
 }
 
 static JSObject* codedError(JSGlobalObject*, JSObject*, ASCIILiteral code);
+static std::string bytesOf(JSGlobalObject*, JSValue);
 
 JSPromise* GlobalObject::importModule(JSGlobalObject* globalObject, JSModuleLoader*, JSString* name, RefPtr<ScriptFetchParameters> parameters, const SourceOrigin& origin, bool deferred)
 {
@@ -355,6 +376,39 @@ JSPromise* GlobalObject::importModule(JSGlobalObject* globalObject, JSModuleLoad
     return result;
 }
 
+// The key of what an import gets when no hook decides: a URL, which keeps the query and fragment of a relative
+// one, so that a file is loaded again under another query. A null string after an exception.
+static String defaultKey(JSGlobalObject* globalObject, const String& wanted, const String& referrerKey, const std::string* conditions)
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    std::string specifier = pathOf(wanted), referrer = referrerKey.isNull() ? std::string() : pathOf(referrerKey);
+    if (referrer.ends_with('/'))
+        referrer += '_'; // a directory, not a file in the one above
+    size_t at = std::min(wanted.find('?'), wanted.find('#'));
+    String suffix;
+    bool found = false;
+    if (URL({ }, wanted).protocolIsFile())
+        suffix = at == notFound ? String() : wanted.substring(at);
+    else if (!referrer.empty() && (wanted.startsWith('.') || wanted.startsWith('/')) && (at != notFound || wanted.contains('%'))) {
+        URL whole(URL({ }, referrerKey), wanted);
+        found = whole.protocolIsFile() && findModule(utf8(whole.fileSystemPath()), referrer, false, conditions);
+        if (found && at != notFound)
+            suffix = wanted.substring(at);
+    }
+    if (!found && !findModule(specifier, referrer, false, conditions)) {
+        std::string message = referrer.empty() && state().result == "no such file" ? "Cannot find module '" + specifier + "'" : "Cannot import \"" + specifier + "\"" + (referrer.empty() ? "" : " from " + referrer) + ": " + state().result;
+        JSObject* error = createTypeError(globalObject, fromUTF8(message));
+        error->putDirect(vm, Identifier::fromString(vm, "code"_s), jsString(vm, String(notExported() ? "ERR_PACKAGE_PATH_NOT_EXPORTED"_s : "ERR_MODULE_NOT_FOUND"_s)));
+        throwException(globalObject, scope, error);
+        return { };
+    }
+    if (state().result.starts_with("node:") || state().result.starts_with("data:"))
+        return fromUTF8(state().result);
+    String url = URL::fileURLWithFileSystemPath(String::fromUTF8(state().result.c_str())).string();
+    return suffix.isNull() ? url : makeString(url, suffix);
+}
+
 Identifier GlobalObject::resolve(JSGlobalObject* globalObject, JSModuleLoader*, JSValue keyValue, JSValue referrerValue, RefPtr<ScriptFetcher>, bool)
 {
     VM& vm = globalObject->vm();
@@ -364,28 +418,31 @@ Identifier GlobalObject::resolve(JSGlobalObject* globalObject, JSModuleLoader*, 
     RETURN_IF_EXCEPTION(scope, { });
     if (key.isSymbol())
         return key;
-
-    std::string specifier = pathOf(String(key.impl()));
-    bool actual = String(key.impl()).endsWith(kActual);
-    std::string referrer;
+    String referrer;
     if (!referrerValue.isUndefined()) {
         const Identifier id = referrerValue.toPropertyKey(globalObject);
         RETURN_IF_EXCEPTION(scope, { });
         if (!id.isSymbol())
-            referrer = pathOf(String(id.impl()));
+            referrer = String(id.impl());
     }
-
-    if (!findModule(specifier, referrer, false)) {
-        std::string message = referrer.empty() && state().result == "no such file" ? "Cannot find module '" + specifier + "'" : "Cannot import \"" + specifier + "\"" + (referrer.empty() ? "" : " from " + referrer) + ": " + state().result;
-        JSObject* error = createTypeError(globalObject, fromUTF8(message));
-        error->putDirect(vm, Identifier::fromString(vm, "code"_s), jsString(vm, String("ERR_MODULE_NOT_FOUND"_s)));
-        throwException(globalObject, scope, error);
-        return { };
+    if (auto* hook = state().hookResolve.get()) {
+        // __bao_require_module has the answer already; and the engine asks again for that of a dynamic import.
+        if (!referrer.isNull() && referrer.isEmpty())
+            state().hookAnswer = String(key.impl());
+        if ((referrer.isNull() || referrer.isEmpty()) && String(key.impl()) == state().hookAnswer)
+            return key;
+        MarkedArgumentBuffer arguments;
+        arguments.append(jsString(vm, String(key.impl())));
+        arguments.append(referrer.isNull() ? jsUndefined() : JSValue(jsString(vm, referrer)));
+        JSValue answer = call(globalObject, hook, arguments, "not a function"_s);
+        RETURN_IF_EXCEPTION(scope, { });
+        state().hookAnswer = answer.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, { });
+        return Identifier::fromString(vm, state().hookAnswer);
     }
-    if (state().result.starts_with("node:") || state().result.starts_with("data:"))
-        return Identifier::fromString(vm, fromUTF8(state().result));
-    String url = URL::fileURLWithFileSystemPath(String::fromUTF8(state().result.c_str())).string();
-    return Identifier::fromString(vm, actual ? makeString(url, kActual) : url);
+    String answer = defaultKey(globalObject, String(key.impl()), referrer, nullptr);
+    RETURN_IF_EXCEPTION(scope, { });
+    return Identifier::fromString(vm, answer);
 }
 
 // What is wrong with a JSON text, or a null string.
@@ -414,7 +471,21 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
     RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
     URL url({ }, moduleKey);
     std::string path = pathOf(moduleKey);
-    if (path.starts_with("node:") || (state().mocked.contains(path) && !moduleKey.endsWith(kActual))) {
+    bool json = parameters && parameters->type() == ScriptFetchParameters::Type::JSON;
+    int hooked = -1; // what a hook says that the module is: see js/bao/hooks.js
+    if (auto* hook = state().hookLoad.get(); hook && !moduleKey.endsWith(kActual)) {
+        MarkedArgumentBuffer arguments;
+        arguments.append(jsString(vm, moduleKey));
+        arguments.append(jsBoolean(json));
+        JSValue answer = call(globalObject, hook, arguments, "not a function"_s);
+        RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
+        if (answer.isObject()) {
+            hooked = asObject(answer)->getIndex(globalObject, 0).asInt32();
+            state().op.first = bytesOf(globalObject, asObject(answer)->getIndex(globalObject, 1));
+            RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
+        }
+    }
+    if ((path.starts_with("node:") && hooked < 0) || (state().mocked.contains(path) && !moduleKey.endsWith(kActual))) {
         String source = describeModule(globalObject, path, nullptr, false);
         RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
         auto code = makeSource(source, SourceOrigin { url }, SourceTaintedOrigin::Untainted, moduleKey, TextPosition(), SourceProviderSourceType::Module);
@@ -424,10 +495,22 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
         return promise;
     }
     bool entry = !std::exchange(state().loaded, true);
-    int kind = loadModule(path);
-    if (kind == Load::CommonJS && !(parameters && parameters->type() == ScriptFetchParameters::Type::JSON)) {
-        std::string& js = state().commonjs[path] = std::move(state().result);
-        state().op.first = js;
+    int kind;
+    if (hooked < 0)
+        kind = loadModule(path);
+    else if (hooked == 4) // it never comes
+        return promise;
+    else if (hooked == 1)
+        kind = eider_load_text(path.c_str());
+    else {
+        kind = hooked == 2 ? Load::CommonJS : Load::Module;
+        state().result = std::move(state().op.first);
+    }
+    if (kind == Load::CommonJS && !json) {
+        if (hooked == 2) // js/modules.js has the text
+            state().op.first = std::move(state().result);
+        else
+            state().op.first = state().commonjs[path] = std::move(state().result);
         if (eider_module_names(path.c_str())) {
             promise->reject(vm, createError(globalObject, fromUTF8(state().result)));
             return promise;
@@ -452,7 +535,6 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
 
     const std::string& bytes = state().result;
     String source = String::fromUTF8ReplacingInvalidSequences(std::span { reinterpret_cast<const char8_t*>(bytes.data()), bytes.size() });
-    bool json = parameters && parameters->type() == ScriptFetchParameters::Type::JSON;
     if (json) {
         // The engine's own error does not say which file.
         String wrong = jsonError(globalObject, source);
@@ -481,10 +563,12 @@ JSObject* GlobalObject::importMeta(JSGlobalObject* globalObject, JSModuleLoader*
     RETURN_IF_EXCEPTION(scope, nullptr);
     meta->putDirect(vm, Identifier::fromString(vm, "url"_s), key);
     std::string path = pathOf(moduleKey);
-    meta->putDirect(vm, Identifier::fromString(vm, "filename"_s), jsString(vm, String::fromUTF8(path.c_str())));
-    size_t slash = path.rfind('/');
-    std::string directory = slash == std::string::npos || !slash ? "/" : path.substr(0, slash);
-    meta->putDirect(vm, Identifier::fromString(vm, "dirname"_s), jsString(vm, String::fromUTF8(directory.c_str())));
+    if (path.starts_with('/')) {
+        meta->putDirect(vm, Identifier::fromString(vm, "filename"_s), jsString(vm, String::fromUTF8(path.c_str())));
+        size_t slash = path.rfind('/');
+        std::string directory = !slash ? "/" : path.substr(0, slash);
+        meta->putDirect(vm, Identifier::fromString(vm, "dirname"_s), jsString(vm, String::fromUTF8(directory.c_str())));
+    }
     if (auto* make = state().metaResolve.get()) {
         MarkedArgumentBuffer arguments;
         arguments.append(key);
@@ -584,6 +668,21 @@ JSC_DEFINE_HOST_FUNCTION(onMetaResolve, (JSGlobalObject* globalObject, CallFrame
     return JSValue::encode(jsUndefined());
 }
 
+// __bao_on_hooks(resolve, load): what module.registerHooks and module.register ask for (js/bao/hooks.js), or
+// nothing any more
+JSC_DEFINE_HOST_FUNCTION(onHooks, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    VM& vm = globalObject->vm();
+    if (callFrame->argument(0).isObject()) {
+        state().hookResolve.set(vm, asObject(callFrame->argument(0)));
+        state().hookLoad.set(vm, asObject(callFrame->argument(1)));
+    } else {
+        state().hookResolve.clear();
+        state().hookLoad.clear();
+    }
+    return JSValue::encode(jsUndefined());
+}
+
 JSC_DEFINE_HOST_FUNCTION(onError, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     state().onError.set(globalObject->vm(), asObject(callFrame->argument(0)));
@@ -643,7 +742,25 @@ static JSObject* codedError(JSGlobalObject* globalObject, JSObject* error, ASCII
     return error;
 }
 
-// __bao_resolve(specifier, file, import): the path or `node:` name of what `require(specifier)` in `file`
+// __bao_resolve_key(specifier, URL, conditions): the URL of what `import` of this in the module with that URL
+// loads. The conditions are texts that each end with a NUL.
+JSC_DEFINE_HOST_FUNCTION(resolveKey, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    String specifier = callFrame->argument(0).toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, { });
+    String parent;
+    if (callFrame->argument(1).isString())
+        parent = callFrame->argument(1).toWTFString(globalObject);
+    std::string conditions = bytesOf(globalObject, callFrame->argument(2));
+    RETURN_IF_EXCEPTION(scope, { });
+    String key = defaultKey(globalObject, specifier, parent, callFrame->argument(2).isString() ? &conditions : nullptr);
+    RETURN_IF_EXCEPTION(scope, { });
+    return JSValue::encode(jsString(vm, key));
+}
+
+// __bao_resolve(specifier, file, import, conditions): the path or `node:` name of what `require(specifier)` in `file`
 // loads, or `import` if that is true
 JSC_DEFINE_HOST_FUNCTION(resolveRequired, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -653,7 +770,9 @@ JSC_DEFINE_HOST_FUNCTION(resolveRequired, (JSGlobalObject* globalObject, CallFra
     RETURN_IF_EXCEPTION(scope, { });
     std::string referrer = bytesOf(globalObject, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, { });
-    if (!findModule(specifier, referrer, !callFrame->argument(2).isTrue())) {
+    std::string conditions = bytesOf(globalObject, callFrame->argument(3));
+    RETURN_IF_EXCEPTION(scope, { });
+    if (!findModule(specifier, referrer, !callFrame->argument(2).isTrue(), callFrame->argument(3).isString() ? &conditions : nullptr)) {
         std::string message = "Cannot find module '" + specifier + "' from " + referrer + ": " + state().result;
         throwException(globalObject, scope, codedError(globalObject, createError(globalObject, fromUTF8(message)), "MODULE_NOT_FOUND"_s));
         return { };
@@ -751,14 +870,19 @@ JSC_DEFINE_HOST_FUNCTION(loadBuiltin, (JSGlobalObject* globalObject, CallFrame* 
     RELEASE_AND_RETURN(scope, commonJSFunction(globalObject, source, "node:" + name, URL({ }, fromUTF8("node:" + name))));
 }
 
-// __bao_commonjs(path, text): the function that runs a CommonJS module, or undefined for an ES module.
-// The text is that of the file, if it is not given.
+// __bao_commonjs(path, text, sure): the function that runs a CommonJS module, or undefined for an ES module.
+// The text is that of the file, if it is not given; `sure` says that it is CommonJS.
 JSC_DEFINE_HOST_FUNCTION(loadCommonJS, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     std::string path = bytesOf(globalObject, callFrame->argument(0));
     RETURN_IF_EXCEPTION(scope, { });
     std::string js;
+    if (callFrame->argument(2).isTrue()) {
+        js = bytesOf(globalObject, callFrame->argument(1));
+        RETURN_IF_EXCEPTION(scope, { });
+        RELEASE_AND_RETURN(scope, commonJSFunction(globalObject, js, path.starts_with("node:") ? path.substr(5) : path, urlOf(path)));
+    }
     auto read = state().commonjs.extract(path);
     bool given = callFrame->argument(1).isString();
     if (read && !given)
@@ -781,7 +905,7 @@ JSC_DEFINE_HOST_FUNCTION(loadCommonJS, (JSGlobalObject* globalObject, CallFrame*
             return { };
         }
     }
-    RELEASE_AND_RETURN(scope, commonJSFunction(globalObject, js, path, URL::fileURLWithFileSystemPath(fromUTF8(path))));
+    RELEASE_AND_RETURN(scope, commonJSFunction(globalObject, js, path, urlOf(path)));
 }
 
 // __bao_mock(path): imports of this file get what `require` answers for it (js/modules.js)
@@ -958,7 +1082,7 @@ JSC_DEFINE_HOST_FUNCTION(requireModule, (JSGlobalObject* globalObject, CallFrame
     auto scope = DECLARE_THROW_SCOPE(vm);
     std::string path = bytesOf(globalObject, callFrame->argument(0));
     RETURN_IF_EXCEPTION(scope, { });
-    String key = path.starts_with("data:") ? fromUTF8(path) : URL::fileURLWithFileSystemPath(fromUTF8(path)).string();
+    String key = path.starts_with('/') ? urlOf(path).string() : fromUTF8(path);
     if (callFrame->argument(1).isTrue())
         key = makeString(key, kActual);
     auto* promise = JSC::importModule(globalObject, Identifier::fromString(vm, key), Identifier::fromString(vm, emptyString()), nullptr, nullptr);
@@ -992,6 +1116,14 @@ JSC_DEFINE_HOST_FUNCTION(write, (JSGlobalObject* globalObject, CallFrame* callFr
     int error = ferror(out) ? errno ? errno : out == stdout && outputError ? outputError : EIO : 0;
     clearerr(out);
     return JSValue::encode(jsNumber(error)); // 0, or why it could not be written
+}
+
+// __bao_flush(): writes out what __bao_write has kept, before the thread waits for another
+JSC_DEFINE_HOST_FUNCTION(flush, (JSGlobalObject*, CallFrame*))
+{
+    if (fflush(stdout))
+        outputError = errno;
+    return JSValue::encode(jsUndefined());
 }
 
 // __bao_error(value): prints it as an uncaught error is printed
@@ -1930,6 +2062,9 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_error"_s, error, 1);
     add("__bao_on_module"_s, onModule, 1);
     add("__bao_resolve"_s, resolveRequired, 2);
+    add("__bao_resolve_key"_s, resolveKey, 3);
+    add("__bao_on_hooks"_s, onHooks, 2);
+    add("__bao_flush"_s, flush, 0);
     add("__bao_builtin"_s, loadBuiltin, 1);
     add("__bao_commonjs"_s, loadCommonJS, 2);
     add("__bao_mock"_s, mockModule, 1);

@@ -880,7 +880,7 @@ __bao_on_error((error, promise, late) => {
 });
 __bao_at_exit((code, idle) => {
   if (exiting) return false;
-  if (idle) return process.emit('beforeExit', code);
+  if (idle) return internal.idle?.() || process.emit('beforeExit', code);
   exiting = true;
   if (exitCode === undefined && code) process.exitCode = code;
   process.emit('exit', code);

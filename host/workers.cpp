@@ -4,6 +4,8 @@
 // move without being copied.
 #include "host.h"
 
+#include "baocore.h"
+#include <sys/eventfd.h>
 #include <JavaScriptCore/CallData.h>
 #include <JavaScriptCore/Error.h>
 #include <JavaScriptCore/JSArray.h>
@@ -18,6 +20,8 @@
 #include <unistd.h>
 
 using namespace JSC;
+
+extern "C" void bao_worker_gone();
 
 namespace bao {
 
@@ -41,6 +45,12 @@ struct Worker {
 static Lock lock; // of all below, and of every State's inbox
 static std::unordered_map<int64_t, End> ends;
 static std::unordered_map<int64_t, Worker> workers;
+// What becomes of one, for the thread that made it: `fd` can be read when it has ended.
+struct Outcome {
+    int fd = -1;
+    int64_t code = -1000; // NOT_STARTED (js/workers.js)
+};
+static std::unordered_map<int64_t, Outcome> outcomes;
 static std::unordered_map<int64_t, State*> threads; // by thread id; the main one is 0
 static int64_t lastEnd = 0, lastWorker = 0;
 
@@ -383,7 +393,41 @@ JSC_DEFINE_HOST_FUNCTION(track, (JSGlobalObject*, CallFrame* callFrame))
     return JSValue::encode(jsBoolean(known));
 }
 
-// __bao_worker(file, source, text, buffers): a new thread's id, for the operation that starts it.
+static void endWorker(int64_t id, int64_t code)
+{
+    Locker locker { lock };
+    if (auto at = outcomes.find(id); at != outcomes.end()) {
+        at->second.code = code;
+        uint64_t one = 1;
+        [[maybe_unused]] auto n = write(at->second.fd, &one, sizeof one);
+    }
+}
+
+// Starts the thread now and not when the event loop has its next turn: a program may wait for it with
+// Atomics.wait before that.
+static void startThread(int64_t id)
+{
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attributes, 8 << 20);
+    pthread_t thread;
+    int failed = pthread_create(&thread, &attributes, [](void* id) -> void* {
+        eider_run_worker(reinterpret_cast<intptr_t>(id));
+        bao_worker_gone();
+        return nullptr;
+    }, reinterpret_cast<void*>(static_cast<intptr_t>(id)));
+    pthread_attr_destroy(&attributes);
+    if (!failed)
+        return;
+    {
+        Locker locker { lock };
+        workers.erase(id);
+    }
+    endWorker(id, -1000);
+}
+
+// __bao_worker(file, source, text, buffers): the id of a new thread, for the operation that waits for its end.
 // With a source, the file is only its name. The text and buffers are what __bao_boot() answers there.
 static JSC_DECLARE_HOST_FUNCTION(newWorker);
 JSC_DEFINE_HOST_FUNCTION(newWorker, (JSGlobalObject* globalObject, CallFrame* callFrame))
@@ -394,9 +438,17 @@ JSC_DEFINE_HOST_FUNCTION(newWorker, (JSGlobalObject* globalObject, CallFrame* ca
     worker.source = utf8(globalObject, callFrame->argument(1));
     worker.boot = messageOf(globalObject, callFrame->argument(2), callFrame->argument(3));
     worker.parent = &state();
-    Locker locker { lock };
-    int64_t id = ++lastWorker;
-    workers.emplace(id, WTF::move(worker));
+    int64_t id;
+    {
+        Locker locker { lock };
+        id = ++lastWorker;
+        workers.emplace(id, WTF::move(worker));
+        if ((outcomes[id].fd = eventfd(0, EFD_CLOEXEC)) < 0) { // no descriptor is free: NOT_STARTED
+            workers.erase(id);
+            return JSValue::encode(jsNumber(id));
+        }
+    }
+    startThread(id);
     return JSValue::encode(jsNumber(id));
 }
 static JSC_DECLARE_HOST_FUNCTION(terminate);
@@ -566,6 +618,23 @@ int64_t bao_worker_end()
     uint64_t one = 1;
     [[maybe_unused]] auto n = write(s.engineFd, &one, sizeof one);
     return code;
+}
+
+void bao_worker_done(int64_t id, int64_t code) { endWorker(id, code); }
+int32_t bao_worker_fd(int64_t id)
+{
+    Locker locker { bao::lock };
+    return outcomes[id].fd;
+}
+int64_t bao_worker_code(int64_t id)
+{
+    Locker locker { bao::lock };
+    auto outcome = outcomes.extract(id);
+    if (outcome.empty())
+        return -1000;
+    if (outcome.mapped().fd >= 0)
+        close(outcome.mapped().fd);
+    return outcome.mapped().code;
 }
 
 // When no task of its loop is left.
