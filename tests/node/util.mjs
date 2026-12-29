@@ -5,6 +5,7 @@ import querystring from 'node:querystring';
 import url from 'node:url';
 import os from 'node:os';
 import { createRequire, isBuiltin } from 'node:module';
+process.noDeprecation = true; // it uses old functions on purpose
 console.log(util.format('%s %d %i %j %O %%', 'a', 1.5, 2.7, { a: 1 }, [1]), util.inspect({ a: { b: { c: { d: 1 } } } }), util.inspect('x'));
 console.log(util.isDeepStrictEqual({ a: [1, new Map([[1, { b: 2 }]])] }, { a: [1, new Map([[1, { b: 2 }]])] }), util.isDeepStrictEqual([1], ['1']), util.isDeepStrictEqual(new Set([{ a: 1 }]), new Set([{ a: 1 }])));
 console.log(await util.promisify((a, cb) => cb(null, a + 1))(1), await util.promisify(setTimeout)(1, 'late'), util.stripVTControlCharacters('\x1b[31mred\x1b[0m'), JSON.stringify(util.styleText(['bold', 'red'], 'x', { validateStream: false })));
