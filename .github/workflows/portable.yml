@@ -20,7 +20,7 @@ jobs:
       image: almalinux:9
       options: --init
     env:
-      EIDER_VERSION: 0.10.9
+      EIDER_VERSION: 0.11.3
     steps:
       - name: Install build tools
         run: |
@@ -38,7 +38,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/klxdev/eider-lang/v$EIDER_VERSION/install.sh"
+          curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
           sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
       - name: Build

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs bao, or a newer version of it, into ~/.bao:
 #
-#   curl -fsSL https://raw.githubusercontent.com/klxdev/eider-bao/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/klxdev/eider-bao/main/install.sh | sh -s -- --version 0.0.7
+#   curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh -s -- --version 0.0.7
 #
 # --version X   that version instead of the newest
 # --dir PATH    there instead of ~/.bao (or BAO_INSTALL)
@@ -14,7 +14,7 @@ fail() { echo "install.sh: $*" >&2; exit 1; }
 
 # All of it is in a function, so that a download that breaks off runs nothing.
 main() {
-  releases=${BAO_RELEASES:-https://github.com/klxdev/eider-bao/releases}
+  releases=${BAO_RELEASES:-https://github.com/eider-lang/eider-bao/releases}
   version= directory=${BAO_INSTALL:-}
   while [ $# -gt 0 ]; do
     case $1 in

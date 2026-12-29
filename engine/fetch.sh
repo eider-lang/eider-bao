@@ -13,7 +13,7 @@ sum=$(awk -v s="$stamp" -v t="$target" '$1 == s && $2 == t { print $3 }' "$here/
 new=$(mktemp -d "$here/fetch.XXXXXX")
 trap 'rm -rf "$new"' EXIT
 curl -fsSL --retry 3 -o "$new/engine.tar.gz" \
-  "${BAO_ENGINE_URL:-https://github.com/klxdev/eider-bao/releases/download}/engine-$stamp/engine-$stamp-$target.tar.gz"
+  "${BAO_ENGINE_URL:-https://github.com/eider-lang/eider-bao/releases/download}/engine-$stamp/engine-$stamp-$target.tar.gz"
 echo "$sum  $new/engine.tar.gz" | sha256sum --check --quiet >&2
 mkdir "$new/out"
 tar -xzf "$new/engine.tar.gz" -C "$new/out"
