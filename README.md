@@ -26,7 +26,7 @@ For Linux on x86-64 or ARM (aarch64), with glibc 2.34 or newer: Debian 12, Ubunt
 curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
 ```
 
-This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. Run it again for a newer version; `| sh -s -- --version 0.0.7`
+This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. Run it again for a newer version; `| sh -s -- --version 0.0.8`
 installs a certain one, and `--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
 
 Or without a script: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-linux-x86_64.tar.gz` and
