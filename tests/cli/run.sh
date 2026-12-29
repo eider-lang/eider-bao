@@ -75,6 +75,22 @@ check "--test" "$all" "$(summary)"
 check "--test-isolation=none" "$all" "$(summary --test-isolation=none)"
 check "--test-name-pattern" 'ok 1 - a;ok 2 - nodetest/two.test.ts;# pass 2;# fail 0;0' "$(summary --test-name-pattern='/^a$/')"
 
+# --permission, for bao's own ways to files, programs, threads and the network; Node's tests are for the others.
+cat > "$tmp/denied.mjs" <<'END'
+const file = import.meta.filename.replace('denied.mjs', 'secret'), all = {
+  read: () => Bao.file(file).text(), write: () => Bao.write(file, ''), copy: () => Bao.write(import.meta.filename, Bao.file(file)), spawn: () => Bao.spawn(['true']),
+  spawnSync: () => Bao.spawnSync(['true']), serve: () => Bao.serve({ port: 0, fetch() {} }), fetch: () => fetch('http://127.0.0.1:9/'), Worker: () => new Worker(import.meta.url), native: () => __bao_file(1, file),
+};
+for (const [name, run] of Object.entries(all)) {
+  try { await run(); console.log(name, 'allowed'); } catch (error) { console.log(name, (error.cause ?? error).code, (error.cause ?? error).permission); }
+}
+process.exit();
+END
+echo secret > "$tmp/secret"
+denied=$(printf '%s ERR_ACCESS_DENIED %s\n' read FileSystemRead write FileSystemWrite copy FileSystemRead spawn ChildProcess spawnSync ChildProcess serve Net fetch Net Worker WorkerThreads native FileSystemRead)
+check "--permission" "$denied" "$("$bao" --permission "$tmp/denied.mjs" 2>&1)"
+check "--allow-fs-read" "read allowed" "$("$bao" --permission --allow-fs-read="$tmp/" "$tmp/denied.mjs" 2>&1 | head -1)"
+
 # --watch: each step waits for the output of the one before.
 echo 'export const step: number = 1;' > step.ts
 echo 'import { step } from "./step"; console.log(`step ${step}`); setInterval(() => {}, 1000);' > watched.ts

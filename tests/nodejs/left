@@ -165,39 +165,6 @@ test-watch-mode-kill-signal-invalid.mjs
 test-watch-mode-kill-signal-override.mjs
 test-async-loader-hooks-use-hooks-require-esm.mjs
 
-# There is no permission model (`--permission`)
-test-cli-permission-deny-fs.js
-test-cli-permission-multiple-allow.js
-test-compile-cache-api-permission.js
-test-compile-cache-permission-allowed.js
-test-compile-cache-permission-disallowed.js
-test-dotenv-node-options.js
-test-fs-glob-no-follow-symlink-globstar.mjs
-test-fs-readdir-recursive-permission.js
-test-permission-allow-fs-vfs-flags.js
-test-permission-audit-addons-does-not-deny.js
-test-permission-audit-fs-does-not-deny.js
-test-permission-audit-fs-lstat-symlink-does-not-deny.js
-test-permission-audit-net-does-not-deny.js
-test-permission-config-file.mjs
-test-permission-drop-fs-granted-path.js
-test-permission-drop-fs-specific-path.js
-test-permission-fs-write-report.js
-test-permission-fs-write-trace-events.js
-test-permission-has-reference-types.js
-test-permission-net-cluster.js
-test-permission-net-fetch.js
-test-permission-net-http.js
-test-permission-net-https.js
-test-permission-net-socket-fd.js
-test-permission-net-tcp.js
-test-permission-processbinding.js
-test-permission-warning-flags.js
-test-process-load-env-file.js
-test-async-loader-hooks-with-worker-permission-allowed.mjs
-test-async-loader-hooks-with-worker-permission-restricted.mjs
-test-async-loader-hooks-without-worker-permission.mjs
-
 # They reach into Node's own objects: `_handle`, `_sharedCreds`, `cluster._getServer`, symbols, sizes of buffers and how often something is written
 test-dgram-bind-socket-close-before-cluster-reply.js
 test-domain-ee.js
@@ -285,6 +252,9 @@ test-promise-hook-on-resolve.js
 test-stream-writable-samecb-singletick.js
 
 # There is no compile cache on disk
+test-compile-cache-permission-disallowed.js
+test-compile-cache-permission-allowed.js
+test-compile-cache-api-permission.js
 test-compile-cache-api-env.js
 test-compile-cache-api-error.js
 test-compile-cache-api-flush.js
@@ -304,6 +274,7 @@ test-compile-cache-success.js
 test-compile-cache-updated-file.js
 
 # Profiles, heap snapshots and other views into V8
+test-permission-fs-write-v8.js
 test-cppheap-stats.js
 test-heapdump-fs-mkdir-recursive.js
 test-heapsnapshot-near-heap-limit-by-api-in-worker.js
@@ -485,6 +456,7 @@ test-net-socket-transfer-worker.js
 test-net-transfer-guards.js
 
 # They pass most of the time: threads decide which of two things comes first, or they need more than the time limit
+test-util-inspect-long-running.js
 test-http-writable-true-after-close.js
 test-http2-allow-http1.js
 test-net-connect-paused-connection.js
@@ -494,6 +466,7 @@ test-tls-fast-writing.js
 test-tls-use-after-free-regression.js
 
 # Trace events of Node
+test-permission-fs-write-trace-events.js
 test-trace-events-api-worker-disabled.js
 test-trace-events-async-hooks-dynamic.js
 test-trace-events-fs-async.js
@@ -529,6 +502,7 @@ test-buffer-tostring-4gb.js
 test-string-decoder.js
 
 # The tests expect to be started in the root of Node's repository
+test-process-load-env-file.js
 test-dotenv.js
 test-fs-cp-async-file-url.mjs
 test-fs-realpath-native.js
@@ -550,3 +524,13 @@ test-async-loader-hooks-never-settling-load-esm-with-warning.mjs
 test-async-loader-hooks-never-settling-resolve-esm-no-warning.mjs
 test-async-loader-hooks-never-settling-resolve-esm-with-warning.mjs
 test-async-loader-hooks-register-with-require.mjs
+
+# Permissions for what bao does not have (native addons, node:wasi, a file of settings, node:vfs), an empty name of a program, and NODE_OPTIONS in `.env`
+test-dotenv-node-options.js
+test-permission-allow-fs-vfs-flags.js
+test-permission-audit-addons-does-not-deny.js
+test-permission-config-file.mjs
+test-permission-allow-addons-cli.js
+test-permission-allow-wasi-cli.js
+test-permission-wasi.js
+test-permission-fs-read-entrypoint.js

@@ -350,7 +350,7 @@ static String describeModule(JSGlobalObject* globalObject, const std::string& ke
 }
 
 static JSObject* codedError(JSGlobalObject*, JSObject*, ASCIILiteral code);
-static std::string bytesOf(JSGlobalObject*, JSValue);
+std::string bytesOf(JSGlobalObject*, JSValue);
 
 JSPromise* GlobalObject::importModule(JSGlobalObject* globalObject, JSModuleLoader*, JSString* name, RefPtr<ScriptFetchParameters> parameters, const SourceOrigin& origin, bool deferred)
 {
@@ -496,9 +496,17 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
     }
     bool entry = !std::exchange(state().loaded, true);
     int kind;
-    if (hooked < 0)
+    if (hooked < 0) {
+        if (path.starts_with('/') && path != state().evalPath) {
+            JSObject* error = refused(globalObject, FileRead, path);
+            RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
+            if (error) {
+                promise->reject(vm, error);
+                return promise;
+            }
+        }
         kind = loadModule(path);
-    else if (hooked == 4) // it never comes
+    } else if (hooked == 4) // it never comes
         return promise;
     else if (hooked == 1)
         kind = eider_load_text(path.c_str());
@@ -690,7 +698,7 @@ JSC_DEFINE_HOST_FUNCTION(onError, (JSGlobalObject* globalObject, CallFrame* call
 }
 
 // The bytes of a string, an ArrayBuffer or a view of one; nothing for undefined.
-static std::string bytesOf(JSGlobalObject* globalObject, JSValue value)
+std::string bytesOf(JSGlobalObject* globalObject, JSValue value)
 {
     if (value.isUndefinedOrNull())
         return { };
@@ -705,7 +713,7 @@ static std::string bytesOf(JSGlobalObject* globalObject, JSValue value)
     return utf8(value.toWTFString(globalObject));
 }
 
-static JSValue bytesValue(JSGlobalObject* globalObject, const std::string& bytes)
+JSValue bytesValue(JSGlobalObject* globalObject, const std::string& bytes)
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -892,6 +900,11 @@ JSC_DEFINE_HOST_FUNCTION(loadCommonJS, (JSGlobalObject* globalObject, CallFrame*
             state().op.first = bytesOf(globalObject, callFrame->argument(1));
             RETURN_IF_EXCEPTION(scope, { });
         }
+        if (JSObject* error = !given && path.starts_with('/') && path != state().evalPath ? refused(globalObject, FileRead, path) : nullptr) {
+            throwException(globalObject, scope, error);
+            return { };
+        }
+        RETURN_IF_EXCEPTION(scope, { });
         int kind = given ? eider_load_text(path.c_str()) : loadModule(path);
         if (kind == Load::Module) {
             if (given)
@@ -1203,6 +1216,12 @@ JSC_DEFINE_HOST_FUNCTION(operation, (JSGlobalObject* globalObject, CallFrame* ca
     std::string second = bytesOf(globalObject, callFrame->argument(4));
     RETURN_IF_EXCEPTION(scope, { });
     auto* promise = JSPromise::create(vm, globalObject->promiseStructure());
+    JSObject* error = refusedOperation(globalObject, callFrame->argument(1).asInt32(), callFrame->argument(2).asAnyInt(), first, second);
+    RETURN_IF_EXCEPTION(scope, { });
+    if (error) {
+        promise->reject(vm, error);
+        return JSValue::encode(promise);
+    }
     state().promises.try_emplace(id, vm, promise);
     queue({ .kind = static_cast<Op::Kind>(callFrame->argument(1).asInt32()), .id = id, .number = callFrame->argument(2).asAnyInt(),
         .first = std::move(first), .second = std::move(second) });
@@ -1216,6 +1235,11 @@ JSC_DEFINE_HOST_FUNCTION(queueOnly, (JSGlobalObject* globalObject, CallFrame* ca
     std::string first = bytesOf(globalObject, callFrame->argument(3));
     RETURN_IF_EXCEPTION(scope, { });
     std::string second = bytesOf(globalObject, callFrame->argument(4));
+    RETURN_IF_EXCEPTION(scope, { });
+    if (JSObject* error = refusedOperation(globalObject, callFrame->argument(1).asInt32(), callFrame->argument(2).asAnyInt(), first, second)) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
     RETURN_IF_EXCEPTION(scope, { });
     // A descriptor that the core takes over never blocks from here on. Not later, by the core: a
     // child process that gets the same one has made it block again by then.
@@ -1288,6 +1312,11 @@ JSC_DEFINE_HOST_FUNCTION(listenRaw, (JSGlobalObject* globalObject, CallFrame* ca
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     std::string host = bytesOf(globalObject, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, { });
+    if (JSObject* error = refused(globalObject, Net, host)) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
+    RETURN_IF_EXCEPTION(scope, { });
     int64_t listening = listenOn(host, callFrame->argument(2).asInt32());
     if (listening < 0) {
         throwException(globalObject, scope, createError(globalObject, fromUTF8(state().result)));
@@ -1314,6 +1343,14 @@ JSC_DEFINE_HOST_FUNCTION(udp, (JSGlobalObject* globalObject, CallFrame* callFram
         RETURN_IF_EXCEPTION(scope, { });
     }
     auto number = [&](int i) { JSValue v = callFrame->argument(i); return v.isNumber() ? static_cast<int64_t>(v.asNumber()) : 0; };
+    // Bind, Connect, SendTo and Adopt
+    if (int64_t what = number(0); what == 2 || what == 3 || what == 5 || what == 14) {
+    if (JSObject* error = refused(globalObject, Net, what == 14 ? "" : texts[0])) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
+    RETURN_IF_EXCEPTION(scope, { });
+    }
     int64_t n = udpCall(static_cast<int>(number(0)), static_cast<int>(number(1)), texts[0], texts[1], number(4), number(5), answer);
     if (n < 0 || answer.empty())
         return JSValue::encode(jsNumber(static_cast<double>(n)));
@@ -1336,6 +1373,11 @@ JSC_DEFINE_HOST_FUNCTION(file, (JSGlobalObject* globalObject, CallFrame* callFra
     state().op.first = bytesOf(globalObject, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, { });
     state().op.second = bytesOf(globalObject, callFrame->argument(2));
+    RETURN_IF_EXCEPTION(scope, { });
+    if (JSObject* error = refusedFile(globalObject, callFrame->argument(0).asInt32(), state().op.first, state().op.second)) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
     RETURN_IF_EXCEPTION(scope, { });
     if (eider_file(callFrame->argument(0).asInt32())) {
         throwException(globalObject, scope, createError(globalObject, fromUTF8(state().result)));
@@ -1419,6 +1461,11 @@ JSC_DEFINE_HOST_FUNCTION(serve, (JSGlobalObject* globalObject, CallFrame* callFr
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
     std::string host = bytesOf(globalObject, callFrame->argument(1));
+    RETURN_IF_EXCEPTION(scope, { });
+    if (JSObject* error = refused(globalObject, Net, host)) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
     RETURN_IF_EXCEPTION(scope, { });
     int64_t listening = listenOn(host, callFrame->argument(2).asInt32());
     if (listening < 0) {
@@ -1954,6 +2001,11 @@ JSC_DEFINE_HOST_FUNCTION(notify, (JSGlobalObject* globalObject, CallFrame* callF
     else {
         std::string path = bytesOf(globalObject, what);
         RETURN_IF_EXCEPTION(scope, { });
+        if (JSObject* error = refused(globalObject, FileRead, path)) {
+            throwException(globalObject, scope, error);
+            return { };
+        }
+        RETURN_IF_EXCEPTION(scope, { });
         answer = inotify_add_watch(callFrame->argument(0).asInt32(), path.c_str(), IN_ATTRIB | IN_CREATE | IN_MODIFY | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF | IN_MOVED_FROM | IN_MOVED_TO);
     }
 #else
@@ -1995,6 +2047,11 @@ JSC_DEFINE_HOST_FUNCTION(becomeProgram, (JSGlobalObject* globalObject, CallFrame
         given[i] = utf8(callFrame->argument(i).toWTFString(globalObject));
         RETURN_IF_EXCEPTION(scope, { });
     }
+    if (JSObject* error = refused(globalObject, ChildProcess, given[0])) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
+    RETURN_IF_EXCEPTION(scope, { });
     std::vector<char*> lists[2];
     for (int i = 0; i < 2; ++i) {
         std::string& text = given[i + 1];
@@ -2117,6 +2174,7 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_exit_code"_s, setExitCode, 1);
     add("__bao_at_exit"_s, atExit, 1);
     add("__bao_on_meta"_s, onMetaResolve, 1);
+    add("__bao_permission"_s, permission, 3);
     add("__bao_on_error"_s, onError, 1);
     add("__bao_crypto"_s, cryptoNow, 2);
     add("__bao_hold"_s, hold, 2);
@@ -2275,6 +2333,12 @@ static std::string describeError(JSGlobalObject* globalObject, JSValue value, Ve
 
     if (!object->inherits<ErrorInstance>())
         return text;
+    if (JSValue code = get("code"_s); code.isString() && utf8(asString(code)->value(globalObject)) == "ERR_ACCESS_DENIED") {
+        for (auto name : { "code"_s, "permission"_s, "resource"_s }) {
+            if (JSValue detail = get(name); detail.isString())
+                text += std::string("\n  ") + name.characters() + ": '" + utf8(asString(detail)->value(globalObject)) + "'";
+        }
+    }
     auto nested = [&](const char* label, JSValue inner) {
         std::string lines = inner.isObject() && seen.contains(asObject(inner)) ? "an error printed above" : describeError(globalObject, inner, seen);
         text += std::string("\n  ") + label + ": ";

@@ -54,6 +54,8 @@ let count = 0;
 const write = (file, error, how) => {
   const two = (n) => String(n).padStart(2, '0'), now = new Date();
   const name = file || settings.filename || `report.${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}.${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}.${process.pid}.${globalThis.__bao_internal.worker?.thread ?? 0}.${String(++count).padStart(3, '0')}.json`;
+  // What is not allowed is thrown, for the place as it was given.
+  if (name !== 'stdout' && name !== 'stderr') __bao_permission(3, 1, file || settings.filename ? (settings.directory ? join(settings.directory, name) : name) : settings.directory || process.cwd());
   const text = JSON.stringify(report(error, { trigger: 'API', ...how, filename: name }), null, settings.compact ? 0 : 2);
   if (name === 'stdout' || name === 'stderr') process[name].write(`${text}\n`);
   else {

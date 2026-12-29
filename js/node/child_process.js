@@ -3,7 +3,7 @@ const EventEmitter = require('events');
 const net = require('net');
 const { channel: told, tracingChannel } = require('diagnostics_channel');
 const made = told('child_process'), started = tracingChannel('child_process.spawn');
-const { operation, FILE, SIGNALS, check } = globalThis.__bao_internal;
+const internal = globalThis.__bao_internal, { operation, FILE, SIGNALS, check } = internal;
 const { promisify } = require('util');
 const errno = require('bao:errno');
 const { open } = require('bao:channel');
@@ -67,7 +67,12 @@ const normalize = (file, args, options) => {
     file = typeof shell === 'string' ? shell : '/bin/sh';
   }
   args.unshift(typeof argv0 === 'string' ? argv0 : file);
-  const env = options.env || process.env, envPairs = [];
+  let env = options.env || process.env;
+  const envPairs = [], kept = internal.permissionOptions?.(), has = /(^|\s)--(experimental-)?permission(-audit)?(\s|$)/;
+  // A program that is started has the same permissions, if it does not get others.
+  if (kept && !args.some((one) => has.test(one)) && !has.test(env.NODE_OPTIONS ?? '')) {
+    env = { ...env, NODE_OPTIONS: [env.NODE_OPTIONS, ...kept.map((one) => (/[\s"\\]/.test(one) ? `"${one.replace(/["\\]/g, '\\$&')}"` : one))].filter(Boolean).join(' ') };
+  }
   for (const name in env) { // also what it inherits
     const value = env[name];
     if (value === undefined) continue;
@@ -145,6 +150,7 @@ class ChildProcess extends EventEmitter {
     if (started.hasSubscribers) started.start.publish({ process: this, options });
     let fds = [], failed = 0;
     try { [this.pid, ...fds] = decode(__bao_file(SPAWN, describe(options, streams))).split(' ').map(Number); } catch (error) {
+      if (internal.isRefusal(error)) throw error;
       failed = errno.numberIn(error);
       this.pid = undefined;
       const wrong = errno.failure(failed, 'spawn');
@@ -338,7 +344,7 @@ const spawnSync = (file, args, options) => {
   let out;
   try {
     out = __bao_file(RUN, `${timeout || 0}\0${maxBuffer > 0 && maxBuffer < Infinity ? Math.floor(maxBuffer) : -1}\0${killSignal}\0${describe(options, streams)}`, kind === 'pipe' ? input : undefined);
-  } catch (error) { return { error: fail(errno.numberIn(error)), status: null, signal: null, output: null, pid: 0, stdout: undefined, stderr: undefined }; }
+  } catch (error) { if (internal.isRefusal(error)) throw error; return { error: fail(errno.numberIn(error)), status: null, signal: null, output: null, pid: 0, stdout: undefined, stderr: undefined }; }
   let at = out.indexOf(0) + 1;
   const [pid, status, signal, wrong, ...sizes] = decode(out.subarray(0, at - 1)).split(' ').map(Number);
   const output = sizes.map((size) => {

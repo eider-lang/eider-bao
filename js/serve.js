@@ -280,6 +280,7 @@ expose({
       const how = serveText(checked);
       let real;
       try { real = __bao_serve(id, (sharing || reusePort) && !unix ? `+${host}` : host, number, receive, how); } catch (error) {
+        if (isRefusal(error)) throw error;
         throw Object.assign(new Error(`cannot listen on ${unix ?? `port ${number}`}: ${error.message}`), { code: codeOf(error.message) });
       }
       const object = new Server(id, String(hostname), real, !!tls);

@@ -391,6 +391,56 @@ const loadEnv = (files, needed) => {
     loadEnv(['.env', `.env.${mode}`, ...(mode === 'test' ? [] : ['.env.local']), `.env.${mode}.local`], false);
   } else if (given !== '-') loadEnv(given.split('\0').slice(0, -1), true);
 }
+// ---- The permission model, which the host holds (host/permission.cpp)
+const SCOPES = { __proto__: null, fs: [0, 1], 'fs.read': [0], 'fs.write': [1], child: [2], worker: [3], net: [4], addon: [5], wasi: [6], inspector: [7], 'openssl.store': [8], ffi: [9] };
+const PERMISSIONS = [['FileSystemRead', 'fs'], ['FileSystemWrite', 'fs'], ['ChildProcess', 'child'], ['WorkerThreads', 'worker'], ['Net', 'net'], ['Addon', 'addon'], ['WASI', 'wasi'], ['Inspector', 'inspector'],
+  ['OpenSSLStore', 'openssl-store'], ['FFI', 'ffi'], ['FileSystem', 'fs']];
+const permissionMode = internal.permissionMode = __bao_permission(0); // 1: it holds, 2: it only tells
+const permission = permissionMode ? (() => {
+  const tell = (scope, resource, more) => {
+    const [name, channel] = PERMISSIONS[scope], told = requireBuiltin('diagnostics_channel').channel(`node:permission-model:${channel}`);
+    if (told.hasSubscribers) told.publish({ permission: name, resource, ...more });
+  };
+  __bao_permission(4, tell);
+  // A path, or bytes or a URL of one. What is no file is of no matter to the other scopes.
+  const place = (scopes, reference) => {
+    if (reference === undefined) return undefined;
+    if (reference instanceof URL) return scopes?.[0] < 2 ? requireBuiltin('url').fileURLToPath(reference) : '';
+    if (reference instanceof Uint8Array) return reference;
+    return checks.string(reference, 'reference');
+  };
+  const read = (scope, reference) => { checks.string(scope, 'scope'); const scopes = SCOPES[scope]; return [scopes, place(scopes, reference)]; };
+  const permission = {
+    has(scope, reference) { const [scopes, at] = read(scope, reference); return !!scopes?.every((one) => __bao_permission(1, one, at) || tell(one, at === undefined ? '' : typeof at === 'string' ? at : internal.toText(at))); },
+    drop(scope, reference) {
+      const [scopes, at] = read(scope, reference);
+      for (const one of scopes ?? []) { __bao_permission(2, one, at); tell(one, at === undefined ? '' : typeof at === 'string' ? at : internal.toText(at), { drop: true }); }
+    },
+  };
+  // What a program that is started gets of it, as options.
+  internal.permissionOptions = () => process.execArgv.filter((option) => {
+    if (/^--(experimental-)?permission(-audit)?$/.test(option)) return true;
+    const [, name, path] = /^--allow-([a-z-]+)(?:=(.*))?$/s.exec(option) ?? [];
+    if (!name) return false;
+    const scope = { 'fs-read': 0, 'fs-write': 1, 'child-process': 2, worker: 3, net: 4, addons: 5, wasi: 6, inspector: 7, 'openssl-store': 8, ffi: 9 }[name];
+    return scope !== undefined && __bao_permission(1, scope, path === '*' ? undefined : path?.replace(/\*.*$/s, ''));
+  });
+  internal.warnOfPermissions = () => {
+    if (permissionMode !== 1) return;
+    // Once the program has started, so that it can hear of them.
+    setImmediate(() => {
+    ['addons', 'child-process', 'inspector', 'wasi', 'worker', 'openssl-store', 'ffi'].forEach((name, i) => {
+      if (nodeOptions.includes(`--allow-${name}`)) process.emitWarning(`The flag --allow-${name} must be used with extreme caution. It could invalidate the permission model.`, 'SecurityWarning', `PERM000${i + 1}`);
+    });
+    for (const name of ['--allow-fs-read', '--allow-fs-write']) {
+      if (nodeOptions.some((option) => option.startsWith(`${name}=`) && option.includes(','))) process.emitWarning(`The ${name} CLI flag has changed. Passing a comma-separated list of paths is no longer valid: give the option once for each path.`);
+    }
+    if (nodeOptions.includes('--allow-net')) process.emitWarning('The flag --allow-net is under experimental phase.', 'ExperimentalWarning');
+    });
+  };
+  return Object.freeze(permission);
+})() : undefined;
+__bao_permission(5);
 // The root when it was removed, which only process.cwd() minds.
 const currentFolder = internal.currentFolder = () => __bao_system('cwd') ?? '/';
 const listeners = new Map();
@@ -600,8 +650,13 @@ const makeFinalization = () => {
 const process = {
   title: 'bao', argv: [execPath, ...programArguments], get argv0() { return textAt('/proc/self/cmdline').split('\0', 1)[0] || 'bao'; }, execPath, execArgv: nodeOptions, env: environment,
   pid: __bao_system('pid'), get ppid() { return __bao_system('ppid'); }, debugPort: 9229, domain: null, platform: 'linux', arch: __bao_system('arch'), version: `v${VERSIONS.node}`, versions: VERSIONS, release: { name: 'node' },
+  ...(permission && { permission }),
   get stdin() { return standard.stdin(); },
-  binding(name) { return requireBuiltin('bao:binding')(name); },
+  _linkedBinding(name) { __bao_permission(3, 5, `${name}`); throw checks.make(Error, 'ERR_INVALID_MODULE', `No such binding: ${name}`); },
+  binding(name) {
+    if (permissionMode === 1) throw Object.assign(checks.make(Error, 'ERR_ACCESS_DENIED', 'process.binding is not there with the permission model.'), { permission: 'Addon' });
+    return requireBuiltin('bao:binding')(name);
+  },
   get stdout() { return standard.stdout(); },
   get stderr() { return standard.stderr(); },
   get exitCode() { return exitCode; },
@@ -619,6 +674,7 @@ const process = {
     checks.string(directory, 'directory');
     if (internal.worker) throw checks.make(TypeError, 'ERR_WORKER_UNSUPPORTED_OPERATION', 'process.chdir() is not supported in workers');
     try { __bao_file(50, directory); } catch (error) {
+      if (isRefusal(error)) throw error;
       const number = Number(/^errno (\d+)$/.exec(error.message)?.[1]), [code, why] = { 2: ['ENOENT', 'no such file or directory'], 13: ['EACCES', 'permission denied'], 20: ['ENOTDIR', 'not a directory'], 36: ['ENAMETOOLONG', 'name too long'] }[number] ?? [`E${number}`, 'cannot change the directory'];
       throw Object.assign(new Error(`${code}: ${why}, chdir ${currentFolder()} -> '${directory}'`), { errno: -number, code, syscall: 'chdir', path: currentFolder(), dest: directory });
     }

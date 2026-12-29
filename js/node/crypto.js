@@ -702,9 +702,11 @@ const readStore = (url, name, passphrase, properties) => {
     check.string(properties, `${name}.properties`);
     if (properties.includes('\0')) throw check.invalidValue(`${name}.properties`, properties, 'must be a string without null bytes');
   }
-  if (path === href) throw openssl('ERR_OSSL_OSSL_STORE_UNSUPPORTED', '1608010C', 'STORE routines', 'unsupported');
+  // Who may use the store may read its files. A file may also have a name like `pkcs11:key`.
+  const kept = __bao_permission(6, path);
+  if (path === href && !kept) throw openssl('ERR_OSSL_OSSL_STORE_UNSUPPORTED', '1608010C', 'STORE routines', 'unsupported');
   let bytes;
-  try { bytes = require('fs').readFileSync(path); } catch (error) { throw Object.assign(new Error(`error:80000002:system library::${error.code === 'ENOENT' ? 'No such file or directory' : error.message}`), { library: 'system library' }); }
+  try { bytes = kept ? Buffer.from(kept.buffer) : require('fs').readFileSync(path); } catch (error) { throw Object.assign(new Error(`error:80000002:system library::${error.code === 'ENOENT' ? 'No such file or directory' : error.message}`), { library: 'system library' }); }
   const none = () => coded('ERR_CRYPTO_OPERATION_FAILED', 'No private key was found in the store'), isPem = bytes.includes('-----BEGIN ');
   if (passphrase === undefined && (/-----BEGIN ENCRYPTED|DEK-Info:/.test(bytes.toString('latin1')))) throw missingPassphrase();
   let slots;

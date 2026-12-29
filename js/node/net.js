@@ -3,7 +3,7 @@ const EventEmitter = require('events');
 const { Duplex, addAbortSignal } = require('stream');
 const { channel, tracingChannel } = require('diagnostics_channel');
 const told = { client: channel('net.client.socket'), server: channel('net.server.socket'), listen: tracingChannel('net.server.listen') };
-const { connections, sendPiece, askMore, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, codeOf, nextId, splitAddress, http: host, check, timed, callable, context } = globalThis.__bao_internal;
+const { connections, sendPiece, askMore, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, codeOf, nextId, splitAddress, http: host, check, timed, callable, context, isRefusal } = globalThis.__bao_internal;
 
 let selects = true, attempt = 500; // whether to try all addresses of a name, and how long each has
 const ADOPT = 22; // core/loop.ei
@@ -110,7 +110,7 @@ class Socket extends Duplex {
     if (typeof options === 'number') options = { fd: options };
     options ??= {};
     for (const name of ['objectMode', 'readableObjectMode', 'writableObjectMode']) if (options[name]) throw check.invalidValue(`options.${name}`, options[name], 'is not supported');
-    if (options.fd !== undefined) check.int32(options.fd, 'options.fd', 0);
+    if (options.fd !== undefined) { check.int32(options.fd, 'options.fd', 0); if (options.fd > 2 && options[Socket.WAY] === undefined) __bao_permission(3, 4, ''); }
     optional(options.keepAliveInitialDelay, check.number, 'options.keepAliveInitialDelay');
     super({ allowHalfOpen: options.allowHalfOpen ?? false, highWaterMark: options.highWaterMark, readableHighWaterMark: options.readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark, readable: options.readable, writable: options.writable, emitClose: true, decodeStrings: options[Socket.BYTES] ?? false });
     this.connecting = false;
@@ -213,7 +213,10 @@ class Socket extends Duplex {
       // No connection goes to port 0, and the event loop does not take it.
       if (this._to.port === 0) return void process.nextTick(() => { if (this.#id === id && !this.destroyed) this.#told(TOLD.failed, __bao_encode('Connection refused')); });
       connections.set(id, Object.assign((kind, bytes) => { if (this.#id === id) this.#told(kind, bytes); }, { of: this }));
-      __bao_queue(id, CONNECT, Number(options.port ?? 0), [to, '', '', '', '', local, ''].join('\0'));
+      try { __bao_queue(id, CONNECT, Number(options.port ?? 0), [to, '', '', '', '', local, ''].join('\0')); } catch (error) {
+        connections.delete(id);
+        return void process.nextTick(() => this.destroy(Object.assign(error, { syscall: 'connect', address: this._to.address, ...(options.port !== undefined && { port: this._to.port }) })));
+      }
       if (!this.#ref) __bao_hold(id, false);
     };
     if (options.path !== undefined) {
@@ -613,7 +616,7 @@ class Server extends EventEmitter {
       else { signal.addEventListener('abort', stop, { once: true }); this.once('close', () => signal.removeEventListener('abort', stop)); }
     }
     if (clusterServer && !options.exclusive && !other && !options.reusePort) this.#share(clusterServer, options, failed);
-    else try { this.#open(options, options); } catch (error) { failed(error); }
+    else try { this.#open(options, options); } catch (error) { if (isRefusal(error)) throw error; failed(error); }
     return this;
   }
   #open(options, asked) {
@@ -766,12 +769,12 @@ const bind = (options, open) => {
     try {
       const real = open(`#${fd}`, 0), { path: name, address, family } = nameOf(fd) ?? {};
       return { address: family ? { address, family, port: real } : name };
-    } catch (error) { throw systemError(error.message, 'listen'); }
+    } catch (error) { throw isRefusal(error) ? error : systemError(error.message, 'listen'); }
   }
   port = Number(port ?? 0);
   if (path === undefined && !(port >= 0 && port < 65536)) throw Object.assign(new RangeError(`options.port should be >= 0 and < 65536. Received ${port}.`), { code: 'ERR_SOCKET_BAD_PORT' });
   const attempt = (name) => {
-    try { if (path) name = socketPath(name); return open(reusePort && !path ? `+${name}` : name, port); } catch (error) { throw systemError(error.message, 'listen', path ? { address: path } : { address: host ?? '::', port }); }
+    try { if (path) name = socketPath(name); return open(reusePort && !path ? `+${name}` : name, port); } catch (error) { throw isRefusal(error) ? error : systemError(error.message, 'listen', path ? { address: path } : { address: host ?? '::', port }); }
   };
   if (path) {
     attempt(String(path));

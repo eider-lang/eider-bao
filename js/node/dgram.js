@@ -178,7 +178,8 @@ class Socket extends EventEmitter {
           this.emit('listening');
         });
       }
-      const number = this.#bindTo(ip, port | 0);
+      let number;
+      try { number = this.#bindTo(ip, port | 0); } catch (error) { return lost(error); } // not allowed
       if (number) return lost(failure(number, 'bind', ip, port | 0));
       this.emit('listening');
     });

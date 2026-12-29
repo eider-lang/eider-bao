@@ -83,7 +83,9 @@ class WebSocket extends EventTarget {
     this.#url = parsed.href;
     this.#id = ++lastOperation;
     connections.set(this.#id, (kind, bytes) => this.#told(kind, bytes));
-    __bao_queue(this.#id, CONNECT, -1, [parsed.protocol === 'wss:' ? trustText({}) : '', parsed.href, ...protocols, ''].join('\0'));
+    try { __bao_queue(this.#id, CONNECT, -1, [parsed.protocol === 'wss:' ? trustText({}) : '', parsed.href, ...protocols, ''].join('\0')); } catch (error) {
+      setTimeout(() => this.#told(TOLD.failed, __bao_encode(error.message)), 0);
+    }
   }
   #told(kind, bytes) {
     if (kind === TOLD.opened) {

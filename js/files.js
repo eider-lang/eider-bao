@@ -17,6 +17,7 @@ const pathOf = (path) => {
 };
 // An error of the system as node:fs has it.
 const fileError = (error, syscall, path) => {
+  if (isRefusal(error)) return error;
   const code = codeOf(error.message), [, number] = /^errno (\d+)/.exec(error.message) ?? [];
   return Object.assign(new Error(`${code ?? error.message}: ${syscall} '${path}'`), { code, syscall, path, ...(number && { errno: -number }) });
 };

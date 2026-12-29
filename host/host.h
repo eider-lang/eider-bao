@@ -92,6 +92,7 @@ struct State {
     JSC::Strong<JSC::JSObject> metaResolve; // makes import.meta.resolve for a module
     JSC::Strong<JSC::JSObject> hookResolve, hookLoad; // the program's own say in how modules are loaded
     WTF::String hookAnswer;                // the last key from hookResolve
+    JSC::Strong<JSC::JSObject> onRefused;  // hears of what the permission model does not allow
     JSC::Strong<JSC::JSObject> onMessage;  // the one that hears from other threads
     bool failed = false;                   // an error ended the program
     int failCode = 1;                      // what to end with then
@@ -168,6 +169,19 @@ bool watchEngine(); // false if the process may open no more files
 void start(const char* file);
 [[noreturn]] void finish(int code);
 void restoreTerminal(); // from raw mode
+
+// host/permission.cpp: `--permission`. Each `refused` answers the error to throw, or nothing if JavaScript may
+// do that; the hook that it calls can throw, too.
+enum Permission { FileRead, FileWrite, ChildProcess, WorkerThreads, Net, Addon, WASI, Inspector, OpenSSLStore, FFI };
+void readPermissions(const std::vector<std::string>& options);
+void allowReading(const std::string& path);
+void beginPermissions();
+bool restricted();
+JSC::JSObject* refused(JSC::JSGlobalObject*, Permission, const std::string& on);
+JSC::JSValue bytesValue(JSC::JSGlobalObject*, const std::string& bytes);
+JSC::JSObject* refusedFile(JSC::JSGlobalObject*, int64_t operation, const std::string& path, const std::string& data);
+JSC::JSObject* refusedOperation(JSC::JSGlobalObject*, int kind, int64_t number, const std::string& first, const std::string& second);
+JSC_DECLARE_HOST_FUNCTION(permission);
 
 // host/cli.cpp. What `bao run <name>` runs: a script or a package's command. Does not return, or
 // answers false if there is no such name.

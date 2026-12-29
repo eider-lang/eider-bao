@@ -1,7 +1,7 @@
 // node:dns: `lookup` and `lookupService` by the system (host/names.cpp), the rest by asking DNS
 // servers (js/bao/resolver.js).
 const { isIP } = require('net');
-const { operation, FILE, check, timed } = globalThis.__bao_internal;
+const { operation, FILE, check, timed, isRefusal } = globalThis.__bao_internal;
 const { nameOf, numberIn } = require('bao:errno');
 const { Channel, PENDING } = require('bao:resolver');
 const LOOK_UP = 60, NAME_ADDRESS = 61; // host/files.cpp
@@ -43,7 +43,7 @@ const find = async (hostname, { hints, family, sorted }) => {
   const finish = timed('dns', 'lookup', { hostname, family, hints, verbatim: sorted === 'verbatim', order: sorted });
   const name = /[^\0-\x7f]/.test(hostname) ? require('url').domainToASCII(hostname) : hostname;
   let addresses;
-  try { addresses = linesOf(await operation(FILE, LOOK_UP, name, `${family} ${hints} ${{ ipv4first: 4, ipv6first: 6 }[sorted] ?? 0}`)).slice(0, -1); } catch (error) { throw failure(numberIn(error), 'getaddrinfo', hostname); }
+  try { addresses = linesOf(await operation(FILE, LOOK_UP, name, `${family} ${hints} ${{ ipv4first: 4, ipv6first: 6 }[sorted] ?? 0}`)).slice(0, -1); } catch (error) { if (isRefusal(error)) throw error; throw failure(numberIn(error), 'getaddrinfo', hostname); }
   finish?.({ addresses });
   return addresses.map((address) => ({ address, family: family || isIP(address) }));
 };
@@ -67,7 +67,7 @@ function lookup(hostname, options, callback) {
 const describe = async (address, port) => {
   const finish = timed('dns', 'lookupService', { host: address, port });
   let hostname, service;
-  try { [hostname, service] = linesOf(await operation(FILE, NAME_ADDRESS, address, String(port))); } catch (error) { throw failure(numberIn(error), 'getnameinfo', address); }
+  try { [hostname, service] = linesOf(await operation(FILE, NAME_ADDRESS, address, String(port))); } catch (error) { if (isRefusal(error)) throw error; throw failure(numberIn(error), 'getnameinfo', address); }
   finish?.({ hostname, service });
   return { hostname, service };
 };
@@ -115,6 +115,7 @@ const METHODS = { resolveAny: 'queryAny', resolve4: 'queryA', resolve6: 'queryAa
 const KINDS = { __proto__: null, ANY: 'resolveAny', A: 'resolve4', AAAA: 'resolve6', CAA: 'resolveCaa', CNAME: 'resolveCname', MX: 'resolveMx', NS: 'resolveNs', TLSA: 'resolveTlsa', TXT: 'resolveTxt', SRV: 'resolveSrv', PTR: 'resolvePtr', NAPTR: 'resolveNaptr', SOA: 'resolveSoa' };
 // Asks, and calls `done(error, result)`.
 const ask = (handle, query, name, ttl, done) => {
+  try { __bao_permission(3, 4, name); } catch (error) { process.nextTick(done, error); return {}; }
   const finish = timed('dns', query, { host: name, ttl });
   const request = {
     hostname: name, ttl,

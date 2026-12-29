@@ -199,13 +199,6 @@ int zstdPack(uint8_t* to, size_t* room, const uint8_t* in, size_t size)
 bool zstdUnpack(uint8_t* to, size_t whole, const uint8_t* in, size_t size) { return ZSTD_decompress(to, whole, in, size) == whole; }
 
 // ---- What the library asks and tells while it shakes hands
-JSValue bytesValue(JSGlobalObject* globalObject, const std::string& bytes)
-{
-    auto buffer = ArrayBuffer::tryCreate(std::span { dataOf(bytes), bytes.size() });
-    if (!buffer)
-        return jsUndefined();
-    return JSUint8Array::create(globalObject, globalObject->typedArrayStructure(TypeUint8, false), WTF::move(buffer), 0, bytes.size());
-}
 std::string bytesOf(JSGlobalObject* globalObject, JSValue value)
 {
     if (value.isUndefinedOrNull())

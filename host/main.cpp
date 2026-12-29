@@ -114,7 +114,7 @@ void bao::dropEngine()
     {
         VM& vm = *s.vm;
         JSLockHolder lock(vm); // and it goes when this lock does
-        for (auto* function : { &s.fire, &s.dispatch, &s.event, &s.describe, &s.atExit, &s.onError, &s.runTicks, &s.metaResolve, &s.hookResolve, &s.hookLoad, &s.onMessage })
+        for (auto* function : { &s.fire, &s.dispatch, &s.event, &s.describe, &s.atExit, &s.onError, &s.runTicks, &s.metaResolve, &s.onRefused, &s.hookResolve, &s.hookLoad, &s.onMessage })
             function->clear();
         s.buffers.clear();
         s.entry.clear();
@@ -153,6 +153,9 @@ Options
   -c, --check             Only checks that the file can be read as JavaScript or TypeScript
   --test [<pattern>...]   Runs files of tests that use node:test, as Node does, with its --test-... options
   -r, --require <module>  Loads this module before the program; --import does the same
+  --permission            The program may read, write, start and connect to only what these allow:
+                          --allow-fs-read=<path|*>, --allow-fs-write=<path|*>, --allow-net, --allow-child-process,
+                          --allow-worker. --permission-audit allows all and tells node:diagnostics_channel
   -C, --conditions <name> One more condition for the exports of packages
   --unhandled-rejections=<mode>   throw, strict, warn, none or warn-with-error-codes
   --no-warnings, --disable-warning=<code|type>, --trace-warnings, --redirect-warnings=<file>
@@ -181,12 +184,14 @@ static bool isNodeOption(std::string_view option)
         "--no-experimental-strip-types", "--experimental-transform-types", "--experimental-vm-modules", "--experimental-worker", "--experimental-require-module",
         "--no-experimental-require-module", "--experimental-detect-module", "--experimental-eventsource", "--experimental-websocket", "--experimental-fetch",
         "--experimental-global-webcrypto", "--experimental-import-meta-resolve", "--experimental-test-coverage", "--async-context-frame",
+        "--permission", "--experimental-permission", "--permission-audit", "--allow-child-process", "--allow-worker", "--allow-net", "--allow-addons", "--allow-wasi", "--allow-inspector", "--allow-openssl-store", "--allow-ffi",
         "--test-only", "--test-forbid-only", "--no-test-forbid-only", "--test-force-exit", "--test-update-snapshots", "--test-randomize",
         "--tls-min-v1.0", "--tls-min-v1.1", "--tls-min-v1.2", "--tls-min-v1.3", "--tls-max-v1.2", "--tls-max-v1.3", "--trace-tls",
     };
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
         "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--conditions=", "--experimental-loader=", "--loader=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
+        "--allow-fs-read=", "--allow-fs-write=",
         "--test-name-pattern=", "--test-skip-pattern=", "--test-reporter=", "--test-reporter-destination=", "--test-concurrency=", "--test-timeout=", "--test-isolation=",
         "--experimental-test-isolation=", "--test-shard=", "--test-random-seed=", "--test-global-setup=", "--test-rerun-failures=", "--experimental-test-tag-filter=",
     };
@@ -202,7 +207,7 @@ static bool isNodeOption(std::string_view option)
 static bool wantsValue(const std::string& option)
 {
     static constexpr std::string_view kOthers[] = {
-        "--input-type", "--unhandled-rejections", "--disable-warning", "--redirect-warnings", "--title", "--max-http-header-size", "--tls-cipher-list", "--tls-keylog", "--conditions", "--experimental-loader", "--loader",
+        "--input-type", "--unhandled-rejections", "--disable-warning", "--redirect-warnings", "--title", "--max-http-header-size", "--tls-cipher-list", "--tls-keylog", "--conditions", "--experimental-loader", "--loader", "--allow-fs-read", "--allow-fs-write",
     };
     if (std::find(std::begin(kOthers), std::end(kOthers), option) != std::end(kOthers))
         return true;
@@ -330,8 +335,24 @@ static void suitOneCPU()
         bao::finish(1);
     }
     bao::registerThread();
+    bao::readPermissions(bao::nodeOptions);
+    if (!eider_resolve_module(name.c_str(), "", 0)) // the program may be read
+        bao::allowReading(bao::state().result);
+    char folder[PATH_MAX];
+    std::string here = std::string(getcwd(folder, sizeof folder) ? folder : "") + "/_";
+    for (size_t i = 0; i < bao::nodeOptions.size(); i++) { // and what is loaded before it
+        std::string_view option = bao::nodeOptions[i];
+        std::string module;
+        if ((option == "-r" || option == "--require" || option == "--import") && i + 1 < bao::nodeOptions.size())
+            module = bao::nodeOptions[++i];
+        else if (option.starts_with("--require=") || option.starts_with("--import="))
+            module = option.substr(option.find('=') + 1);
+        if (!module.empty() && !eider_resolve_module(module.c_str(), here.c_str(), !option.starts_with("--import")))
+            bao::allowReading(bao::state().result);
+    }
     if (!bao::createEngine())
         bao::finish(1);
+    bao::beginPermissions();
     bao::start(name.c_str());
     suitOneCPU();
     eider_run_loop(); // ends the process

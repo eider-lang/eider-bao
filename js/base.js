@@ -59,7 +59,9 @@ const bindContext = (callback) => {
 };
 // A callback that runs later; the hooks of node:async_hooks hear of it, if there are any.
 const watched = (type, resource, callback, once) => (internal.hooks ? internal.hooks.wrap(type, resource, bindContext(callback), once) : bindContext(callback));
-const internal = { operation, codeOf, FILE, context, hooks: null, modulesTraced: null };
+// Whether this is the permission model's no (host/permission.cpp), which stays as it is.
+const isRefusal = (error) => error?.code === 'ERR_ACCESS_DENIED';
+const internal = { operation, codeOf, isRefusal, FILE, context, hooks: null, modulesTraced: null };
 expose({ __bao_internal: internal });
 
 // Explicit resource management, which the engine does not have yet: core/typescript.ei turns

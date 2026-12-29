@@ -432,6 +432,14 @@ static void startThread(int64_t id)
 static JSC_DECLARE_HOST_FUNCTION(newWorker);
 JSC_DEFINE_HOST_FUNCTION(newWorker, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSObject* error = refused(globalObject, WorkerThreads, "");
+    RETURN_IF_EXCEPTION(scope, { });
+    if (error) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
     Worker worker;
     worker.file = utf8(globalObject, callFrame->argument(0));
     worker.eval = !callFrame->argument(1).isUndefined();

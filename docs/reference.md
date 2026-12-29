@@ -91,6 +91,11 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   promises and sockets, and `domain` does not follow promises. `vm` contexts have a global object and classes of
   their own, enough for happy-dom to run a page's scripts; `timeout` has no effect, and there are no
   `vm` modules.
+- **Permissions.** With `--permission` a program may only read its own file, and use what is allowed: `--allow-fs-read=<path>` and
+  `--allow-fs-write=<path>` (once for each path; a folder with all in it, or `*`), `--allow-net`, `--allow-child-process` and
+  `--allow-worker`. All else throws `ERR_ACCESS_DENIED`, in Node's functions and bao's. `process.permission.has()` asks,
+  `process.permission.drop()` gives one back for good, and `--permission-audit` only tells `node:diagnostics_channel`. As in Node,
+  this guards against mistakes of code that is trusted, not against hostile code.
 - **The process.** `process.stdin`, signals (`process.on('SIGTERM', ...)`), `process.kill`, `execve`, the memory
   and CPU time in use, users and groups, and the `beforeExit`, `uncaughtException` and `unhandledRejection`
   events. Dates follow a change of `process.env.TZ`.

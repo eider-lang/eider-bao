@@ -483,6 +483,7 @@ if (process.execArgv.length) {
     if (loader !== undefined) requireBuiltin('bao:hooks-thread').registerFirst(loader, requireBuiltin('url').pathToFileURL(`${currentFolder()}/`).href);
   }
   const { runMain } = Module;
+  internal.warnOfPermissions?.();
   preload(process.execArgv);
   if (Module.runMain !== runMain) Module.runMain(process.argv[1]);
 }

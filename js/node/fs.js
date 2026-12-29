@@ -2,7 +2,7 @@
 // a callback, over the same operations.
 const { join, resolve, basename, dirname, isAbsolute, sep } = require('path');
 const { fileURLToPath } = require('url');
-const { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running } = globalThis.__bao_internal;
+const internal = globalThis.__bao_internal, { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running, isRefusal } = internal;
 // core/files.ei has the same list.
 const READ = 15, REMOVE = 8, RENAME = 9, REALPATH = 11, SYMLINK = 12, CHMOD = 13;
 // And host/files.cpp these.
@@ -25,6 +25,7 @@ const CODE = Object.fromEntries(Object.entries(ERRORS).map(([code, [number]]) =>
 const make = (code, syscall, path, message = DESCRIPTION[code], dest) =>
   Object.assign(new Error(`${code}: ${message}, ${syscall}${path === undefined ? '' : ` '${path}'`}${dest === undefined ? '' : ` -> '${dest}'`}`), { errno: ERRNO[code], code, syscall, ...(path !== undefined && { path }), ...(dest !== undefined && { dest }) });
 const translate = (error, syscall, path, dest) => {
+  if (isRefusal(error)) return error;
   const size = /^too large (\d+)$/.exec(error.message)?.[1];
   if (size) return check.make(RangeError, 'ERR_FS_FILE_TOO_LARGE', `File size (${size}) is greater than 2 GiB`);
   const number = /^errno (\d+)$/.exec(error.message)?.[1], code = number ? CODE[number] ?? `E${number}` : codeOf(error.message);
@@ -165,7 +166,7 @@ const templateOf = (prefix) => {
   return prefix;
 };
 function* temporary(op, call, prefix) {
-  try { return text(yield [op, call, prefix]); } catch (error) { throw make(error.code, call, `${prefix}XXXXXX`); }
+  try { return text(yield [op, call, prefix]); } catch (error) { throw isRefusal(error) ? error : make(error.code, call, `${prefix}XXXXXX`); }
 }
 // Links that lead to something without a name, as /dev/stdin does to a pipe.
 function* realByHand(path, missing) {
@@ -261,7 +262,7 @@ const functions = {
     const missing = [], whole = path.replace(/(.)\/+$/, '$1');
     for (let at = whole; ; at = at.includes('/') ? at.slice(0, at.lastIndexOf('/')) || '/' : '.') {
       let kind;
-      try { kind = yield* kindOf(at, statOf); } catch (error) { throw make(error.code, 'mkdir', path); }
+      try { kind = yield* kindOf(at, statOf); } catch (error) { throw isRefusal(error) ? error : make(error.code, 'mkdir', path); }
       if (kind === 1) throw make(at === whole ? 'EEXIST' : 'ENOTDIR', 'mkdir', path);
       if (kind) break;
       missing.unshift(at);
@@ -269,6 +270,7 @@ const functions = {
     let first;
     for (const one of missing) {
       try { yield [MKDIR_ONE, 'mkdir', one, String(mode)]; first ??= resolve(one); } catch (error) {
+        if (isRefusal(error)) throw error;
         // Another program may have been faster.
         if (error.code !== 'EEXIST' || (yield* kindOf(one, statOf)) !== 2) throw make(error.code, 'mkdir', path);
       }
@@ -282,6 +284,7 @@ const functions = {
     check.boolean(recursive, 'options.recursive');
     check.int32(retryDelay, 'options.retryDelay', 0);
     check.uint32(maxRetries, 'options.maxRetries');
+    __bao_permission(3, 1, path); // also if there is nothing to remove
     const kind = yield* kindOf(path);
     if (!kind && !force) throw make('ENOENT', 'lstat', path);
     if (kind === 2 && !recursive) throw Object.assign(new Error(`Path is a directory: rm returned EISDIR (is a directory) ${path}`), { name: 'SystemError', code: 'ERR_FS_EISDIR', errno: 21, syscall: 'rm', path });
@@ -506,6 +509,7 @@ function* copyEntry(from, to, o, top) {
   }
   if (source.isDirectory() && inside(from, to)) throw cannot('ERR_FS_CP_EINVAL', `cannot copy ${from} to a subdirectory of self ${to}`, to);
   if (top) {
+    __bao_permission(3, 1, to); // before a directory is made for it
     // Nor may a parent of the new one be the directory itself, by another name.
     for (let at = dirname(resolve(to)), last; source.isDirectory() && at !== last; last = at, at = dirname(at)) {
       let parent;
@@ -629,6 +633,11 @@ const withCallback = (run, name) => (...args) => {
   let callback = args.pop();
   if (callback === undefined && name === 'close') callback = throwLate;
   if (typeof callback !== 'function') args.push(callback);
+  // These throw what is not allowed at once, too.
+  if (internal.permissionMode === 1 && (name === 'chmod' || name === 'mkdir' || name === 'utimes' || name === 'lutimes')) {
+    const first = run(...args).next().value;
+    if (Array.isArray(first)) __bao_permission(3, 1, pathOf(first[2]));
+  }
   // Wrong arguments are thrown at once, and those before the callback first.
   const steps = run(...args), first = steps.next();
   check.function(callback, name === 'opendir' ? 'callback' : 'cb');
@@ -913,6 +922,7 @@ const watchFile = (path, options, listener) => {
   if (options === null || typeof options !== 'object') [options, listener] = [null, options];
   options = { interval: 5007, persistent: true, ...options };
   check.function(listener, 'listener');
+  __bao_permission(3, 0, pathOf(path));
   let watcher = watchers.get(name);
   if (watcher) watcher.count(1);
   else {
@@ -1043,7 +1053,7 @@ const watch = (path, options, listener) => {
     return (name) => matchesGlob(name, rule) || (!rule.includes('/') && matchesGlob(basename(name), rule));
   });
   let single;
-  try { single = !sync.statSync(root).isDirectory(); } catch (error) { throw Object.assign(make(error.code, 'watch', root), { filename: root }); }
+  try { single = !sync.statSync(root).isDirectory(); } catch (error) { throw isRefusal(error) ? error : Object.assign(make(error.code, 'watch', root), { filename: root }); }
   const ignored = (name) => rules.some((rule) => rule(name));
   const tell = (kind, name) => { if (!watcher.over && !ignored(name.toString())) watcher.emit('change', kind, options.encoding === 'buffer' ? name : name.toString(options.encoding || 'utf8')); };
   const stop = followAll(root, single, options.recursive, ignored, tell);
@@ -1060,7 +1070,7 @@ const existsSync = (path) => {
     if (!existsSync.warned) { existsSync.warned = true; process.emitWarning('Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187'); }
     return false;
   }
-  try { __bao_file(ACCESS, path, '0'); return true; } catch { return false; }
+  try { __bao_file(ACCESS, path, '0'); return true; } catch (error) { if (isRefusal(error)) throw error; return false; }
 };
 const openAsBlobSync = (path, options = {}) => {
   check.object(options, 'options');
