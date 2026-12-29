@@ -36,7 +36,9 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   on. Before you give one to others, read [NOTICE.md](../NOTICE.md).
 - **Tests.** `bao test` runs each test file in a process of its own, several at a time. `bao:test`
   has Jest's `test`, `describe`, `expect`, mocks, fake timers and snapshots, which are globals too;
-  `bao test --help` lists the options, among them `--coverage`, `-t`, `--bail` and JUnit reports.
+  `bao test --help` lists the options, among them `--coverage`, `-t`, `--bail` and JUnit reports. `--files '*.unit.ts'` says which files are tests, and `--reporter`
+  takes a reporter written for `node:test`, by its path or package. The report of `--coverage` has the files that no test loads, too (what git ignores is left out);
+  `--coverage-exclude` leaves out others. `"bao": { "test": { "files": [...], "coverage-exclude": [...] } }` in `package.json` is the same.
   Files that use `node:test` run with it too, or as in Node with `bao --test`, its filters, reporters
   (`spec`, `tap`, `dot`, `junit`), watch mode and snapshots.
   `jest.mock`, `vi.mock` and `mock.module` replace a module, also for the static imports of the

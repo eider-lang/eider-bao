@@ -3,7 +3,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const TEST = /[._](?:test|spec)\.[cm]?[jt]sx?$/;
+const { execFileSync } = require('child_process');
+
+const SOURCE = /(?<!\.d)\.[cm]?[jt]sx?$/;
 // Lines with nothing to run: blank, comments, and only closing brackets.
 const linesOf = (text) => {
   const out = [];
@@ -22,7 +24,7 @@ exports.measure = (raw, cwd) => {
   const out = [];
   for (let i = 0; i < raw.length; i += 3) {
     const [file, whole, numbers] = raw.slice(i, i + 3), start = /^\(function \(exports, require, module.*?\{/.exec(whole)?.[0].length ?? 0, text = ' '.repeat(start) + whole.slice(start);
-    if (!file.startsWith(`${cwd}/`) || file.includes('/node_modules/') || TEST.test(file)) continue;
+    if (!file.startsWith(`${cwd}/`) || file.includes('/node_modules/')) continue;
     const blocks = [], functions = [];
     let n = 1;
     for (let k = 0; k < numbers[0]; k++, n += 3) blocks.push([numbers[n], numbers[n + 1], numbers[n + 2]]);
@@ -40,7 +42,41 @@ exports.measure = (raw, cwd) => {
   }
   return out;
 };
-exports.report = (parts, cwd, reporters, print) => {
+// The project's files that no test loaded. What git ignores is not the project's, where there is git.
+const sources = (cwd) => {
+  try {
+    return execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 2 ** 28 })
+      .split('\0').filter((name) => name && !/(^|\/)node_modules\//.test(name)).map((name) => path.join(cwd, name));
+  } catch {}
+  const out = [], walk = (directory) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+      if (entry.isDirectory()) walk(path.join(directory, entry.name)); else out.push(path.join(directory, entry.name));
+    }
+  };
+  walk(cwd);
+  return out;
+};
+// All of its lines, as not run. Nobody compiled it, so its functions are counted by how they look.
+const FUNCTION = /\bfunction\b|=>|^\s*(?:(?:async|static|get|set)\s+)*(?!(?:if|for|while|switch|catch|with|return)\b)[\w$#]+\s*\([^;]*\)\s*\{/gm;
+const unloaded = (file) => {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return undefined; }
+  const kind = /\.[cm]?(ts|js)(x?)$/.exec(file);
+  // A script with a mistake has lines, too.
+  try { text = new Bao.Transpiler({ loader: `${kind[1]}${kind[1] === 'js' ? 'x' : kind[2]}` }).transformSync(text); } catch {}
+  const lines = {}, functions = [];
+  linesOf(text).forEach(({ code }, index) => { if (code) lines[index + 1] = 0; });
+  if (!Object.keys(lines).length) return undefined; // only types
+  for (const { index } of text.matchAll(FUNCTION)) functions.push([text.slice(0, index).split('\n').length, index, 0]);
+  return { file, lines, functions };
+};
+// `skip(file)`: tests, and what is not to be in it.
+exports.report = (parts, cwd, reporters, print, skip) => {
+  parts = parts.filter(({ file }) => !skip(file));
+  const loaded = new Set(parts.map(({ file }) => file));
+  for (const file of sources(cwd)) if (SOURCE.test(file) && !loaded.has(file) && !skip(file)) parts.push(unloaded(file));
+  parts = parts.filter(Boolean);
   const files = new Map();
   for (const { file, lines, functions } of parts) {
     const all = files.get(file) ?? { lines: new Map(), functions: new Map() };
@@ -61,7 +97,7 @@ exports.report = (parts, cwd, reporters, print) => {
       row('File', '% Funcs', '% Lines', 'Lines not run');
       print(rule);
       row('All files', percent(total('functionCount')), percent(total('lineCount')), '');
-      for (const one of rows) row(one.name, percent(one.functionCount), percent(one.lineCount), one.missed);
+      for (const one of rows) row(one.name, one.functions.size || one.lineCount[0] ? percent(one.functionCount) : '0.00', percent(one.lineCount), one.missed);
       print(rule);
     } else if (kind === 'lcov') {
       let out = '';

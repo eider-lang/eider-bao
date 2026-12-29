@@ -181,6 +181,11 @@ report snapshots-updated snapshots -u
 report names passes -t 'pick|fake'
 "$bao" test passes --reporter=junit --reporter-outfile="$tmp/junit.xml" 2> /dev/null
 check "junit" "13 1" "$(grep -c '<testcase' "$tmp/junit.xml") $(grep -c '<testsuite ' "$tmp/junit.xml")"
+echo 'export default async function* (events) { const all = {}; for await (const { type, data } of events) (all[type] ??= []).push(data.name); yield `${all["test:pass"].length} ${all["test:fail"]} ${all["test:pass"][0]}`; }' > "$tmp/reporter.mjs"
+echo 'test("unit", () => {}); test("bad", () => { expect(1).toBe(2); });' > tests/own.unit.ts
+check "--files and a reporter" "1 bad unit;1" "$("$bao" test --files '*.unit.ts' --reporter "$tmp/reporter.mjs" 2>&1; echo ";$?")"
+sed -i 's/^{/{ "bao": { "test": { "files": "tests\/*.unit.ts", "coverage-exclude": ["{slow,dep,user,step,watched}.ts", "bin\/**"] } },/' package.json
+check "bao.test of package.json" "All files,math.ts,ok 1 - unit" "$("$bao" test --coverage 2>&1 | grep -oE '^(All files|[a-z/]+\.[a-z]+) ' | sed 's/ $//' | paste -sd,),$("$bao" test --reporter tap | grep -o '^ok 1 - unit')"
 check "no test files" 1 "$("$bao" test nothing-like-this 2> /dev/null; echo $?)"
 [ $failed = 0 ] && echo "ok   the command line"
 exit $failed

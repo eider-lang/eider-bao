@@ -883,6 +883,7 @@ const reportTo = async (stream, reporters, destinations) => {
     return new Promise((resolve) => { if (standard) text.on('end', resolve); else out.on('close', resolve); });
   }));
 };
+globalThis.__bao_internal.reportTests = reportTo; // js/bao/runner.js
 const fatal = (error) => { process.stderr.write(`${error?.stack && !String(error.stack).startsWith(String(error.name)) ? `${error.name}${error.code ? ` [${error.code}]` : ''}: ${error.message}\n` : ''}${error?.stack ?? inspect(error)}\n`); process.exit(7); };
 
 let summed = false, idle = false, reported = null;

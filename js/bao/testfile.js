@@ -125,6 +125,7 @@ const report = (one, status, ms, error) => {
   const title = names.join(paint(2, ' > '));
   result[status]++;
   result.tests.push({ name: names, status, ms, ...(error && { error: String(error.thrown?.stack ? `${error.thrown.name}: ${error.thrown.message}\n${error.thrown.stack.split('\n').filter((line) => !/node:bao:|native code\]$/.test(line)).join('\n')}` : error.thrown) }) });
+  if (options.quiet) return; // a reporter tells of it
   if (error) print(explain(error.thrown));
   if (status === 'skip' && (options.pattern || state.only)) return;
   if (options.dots && status !== 'fail') return void process.stderr.write('.');
