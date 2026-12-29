@@ -290,7 +290,10 @@ class Socket extends EventEmitter {
         }
         if (this.#closed) return;
         if (ip && this.#options.sendBlockList?.check(ip, this.#six ? 'ipv6' : 'ipv4')) return done(blocked(ip));
-        const sent = __bao_udp(SEND, this.#fd, parts.length === 1 ? parts[0] : Buffer.concat(parts), ip, port);
+        let sent;
+        try { sent = __bao_udp(SEND, this.#fd, parts.length === 1 ? parts[0] : Buffer.concat(parts), ip, port); } catch (refused) {
+          return void process.nextTick(() => { done(refused); if (!callback) this.emit('error', refused); });
+        }
         process.nextTick(done, sent < 0 ? failure(sent, 'send', ip, port) : null, sent < 0 ? undefined : sent);
       });
       if (connected) write(null, ''); else this.#find(address || this.#local, write);

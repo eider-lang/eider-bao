@@ -179,6 +179,9 @@ void allowReading(const std::string& path);
 void beginPermissions();
 bool restricted();
 JSC::JSObject* refused(JSC::JSGlobalObject*, Permission, const std::string& on);
+JSC::JSObject* refusedListening(JSC::JSGlobalObject*, const std::string& host, int port);
+JSC::JSObject* refusedDatagram(JSC::JSGlobalObject*, int call, const std::string& address, int port);
+bool isNetRule(const std::string& text); // what follows `--allow-net=`
 JSC::JSValue bytesValue(JSC::JSGlobalObject*, const std::string& bytes);
 JSC::JSObject* refusedFile(JSC::JSGlobalObject*, int64_t operation, const std::string& path, const std::string& data);
 JSC::JSObject* refusedOperation(JSC::JSGlobalObject*, int kind, int64_t number, const std::string& first, const std::string& second);

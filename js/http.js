@@ -762,7 +762,8 @@ const doFetch = async (input, init) => {
       let bytes;
       try { bytes = await Promise.race([answer, aborted.promise]); } catch (error) {
         if (signal?.aborted) throw signal.reason;
-        throw failed(error, error.code ?? codeOf(error.message));
+        const code = error.code ?? codeOf(error.message), refused = internal.refusedAddress?.(code, url.href);
+        throw refused ? failed(refused, refused.code) : failed(error, code);
       }
       const length = new DataView(bytes.buffer).getUint32(0, true);
       const text = latin1(bytes.subarray(4, 4 + length)), first = text.indexOf('\0'), second = text.indexOf('\0', first + 1);

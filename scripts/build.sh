@@ -69,7 +69,7 @@ link() { # program bytecode
   clang++ -c "$out/bytecode.s" -o "$out/bytecode.o"
   clang++ "${objects[@]}" "$out/bytecode.o" "$out/libbaocore.a" "$root/tls/out/lib/libssl.a" "${crypto[0]}" "$root/codecs/out/lib/libcodecs.a" \
     -Wl,--start-group "$engine"/lib/libJavaScriptCoreObjects.a "$engine"/lib/libJavaScriptCore.a \
-    "$engine"/lib/libWTF.a "$engine"/lib/libbmalloc.a -Wl,--end-group -Wl,--build-id="0x$id" \
+    "$engine"/lib/libWTF.a "$engine"/lib/libbmalloc.a -Wl,--end-group -Wl,--build-id="0x$id" -Wl,--wrap=connect,--wrap=getaddrinfo \
     -Wl,--gc-sections "$engine"/lib/libicu{i18n,uc,data}.a -lpthread -ldl "$atomic" -lm -o "$1"
 }
 : > "$out/bytecode.none"

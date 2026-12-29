@@ -89,7 +89,45 @@ END
 echo secret > "$tmp/secret"
 denied=$(printf '%s ERR_ACCESS_DENIED %s\n' read FileSystemRead write FileSystemWrite copy FileSystemRead spawn ChildProcess spawnSync ChildProcess serve Net fetch Net Worker WorkerThreads native FileSystemRead)
 check "--permission" "$denied" "$("$bao" --permission "$tmp/denied.mjs" 2>&1)"
+check "--permission: node:os" "true true true" "$("$bao" --permission -p "const os = require('os'); [os.hostname(), os.totalmem(), os.cpus().length].map(Boolean).join(' ')" 2>&1)"
 check "--allow-fs-read" "read allowed" "$("$bao" --permission --allow-fs-read="$tmp/" "$tmp/denied.mjs" 2>&1 | head -1)"
+# Only some of the network: by name, by address, for one port, and no way to the machine's own network by a name
+# that only `*` allows, which is the machine's own here.
+cat > "$tmp/net.mjs" <<'END'
+import dgram from 'node:dgram';
+import net from 'node:net';
+import { hostname } from 'node:os';
+const { P: port, U: path } = process.env, { permission } = process;
+const connect = (to) => new Promise((ok, no) => { const socket = net.connect(to, () => ok(socket.destroy())).on('error', no); });
+const all = {
+  name: () => fetch(`http://localhost:${port}/`), address: () => fetch(`http://127.0.0.1:${port}/`), port: () => fetch(`http://localhost:${port ^ 1}/`),
+  redirect: () => fetch(`http://localhost:${port}/away`), own: () => fetch(`http://${hostname()}:${port}/`), 'own net': () => connect({ host: hostname(), port }), net: () => connect({ host: 'localhost', port }),
+  socket: () => new Promise((ok, no) => { const socket = new WebSocket(`ws://localhost:${port}/`); socket.onopen = ok; socket.onerror = ({ error }) => no(error); }),
+  unix: () => connect({ path }), udp: () => new Promise((ok, no) => { const socket = dgram.createSocket('udp4').on('error', no); socket.send('x', port, '127.0.0.1', (error) => (error ? no(error) : ok())); }),
+  serve: () => Bao.serve({ port: 0, fetch() {} }), has: () => permission.has('net', `localhost:${port}`) || Promise.reject({ code: 'ERR_ACCESS_DENIED' }),
+};
+const allowed = [];
+for (const [name, run] of Object.entries(all)) {
+  try { await run(); allowed.push(name); } catch (error) { if ((error = error.cause ?? error).code !== 'ERR_ACCESS_DENIED') allowed.push(`${name}: ${error.message}`); }
+}
+console.log(allowed.join());
+process.exit();
+END
+cat > "$tmp/server.mjs" <<'END'
+import net from 'node:net';
+const server = Bao.serve({ port: 0, hostname: '0.0.0.0', websocket: { message() {} }, fetch(request, server) {
+  return server.upgrade(request) ? undefined : new URL(request.url).pathname === '/away' ? Response.redirect(`http://127.0.0.2:${server.port}/`) : new Response('');
+} });
+net.createServer((socket) => socket.end()).listen(process.env.U, () => console.log(server.port));
+END
+exec 8< <(U="$tmp/s" exec "$bao" "$tmp/server.mjs"); server=$!
+read -r port <&8
+nets() { P=$port U="$tmp/s" "$bao" --permission "$@" "$tmp/net.mjs" 2>&1; }
+check "--allow-net=name:port" "name,address,net,socket,udp,has" "$(nets --allow-net="localhost:$port")"
+check "--allow-net=range" "address,unix,udp,serve" "$(nets --allow-net=127.0.0.0/8 --allow-net="unix:$tmp/")"
+check "--allow-net=*" "" "$(nets '--allow-net=*')"
+check "--allow-net=mistake" "9" "$("$bao" --permission --allow-net=a,b -e 1 2>/dev/null; echo $?)"
+kill "$server"; exec 8<&-
 
 # --watch: each step waits for the output of the one before.
 echo 'export const step: number = 1;' > step.ts

@@ -103,6 +103,13 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `--allow-worker`. All else throws `ERR_ACCESS_DENIED`, in Node's functions and bao's. `process.permission.has()` asks,
   `process.permission.drop()` gives one back for good, and `--permission-audit` only tells `node:diagnostics_channel`. As in Node,
   this guards against mistakes of code that is trusted, not against hostile code.
+- **Permissions for a part of the network.** `--allow-net` alone allows all of it, and `--allow-net=<host>` (once for each) only that: a name,
+  `*.example.com`, an address, a range such as `10.0.0.0/8`, `*` for the whole internet, each with `:port` or for every port, or
+  `unix:/path`. It holds for connections, redirects, datagrams, names that are looked up, and the address that a server listens at. A name
+  may lead to a private address only if it is allowed by itself: `*` and `*.example.com` do not reach the machine, its
+  local network, or a cloud's metadata at `169.254.169.254`, whatever a name resolves to. An allowed name allows its addresses, so another site that has the
+  same address and port can be reached, too. `dns.resolve()` also needs the DNS server's address. The error names the option that would allow
+  what was refused.
 - **The process.** `process.stdin`, signals (`process.on('SIGTERM', ...)`), `process.kill`, `execve`, the memory
   and CPU time in use, users and groups, and the `beforeExit`, `uncaughtException` and `unhandledRejection`
   events. Dates follow a change of `process.env.TZ`.

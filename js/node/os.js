@@ -43,7 +43,7 @@ const homedir = () => process.env.HOME || userInfo().homedir;
 const userInfo = (options) => {
   const text = options?.encoding === 'buffer' ? (value) => (value === null ? null : Buffer.from(value)) : (value) => value;
   const uid = Number(/^Uid:\s+(\d+)/m.exec(read('/proc/self/status'))?.[1] ?? 0);
-  const entry = read('/etc/passwd').split('\n').map((line) => line.split(':')).find((parts) => Number(parts[2]) === uid && parts.length > 6);
+  const entry = __bao_system('user')?.split(':');
   return { uid, gid: Number(entry?.[3] ?? uid), username: text(entry?.[0] ?? process.env.USER ?? String(uid)), homedir: text(entry?.[5] ?? process.env.HOME ?? '/'), shell: text(entry?.[6] ?? null) };
 };
 const PRIORITY = 54; // host/files.cpp

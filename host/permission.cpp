@@ -2,12 +2,19 @@
 // The host functions ask here before they do something, so that no way around js/ is a way around this.
 #include "config.h"
 #include "host.h"
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <vector>
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <climits>
@@ -75,6 +82,252 @@ std::string plain(std::string_view path)
     return out.empty() ? "/" : out;
 }
 
+// ---- The network. `--allow-net=` takes a name, `*.name`, an address, a range of addresses, `*` for all public
+// addresses, each with `:port` or for all ports, and `unix:/path`.
+
+using Address = std::array<uint8_t, 16>; // that of IPv4 as IPv6 writes it, ::ffff:1.2.3.4
+constexpr int kAnyPort = -1;
+
+struct NetRule {
+    enum Kind { Name, Below, Range, Public, Unix } kind;
+    std::string text, name;
+    Address address { };
+    int bits = 0, port = kAnyPort;
+    Rule path { };
+};
+std::vector<NetRule> netRules;
+// What the names that a rule has led to, with the rule's port: these may be private, too. By a name that only
+// `*.name` or `*` allows, a program would get at the machine's own network, so of those only public ones count.
+std::set<std::pair<Address, int>> resolved;
+std::atomic<int> refusedAddresses { 0 }; // that fetch and WebSocket have not heard of yet
+
+std::optional<Address> addressOf(std::string text)
+{
+    Address out { };
+    if (text.size() > 2 && text.front() == '[' && text.back() == ']')
+        text = text.substr(1, text.size() - 2);
+    text.resize(std::min(text.find('%'), text.size()));
+    if (inet_pton(AF_INET, text.c_str(), &out[12]) == 1) {
+        out[10] = out[11] = 0xff;
+        return out;
+    }
+    if (inet_pton(AF_INET6, text.c_str(), out.data()) == 1)
+        return out;
+    return std::nullopt;
+}
+
+std::optional<std::pair<Address, int>> addressOf(const sockaddr* at)
+{
+    Address out { };
+    if (at && at->sa_family == AF_INET) {
+        auto* four = reinterpret_cast<const sockaddr_in*>(at);
+        out[10] = out[11] = 0xff;
+        memcpy(&out[12], &four->sin_addr, 4);
+        return { { out, ntohs(four->sin_port) } };
+    }
+    if (at && at->sa_family == AF_INET6) {
+        auto* six = reinterpret_cast<const sockaddr_in6*>(at);
+        memcpy(out.data(), &six->sin6_addr, 16);
+        return { { out, ntohs(six->sin6_port) } };
+    }
+    return std::nullopt;
+}
+
+bool within(const Address& address, const Address& range, int bits)
+{
+    int whole = bits / 8, rest = bits % 8;
+    return std::equal(range.begin(), range.begin() + whole, address.begin()) && (!rest || !((address[whole] ^ range[whole]) >> (8 - rest)));
+}
+
+bool isFour(const Address& a) { return within(a, { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff }, 96); }
+bool isUnspecified(const Address& a) { return std::all_of(a.begin() + (isFour(a) ? 12 : 0), a.end(), [](uint8_t b) { return !b; }); }
+
+// An address of the internet: not of this machine, a private network, one link (which clouds have their secrets
+// on), or a group, nor one that is kept for something else.
+bool isPublic(const Address& a)
+{
+    struct Four {
+        uint8_t at[4];
+        int bits;
+    };
+    static constexpr Four kNot[] = { { { 0 }, 8 }, { { 10 }, 8 }, { { 100, 64 }, 10 }, { { 127 }, 8 }, { { 169, 254 }, 16 }, { { 172, 16 }, 12 }, { { 192, 0, 0 }, 24 }, { { 192, 0, 2 }, 24 },
+        { { 192, 88, 99 }, 24 }, { { 192, 168 }, 16 }, { { 198, 18 }, 15 }, { { 198, 51, 100 }, 24 }, { { 203, 0, 113 }, 24 }, { { 224 }, 3 } };
+    auto four = [](const uint8_t* at) {
+        Address address { };
+        std::copy(at, at + 4, address.begin());
+        return std::none_of(std::begin(kNot), std::end(kNot), [&](auto& no) {
+            Address range { };
+            std::copy(std::begin(no.at), std::end(no.at), range.begin());
+            return within(address, range, no.bits);
+        });
+    };
+    if (isFour(a))
+        return four(&a[12]);
+    if (within(a, { 0, 0x64, 0xff, 0x9b }, 96)) // of IPv4, by way of a translator
+        return four(&a[12]);
+    if (within(a, { 0x20, 0x02 }, 16)) // the same by a tunnel
+        return four(&a[2]);
+    return within(a, { 0x20 }, 3) && !within(a, { 0x20, 0x01 }, 23) && !within(a, { 0x20, 0x01, 0x0d, 0xb8 }, 32) && !within(a, { 0x3f, 0xff }, 20);
+}
+
+// As names are compared: small letters, and without the dot at the end.
+std::string nameOf(std::string name)
+{
+    for (char& c : name)
+        c = c >= 'A' && c <= 'Z' ? c + 32 : c;
+    if (name.ends_with('.'))
+        name.pop_back();
+    return name;
+}
+
+bool isLocalName(const std::string& name) { return name == "localhost" || name.ends_with(".localhost"); }
+
+struct Target {
+    std::string host; // or the path of a Unix socket
+    int port = kAnyPort;
+};
+
+int portOf(std::string_view text)
+{
+    int port = 0;
+    if (text.empty() || text.size() > 5)
+        return -2;
+    for (char c : text) {
+        if (c < '0' || c > '9')
+            return -2;
+        port = port * 10 + c - '0';
+    }
+    return port > 65535 ? -2 : port;
+}
+
+// `host`, `host:port`, `[address]:port`, an address of IPv6 as it is, or a URL. The port is -2 if it is none.
+Target targetOf(std::string text)
+{
+    Target target;
+    if (size_t scheme = text.find("://"); scheme != text.npos) {
+        std::string name = text.substr(0, scheme);
+        text = text.substr(scheme + 3);
+        text.resize(std::min(text.find_first_of("/?#"), text.size()));
+        if (size_t at = text.rfind('@'); at != text.npos)
+            text = text.substr(at + 1);
+        target.port = name == "https" || name == "wss" ? 443 : name == "http" || name == "ws" ? 80 : kAnyPort;
+    }
+    if (!text.starts_with('/') && !(text.find(':') != text.rfind(':') && text.front() != '[')) {
+        size_t colon = text.rfind(':'), end = text.rfind(']');
+        if (colon != text.npos && (end == text.npos || colon > end)) {
+            target.port = portOf(std::string_view(text).substr(colon + 1));
+            text.resize(colon);
+        }
+    }
+    if (text.size() > 2 && text.front() == '[' && text.back() == ']')
+        text = text.substr(1, text.size() - 2);
+    target.host = std::move(text);
+    return target;
+}
+
+std::string shown(const Target& target)
+{
+    if (target.host.starts_with('/'))
+        return "unix:" + target.host;
+    std::string host = target.host.find(':') == target.host.npos ? target.host : "[" + target.host + "]";
+    return target.port < 0 ? host : host + ":" + std::to_string(target.port);
+}
+
+Rule ruleOf(const std::string& text);
+bool matches(const Rule&, const std::string& path);
+
+std::optional<NetRule> netRuleOf(const std::string& text)
+{
+    NetRule rule { NetRule::Name, text, { } };
+    if (text.starts_with("unix:/")) {
+        rule.kind = NetRule::Unix;
+        rule.path = ruleOf(text.substr(5));
+        return rule;
+    }
+    if (text.find("://") != text.npos)
+        return std::nullopt;
+    Target target = targetOf(text);
+    rule.port = target.port;
+    std::string host = nameOf(target.host);
+    if (rule.port < kAnyPort || host.empty())
+        return std::nullopt;
+    if (host == "*") {
+        rule.kind = NetRule::Public;
+        return rule;
+    }
+    size_t slash = host.find('/');
+    if (auto address = addressOf(host.substr(0, slash))) {
+        rule.kind = NetRule::Range;
+        rule.address = *address;
+        rule.bits = 128;
+        if (slash != host.npos) {
+            bool four = host.find(':') == host.npos;
+            int bits = portOf(std::string_view(host).substr(slash + 1));
+            if (bits < 0 || bits > (four ? 32 : 128))
+                return std::nullopt;
+            rule.bits = four ? bits + 96 : bits;
+        }
+        return rule;
+    }
+    if (host.starts_with("*.")) {
+        rule.kind = NetRule::Below;
+        host = host.substr(1);
+    }
+    // Digits and dots alone are an address with a mistake, or one that is written in a way of its own.
+    if (host.size() < (rule.kind == NetRule::Below ? 2 : 1) || host.find_first_not_of("0123456789.") == host.npos)
+        return std::nullopt;
+    for (unsigned char c : host)
+        if (!(c == '-' || c == '.' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')))
+            return std::nullopt;
+    rule.name = host;
+    return rule;
+}
+
+enum How {
+    Reach, // to connect, or to send
+    LookUp, // only a name, for whatever port
+    Listen,
+};
+
+bool fits(const NetRule& rule, int port, How how) { return rule.port == kAnyPort || rule.port == port || how == LookUp; }
+
+// With `lock` held.
+bool addressAllowed(const Address& address, int port, How how)
+{
+    bool open = isPublic(address);
+    if (how != Listen && (resolved.contains({ address, port }) || resolved.contains({ address, kAnyPort })))
+        return true;
+    return std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) {
+        if (!fits(rule, port, how))
+            return false;
+        if (rule.kind == NetRule::Range)
+            return within(address, rule.address, rule.bits) || (how == Listen && rule.bits == 128 && isUnspecified(address) && isUnspecified(rule.address));
+        return rule.kind == NetRule::Public && open && how != Listen;
+    });
+}
+
+bool netAllowed(const Target& target, How how)
+{
+    if (target.host.empty() && how != Listen)
+        return false;
+    if (target.host.starts_with('/')) {
+        std::string path = target.host.find('\0') == target.host.npos ? target.host : "";
+        return !path.empty() && std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) { return rule.kind == NetRule::Unix && matches(rule.path, plain(path)); });
+    }
+    if (auto address = target.host.empty() ? Address { } : addressOf(target.host))
+        return addressAllowed(*address, target.port, how);
+    std::string name = nameOf(target.host);
+    return std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) {
+        if (!fits(rule, target.port, how))
+            return false;
+        if (rule.kind == NetRule::Name)
+            return name == rule.name;
+        if (how == Listen || isLocalName(name))
+            return false;
+        return rule.kind == NetRule::Public || (rule.kind == NetRule::Below && name.size() > rule.name.size() && name.ends_with(rule.name));
+    });
+}
+
 Rule ruleOf(const std::string& text)
 {
     // What comes after a star does not count.
@@ -98,13 +351,15 @@ bool matches(const Rule& rule, const std::string& path)
     return path.starts_with(rule.path) || (rule.path.ends_with('/') && path.size() + 1 == rule.path.size() && rule.path.starts_with(path));
 }
 
-bool allowed(int scope, const std::string* path)
+bool allowed(int scope, const std::string* path, How how = Reach)
 {
     std::lock_guard guard(lock);
     if (scope == kFileSystem)
         return whole[FileRead] && whole[FileWrite];
     if (whole[scope])
         return true;
+    if (scope == Net && path)
+        return netAllowed(targetOf(*path), how);
     if (scope > FileWrite || !path || path->find('\0') != path->npos)
         return false;
     std::string at = plain(*path);
@@ -116,6 +371,7 @@ struct Need {
     int scope;
     std::string on;
     bool all = false;
+    How how = Reach;
 };
 
 std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const std::string& data)
@@ -170,9 +426,36 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
         return { { ChildProcess, next() } };
     }
     case 60: case 61: // names of the network
-        return { { Net, path } };
+        return { { Net, path, false, LookUp } };
     }
     return { };
+}
+
+// The rule that would allow a target, or nothing. Whoever listens on port 0 gets any.
+std::string ruleFor(const std::string& on)
+{
+    Target target = targetOf(on);
+    if (!target.port)
+        target.port = kAnyPort;
+    std::string rule = shown(target);
+    return netRuleOf(rule) ? rule : "";
+}
+
+String textOf(const std::string& bytes) { return String::fromUTF8ReplacingInvalidSequences(byteCast<char8_t>(std::span(bytes))); }
+
+// What node:os and node:dns read for functions that need no permission of their own, or that for the network.
+bool tellsOfSystem(int64_t operation, const std::string& path, const std::string& data)
+{
+    static constexpr std::string_view kSystem[] = { "/proc/meminfo", "/proc/cpuinfo", "/proc/stat", "/proc/uptime", "/proc/loadavg", "/proc/self/status", "/proc/self/cgroup", "/proc/self/cmdline",
+        "/proc/sys/kernel/osrelease", "/proc/sys/kernel/version", "/proc/sys/kernel/hostname" };
+    if (operation != 1 && operation != 15 && !(operation == 20 && !(strtol(data.c_str(), nullptr, 10) & (O_ACCMODE | O_CREAT | O_TRUNC | O_APPEND))))
+        return false;
+    if (std::find(std::begin(kSystem), std::end(kSystem), path) != std::end(kSystem))
+        return true;
+    if (path.starts_with("/sys/fs/cgroup/") && path.find("..") == path.npos)
+        return true;
+    std::lock_guard guard(lock);
+    return (path == "/etc/resolv.conf" || path == "/etc/hosts") && (whole[Net] || !netRules.empty());
 }
 
 JSObject* refusal(JSGlobalObject* globalObject, const Need& need)
@@ -181,12 +464,13 @@ JSObject* refusal(JSGlobalObject* globalObject, const Need& need)
     const Known& scope = kScopes[need.scope];
     String message = need.scope == kFileSystem ? "fs.symlink API requires full fs.read and fs.write permissions."_str
         : need.all ? "This API needs --allow-fs-write=* with the permission model."_str
+        : need.scope == Net && !ruleFor(need.on).empty() ? makeString("Access to this API has been restricted. Use --allow-net to manage permissions: --allow-net="_s, textOf(ruleFor(need.on)), " allows this."_s)
                               : makeString("Access to this API has been restricted. Use "_s, scope.option, " to manage permissions."_s);
     JSObject* error = createError(globalObject, message);
     error->putDirect(vm, Identifier::fromString(vm, "code"_s), jsNontrivialString(vm, "ERR_ACCESS_DENIED"_s));
     if (!need.all) {
         error->putDirect(vm, Identifier::fromString(vm, "permission"_s), jsNontrivialString(vm, scope.name));
-        error->putDirect(vm, Identifier::fromString(vm, "resource"_s), jsString(vm, String::fromUTF8ReplacingInvalidSequences(byteCast<char8_t>(std::span(need.on)))));
+        error->putDirect(vm, Identifier::fromString(vm, "resource"_s), jsString(vm, textOf(need.on)));
     }
     return error;
 }
@@ -194,14 +478,14 @@ JSObject* refusal(JSGlobalObject* globalObject, const Need& need)
 // Tells node:diagnostics_channel, and answers the error if it may not be. It can throw, too.
 JSObject* check(JSGlobalObject* globalObject, const Need& need)
 {
-    if (allowed(need.scope, need.all ? nullptr : &need.on))
+    if (allowed(need.scope, need.all ? nullptr : &need.on, need.how))
         return nullptr;
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
     if (auto* tell = state().onRefused.get()) {
         MarkedArgumentBuffer arguments;
         arguments.append(jsNumber(need.scope));
-        arguments.append(jsString(vm, String::fromUTF8ReplacingInvalidSequences(byteCast<char8_t>(std::span(need.on)))));
+        arguments.append(jsString(vm, textOf(need.on)));
         call(globalObject, tell, arguments, "not a function"_s);
         RETURN_IF_EXCEPTION(scope, nullptr);
     }
@@ -217,11 +501,43 @@ JSObject* refused(JSGlobalObject* globalObject, Permission scope, const std::str
     return restricted() ? check(globalObject, { scope, on }) : nullptr;
 }
 
+// To listen at an address: as `listenOn` takes it, with a sign before it.
+JSObject* refusedListening(JSGlobalObject* globalObject, const std::string& host, int port)
+{
+    if (!restricted())
+        return nullptr;
+    // A socket that is there already is of no address that a rule could have.
+    if (host.starts_with('#'))
+        return check(globalObject, { Net, "" });
+    std::string at = host.starts_with('+') ? host.substr(1) : host;
+    if (!at.starts_with('/') && !at.starts_with('\x01'))
+        at = shown({ at.empty() ? "::" : at, port });
+    return check(globalObject, { Net, at, false, Listen });
+}
+
+JSObject* refusedDatagram(JSGlobalObject* globalObject, int call, const std::string& address, int port)
+{
+    enum { Bind = 2, Connect = 3, SendTo = 5, Adopt = 14 };
+    if (!restricted() || (call != Bind && call != Connect && call != SendTo && call != Adopt))
+        return nullptr;
+    // The system chooses the port of a socket that only sends, and one that is connected knows where to.
+    if ((call == Bind && !port) || (call == SendTo && address.empty())) {
+        std::lock_guard guard(lock);
+        if (!netRules.empty())
+            return nullptr;
+    }
+    if (call == Bind)
+        return refusedListening(globalObject, address, port);
+    return check(globalObject, { Net, call == Adopt || address.empty() ? "" : shown({ address, port }) });
+}
+
 JSObject* refusedFile(JSGlobalObject* globalObject, int64_t operation, const std::string& path, const std::string& data)
 {
     if (!restricted())
         return nullptr;
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    if (tellsOfSystem(operation, path, data))
+        return nullptr;
     for (auto& need : needsOfFile(operation, path, data)) {
         JSObject* error = check(globalObject, need);
         RETURN_IF_EXCEPTION(scope, nullptr);
@@ -245,7 +561,7 @@ JSObject* refusedOperation(JSGlobalObject* globalObject, int kind, int64_t numbe
         if (kind == Op::Fetch || number < 0)
             on = first.substr(std::min(end + 1, first.size())), on.resize(std::min(on.find('\0'), on.size()));
         else if (number)
-            on += ":" + std::to_string(number);
+            on = shown({ on, static_cast<int>(number) });
         return check(globalObject, { Net, on });
     }
     if (kind == kAdopt && number / 4 > 2) { // pipes, and what connects a program with its parent, are none of these
@@ -268,7 +584,10 @@ bool readPermissions(const std::vector<std::string>& options)
             std::string_view name { kScopes[i].option.characters(), kScopes[i].option.length() };
             if (option == name && i > FileWrite)
                 whole[i] = true;
-            else if (i <= FileWrite && option.starts_with(name) && option.substr(name.size()).starts_with('=')) {
+            else if (i == Net && option.starts_with("--allow-net=")) {
+                if (auto rule = netRuleOf(std::string(option.substr(12))))
+                    netRules.push_back(*rule);
+            } else if (i <= FileWrite && option.starts_with(name) && option.substr(name.size()).starts_with('=')) {
                 std::string path(option.substr(name.size() + 1));
                 if (path == "*")
                     whole[i] = true;
@@ -279,6 +598,8 @@ bool readPermissions(const std::vector<std::string>& options)
     }
     return mode != Off;
 }
+
+bool isNetRule(const std::string& text) { return netRuleOf(text).has_value(); }
 
 // The program itself, and what is loaded before it.
 void allowReading(const std::string& path)
@@ -299,6 +620,8 @@ void beginPermissions() { begun = true; }
 // __bao_permission(3, scope, resource): throws if it is not allowed
 // __bao_permission(4, tell): `tell(scope, resource)` hears of what is not allowed
 // __bao_permission(5): from now on it holds
+// __bao_permission(7, target): the error, if a connection was refused for the address that a name led to
+// __bao_permission(8, rule): whether `--allow-net=rule` still holds
 // __bao_permission(6, path): the bytes of a file, for who may use OpenSSL's stores; undefined if there is none
 JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -332,6 +655,18 @@ JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* c
             return JSValue::encode(jsUndefined());
         RELEASE_AND_RETURN(throwScope, JSValue::encode(bytesValue(globalObject, { std::istreambuf_iterator<char>(in), { } })));
     }
+    if (what == 7 || what == 8) {
+        std::string on = bytesOf(globalObject, callFrame->argument(1));
+        RETURN_IF_EXCEPTION(throwScope, { });
+        if (what == 7) {
+            if (refusedAddresses.load() <= 0)
+                return JSValue::encode(jsUndefined());
+            refusedAddresses--;
+            return JSValue::encode(refusal(globalObject, { Net, on }));
+        }
+        std::lock_guard guard(lock);
+        return JSValue::encode(jsBoolean(std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) { return rule.text == on; })));
+    }
     int scope = callFrame->argument(1).asInt32();
     if (scope < 0 || scope >= kCount)
         return JSValue::encode(jsBoolean(false));
@@ -344,6 +679,10 @@ JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* c
         std::lock_guard guard(lock);
         if (!given)
             whole[scope] = false;
+        if (scope == Net) {
+            std::erase_if(netRules, [&](auto& rule) { return !given || rule.text == on; });
+            resolved.clear();
+        }
         if (scope <= FileWrite) {
             if (!given)
                 rules[scope].clear();
@@ -352,11 +691,60 @@ JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* c
         }
         return JSValue::encode(jsUndefined());
     }
-    JSObject* error = refused(globalObject, static_cast<Permission>(scope), on);
+    JSObject* error = restricted() ? check(globalObject, { scope, on, false, LookUp }) : nullptr;
     RETURN_IF_EXCEPTION(throwScope, { });
     if (error)
         throwException(globalObject, throwScope, error);
     return JSValue::encode(jsUndefined());
 }
 
+}
+
+// ---- What the program is linked with in place of the system's functions (scripts/build.sh), so that no
+// connection of Eider's code goes to an address that no rule allows, whatever name led to it.
+
+using namespace bao;
+
+static bool limited()
+{
+    if (mode != Enforce || !restricted())
+        return false;
+    std::lock_guard guard(lock);
+    return !whole[Net];
+}
+
+extern "C" int __real_connect(int, const sockaddr*, socklen_t);
+extern "C" int __wrap_connect(int fd, const sockaddr* at, socklen_t size)
+{
+    if (limited()) {
+        if (auto to = addressOf(at)) {
+            std::unique_lock guard(lock);
+            if (!addressAllowed(to->first, to->second, Reach)) {
+                guard.unlock();
+                refusedAddresses++;
+                errno = EACCES;
+                return -1;
+            }
+        }
+    }
+    return __real_connect(fd, at, size);
+}
+
+extern "C" int __real_getaddrinfo(const char*, const char*, const addrinfo*, addrinfo**);
+extern "C" int __wrap_getaddrinfo(const char* name, const char* service, const addrinfo* hints, addrinfo** found)
+{
+    int error = __real_getaddrinfo(name, service, hints, found);
+    if (error || !name || !limited() || addressOf(std::string(name)))
+        return error;
+    std::string wanted = nameOf(name);
+    std::lock_guard guard(lock);
+    for (auto& rule : netRules) {
+        bool below = rule.kind == NetRule::Below && !isLocalName(wanted) && wanted.size() > rule.name.size() && wanted.ends_with(rule.name);
+        if (!below && !(rule.kind == NetRule::Name && rule.name == wanted))
+            continue;
+        for (addrinfo* one = *found; one; one = one->ai_next)
+            if (auto at = addressOf(one->ai_addr); at && (!below || isPublic(at->first)))
+                resolved.insert({ at->first, rule.port });
+    }
+    return 0;
 }

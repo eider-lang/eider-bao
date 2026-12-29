@@ -84,10 +84,10 @@ class WebSocket extends EventTarget {
     this.#id = ++lastOperation;
     connections.set(this.#id, (kind, bytes) => this.#told(kind, bytes));
     try { __bao_queue(this.#id, CONNECT, -1, [parsed.protocol === 'wss:' ? trustText({}) : '', parsed.href, ...protocols, ''].join('\0')); } catch (error) {
-      setTimeout(() => this.#told(TOLD.failed, __bao_encode(error.message)), 0);
+      setTimeout(() => this.#told(TOLD.failed, __bao_encode(error.message), error), 0);
     }
   }
-  #told(kind, bytes) {
+  #told(kind, bytes, error) {
     if (kind === TOLD.opened) {
       if (this.#closing) return dropConnection(this.#id);
       this.#protocol = latin1(bytes);
@@ -102,7 +102,7 @@ class WebSocket extends EventTarget {
       const failed = kind === TOLD.failed || this.#early, [code, reason] = failed ? [1006, ''] : readClose(bytes);
       if (failed || (code === 1006 && !this.#closing)) {
         const message = this.#early ? 'closed before the connection was open' : failed ? __bao_decode(bytes, false) : reason || 'the connection broke';
-        this.dispatchEvent(new ErrorEvent('error', { message, error: Object.assign(new Error(message), { code: codeOf(message) }) }));
+        this.dispatchEvent(new ErrorEvent('error', { message, error: error ?? internal.refusedAddress?.(codeOf(message), this.#url) ?? Object.assign(new Error(message), { code: codeOf(message) }) }));
       }
       const text = code === 1006 ? '' : reason;
       this.dispatchEvent(new CloseEvent('close', { code, reason: text, wasClean: code !== 1006 }));

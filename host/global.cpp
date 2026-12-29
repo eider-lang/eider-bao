@@ -1325,7 +1325,7 @@ JSC_DEFINE_HOST_FUNCTION(listenRaw, (JSGlobalObject* globalObject, CallFrame* ca
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     std::string host = bytesOf(globalObject, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, { });
-    if (JSObject* error = refused(globalObject, Net, host)) {
+    if (JSObject* error = refusedListening(globalObject, host, callFrame->argument(2).asInt32())) {
         throwException(globalObject, scope, error);
         return { };
     }
@@ -1356,14 +1356,12 @@ JSC_DEFINE_HOST_FUNCTION(udp, (JSGlobalObject* globalObject, CallFrame* callFram
         RETURN_IF_EXCEPTION(scope, { });
     }
     auto number = [&](int i) { JSValue v = callFrame->argument(i); return v.isNumber() ? static_cast<int64_t>(v.asNumber()) : 0; };
-    // Bind, Connect, SendTo and Adopt
-    if (int64_t what = number(0); what == 2 || what == 3 || what == 5 || what == 14) {
-    if (JSObject* error = refused(globalObject, Net, what == 14 ? "" : texts[0])) {
+    // What is sent comes before the address.
+    if (JSObject* error = refusedDatagram(globalObject, static_cast<int>(number(0)), texts[number(0) == 5], static_cast<int>(number(4)))) {
         throwException(globalObject, scope, error);
         return { };
     }
     RETURN_IF_EXCEPTION(scope, { });
-    }
     int64_t n = udpCall(static_cast<int>(number(0)), static_cast<int>(number(1)), texts[0], texts[1], number(4), number(5), answer);
     if (n < 0 || answer.empty())
         return JSValue::encode(jsNumber(static_cast<double>(n)));
@@ -1475,7 +1473,7 @@ JSC_DEFINE_HOST_FUNCTION(serve, (JSGlobalObject* globalObject, CallFrame* callFr
     auto scope = DECLARE_THROW_SCOPE(vm);
     std::string host = bytesOf(globalObject, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, { });
-    if (JSObject* error = refused(globalObject, Net, host)) {
+    if (JSObject* error = refusedListening(globalObject, host, callFrame->argument(2).asInt32())) {
         throwException(globalObject, scope, error);
         return { };
     }
@@ -1827,6 +1825,13 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
         return getcwd(path, sizeof path) ? JSValue::encode(jsString(vm, fromUTF8(path))) : JSValue::encode(jsUndefined());
     if (name == "eval"_s) // what the program is called that has no file
         return JSValue::encode(state().evalPath.empty() ? jsUndefined() : JSValue(jsString(vm, fromUTF8(state().evalPath))));
+    if (name == "user"_s) { // its line of /etc/passwd
+        passwd entry { }, *found = nullptr;
+        char text[4096];
+        if (getpwuid_r(getuid(), &entry, text, sizeof text, &found) || !found)
+            return JSValue::encode(jsUndefined());
+        return JSValue::encode(jsString(vm, fromUTF8(std::string(entry.pw_name) + "::" + std::to_string(entry.pw_uid) + ":" + std::to_string(entry.pw_gid) + "::" + entry.pw_dir + ":" + entry.pw_shell)));
+    }
     if (name == "env"_s)
         return JSValue::encode(jsString(vm, fromUTF8(state().envFiles)));
     if (name == "options"_s) {

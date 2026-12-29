@@ -155,7 +155,7 @@ Options
   --bench <pattern>...    Runs files of benchmarks that use node:bench, with its --bench-... options
   -r, --require <module>  Loads this module before the program; --import does the same
   --permission            The program may read, write, start and connect to only what these allow:
-                          --allow-fs-read=<path|*>, --allow-fs-write=<path|*>, --allow-net, --allow-child-process,
+                          --allow-fs-read=<path|*>, --allow-fs-write=<path|*>, --allow-net[=<host>], --allow-child-process,
                           --allow-worker. --permission-audit allows all and tells node:diagnostics_channel
   -C, --conditions <name> One more condition for the exports of packages
   --unhandled-rejections=<mode>   throw, strict, warn, none or warn-with-error-codes
@@ -193,7 +193,7 @@ static bool isNodeOption(std::string_view option)
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
         "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--conditions=", "--experimental-loader=", "--loader=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
-        "--allow-fs-read=", "--allow-fs-write=", "--disable-proto=", "--network-family-autoselection-attempt-timeout=",
+        "--allow-fs-read=", "--allow-fs-write=", "--allow-net=", "--disable-proto=", "--network-family-autoselection-attempt-timeout=",
         "--bench-name-pattern=", "--bench-samples=", "--bench-warmup=", "--bench-isolation=", "--bench-reporter=", "--bench-reporter-destination=",
         "--test-name-pattern=", "--test-skip-pattern=", "--test-reporter=", "--test-reporter-destination=", "--test-concurrency=", "--test-timeout=", "--test-isolation=",
         "--experimental-test-isolation=", "--test-shard=", "--test-random-seed=", "--test-global-setup=", "--test-rerun-failures=", "--experimental-test-tag-filter=",
@@ -581,7 +581,11 @@ int main(int argc, char** argv)
             fprintf(stderr, "%s: invalid mode passed to --disable-proto\n", called.c_str());
             return 12;
         }
-        if (option.starts_with("--allow-fs-") && std::none_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& one) { return one == "--permission" || one == "--experimental-permission" || one == "--permission-audit"; })) {
+        if (option.starts_with("--allow-net=") && !bao::isNetRule(option.substr(12))) {
+            fprintf(stderr, "%s: %s: not a host, address or range, with or without a port; give the option once for each\n", called.c_str(), option.c_str());
+            return 9;
+        }
+        if ((option.starts_with("--allow-fs-") || option.starts_with("--allow-net=")) && std::none_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& one) { return one == "--permission" || one == "--experimental-permission" || one == "--permission-audit"; })) {
             fprintf(stderr, "%s: --permission is required\n", called.c_str());
             return 1;
         }

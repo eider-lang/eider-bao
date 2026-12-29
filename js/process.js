@@ -405,7 +405,7 @@ const permission = permissionMode ? (() => {
   // A path, or bytes or a URL of one. What is no file is of no matter to the other scopes.
   const place = (scopes, reference) => {
     if (reference === undefined) return undefined;
-    if (reference instanceof URL) return scopes?.[0] < 2 ? requireBuiltin('url').fileURLToPath(reference) : '';
+    if (reference instanceof URL) return scopes?.[0] < 2 ? requireBuiltin('url').fileURLToPath(reference) : scopes?.[0] === 4 ? reference.href : '';
     if (reference instanceof Uint8Array) return reference;
     return checks.string(reference, 'reference');
   };
@@ -423,8 +423,11 @@ const permission = permissionMode ? (() => {
     const [, name, path] = /^--allow-([a-z-]+)(?:=(.*))?$/s.exec(option) ?? [];
     if (!name) return false;
     const scope = { 'fs-read': 0, 'fs-write': 1, 'child-process': 2, worker: 3, net: 4, addons: 5, wasi: 6, inspector: 7, 'openssl-store': 8, ffi: 9 }[name];
+    if (scope === 4 && path !== undefined) return __bao_permission(8, path);
     return scope !== undefined && __bao_permission(1, scope, path === '*' ? undefined : path?.replace(/\*.*$/s, ''));
   });
+  // The error for a connection to an address that is not allowed, which the system's one stands for.
+  internal.refusedAddress = (code, target) => (code === 'EACCES' && permissionMode === 1 ? __bao_permission(7, target) : undefined);
   internal.warnOfPermissions = () => {
     if (permissionMode !== 1) return;
     // Once the program has started, so that it can hear of them.
