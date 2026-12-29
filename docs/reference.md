@@ -54,6 +54,10 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `require.extensions` and `module._compile`, or with `module.registerHooks`, `module.register` and
   `--experimental-loader`; `--conditions` adds a condition for `exports`. Native addons
   (`.node`) do not load.
+- **Node's options.** Among them `--run <script>`, which starts a script of `package.json` without those before
+  and after it, `--watch-kill-signal`, `--disable-proto=delete|throw`, `--disallow-code-generation-from-strings` and
+  `--network-family-autoselection-attempt-timeout`. A context of `node:vm` keeps to its `codeGeneration`.
+  `Buffer()`, `url.parse` and `punycode` warn as in Node, but not when a package uses them.
 - **Web APIs.** `fetch` (also of `data:` and `blob:` URLs), `Request`, `Response`, `Headers`,
   `FormData`, `Blob`, `File`, `URL`, `URLSearchParams`, `URLPattern`, the streams with their byte
   streams, `CompressionStream`, `TextEncoder`, `TextDecoder` with all encodings of the web,

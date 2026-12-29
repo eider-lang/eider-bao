@@ -27,6 +27,7 @@ test-async-hooks-worker-asyncfn-terminate-1.js
 test-async-hooks-worker-asyncfn-terminate-2.js
 test-async-hooks-worker-asyncfn-terminate-3.js
 test-async-hooks-worker-asyncfn-terminate-4.js
+test-async-loader-hooks-called-with-expected-args.mjs
 test-async-loader-hooks-globalpreload-no-warning-with-initialize.mjs
 test-async-loader-hooks-globalpreload-warning.mjs
 test-async-loader-hooks-initialize-in-sequence.mjs
@@ -110,6 +111,7 @@ test-bench-run.js
 test-bench-stream.js
 test-bench-validation.js
 test-bench-yield-between-samples.js
+test-blob-file-backed.js
 test-blocklist-clone.js
 test-blocklist.js
 test-broadcastchannel-custom-inspect.js
@@ -122,6 +124,8 @@ test-buffer-bytelength.js
 test-buffer-compare-offset.js
 test-buffer-compare.js
 test-buffer-concat.js
+test-buffer-constructor-node-modules-paths.js
+test-buffer-constructor-node-modules.js
 test-buffer-copy.js
 test-buffer-equals.js
 test-buffer-failed-alloc-typed-arrays.js
@@ -273,6 +277,7 @@ test-child-process-stdout-flush-exit.js
 test-child-process-stdout-flush.js
 test-child-process-stdout-ipc.js
 test-child-process-uid-gid.js
+test-cli-bad-options.js
 test-cli-eval-event.js
 test-cli-options-precedence.js
 test-cli-permission-deny-fs.js
@@ -650,6 +655,8 @@ test-diagnostics-channel-udp.js
 test-diagnostics-channel-web-locks.js
 test-diagnostics-channel-worker-threads.js
 test-diff.js
+test-disable-proto-delete.js
+test-disable-proto-throw.js
 test-dns-cancel-reverse-lookup.js
 test-dns-channel-cancel-promise.js
 test-dns-channel-cancel.js
@@ -721,7 +728,9 @@ test-double-tls-client.js
 test-double-tls-server.js
 test-duplex-error.js
 test-emit-after-uncaught-exception.js
+test-env-var-no-warnings.js
 test-err-name-deprecation.js
+test-eval-disallow-code-generation-from-strings.js
 test-eval-strict-referenceerror.js
 test-eval.js
 test-event-capture-rejections.js
@@ -1943,6 +1952,7 @@ test-net-after-close.js
 test-net-allow-half-open-async-iter-destroy.js
 test-net-allow-half-open-async-iter.js
 test-net-allow-half-open.js
+test-net-autoselectfamily-attempt-timeout-cli-option.js
 test-net-autoselectfamily-attempt-timeout-default-value.js
 test-net-autoselectfamily-default.js
 test-net-autoselectfamily-ipv4first.js
@@ -2083,6 +2093,7 @@ test-next-tick-ordering.js
 test-next-tick-ordering2.js
 test-next-tick-when-exiting.js
 test-next-tick.js
+test-node-run.js
 test-os-constants-signals.js
 test-os-eol.js
 test-os-homedir-no-envvar.js
@@ -2272,6 +2283,8 @@ test-process-ppid.js
 test-process-prototype.js
 test-process-raw-debug.js
 test-process-really-exit.js
+test-process-redirect-warnings-env.js
+test-process-redirect-warnings.js
 test-process-ref-unref.js
 test-process-release.js
 test-process-remove-all-signal-listeners.js
@@ -2284,6 +2297,7 @@ test-process-umask-mask.js
 test-process-umask.js
 test-process-uptime.js
 test-process-warning.js
+test-process-warnings.mjs
 test-promise-handled-rejection-no-warning.js
 test-promise-unhandled-error-with-reading-file.js
 test-promise-unhandled-error.js
@@ -2296,6 +2310,7 @@ test-promise-unhandled-throw.js
 test-promise-unhandled-warn-no-hook.js
 test-promises-unhandled-proxy-rejections.js
 test-promises-unhandled-symbol-rejections.js
+test-punycode.js
 test-querystring-escape-two-byte.js
 test-querystring-escape.js
 test-querystring-maxKeys-non-finite.js
@@ -2957,6 +2972,7 @@ test-url-format-invalid-input.js
 test-url-format-whatwg.js
 test-url-format.js
 test-url-invalid-file-url-path-input.js
+test-url-parse-deprecation.js
 test-url-parse-format.js
 test-url-parse-invalid-input.js
 test-url-parse-query.js
@@ -2989,6 +3005,7 @@ test-v8-global-setter.js
 test-vm-access-process-env.js
 test-vm-api-handles-getter-errors.js
 test-vm-attributes-property-not-on-sandbox.js
+test-vm-codegen.js
 test-vm-context-async-script.js
 test-vm-context-dont-contextify.js
 test-vm-context-property-forwarding.js
@@ -3043,6 +3060,8 @@ test-warn-tls-common-deprecation.js
 test-warn-tls-wrap-deprecation.js
 test-wasm.mjs
 test-watch-mode-kill-signal-default.mjs
+test-watch-mode-kill-signal-invalid.mjs
+test-watch-mode-kill-signal-override.mjs
 test-web-locks-query.js
 test-webcrypto-aead-decrypt-detached-buffer.js
 test-webcrypto-aes-gcm-iv-length.js

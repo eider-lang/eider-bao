@@ -368,9 +368,11 @@ JSPromise* GlobalObject::importModule(JSGlobalObject* globalObject, JSModuleLoad
         throwException(globalObject, scope, codedError(globalObject, createTypeError(globalObject, "A dynamic import callback was not specified."_s), "ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING"_s));
         return rejected();
     }
+    state().importsJSON = parameters && parameters->type() == ScriptFetchParameters::Type::JSON; // for hookResolve
     // A script of another context gets the program's modules.
     auto* result = JSC::importModule(reinterpret_cast<JSGlobalObject*>(state().global), Identifier::fromString(vm, specifier),
         Identifier::fromString(vm, origin.url().string()), WTF::move(parameters), nullptr, deferred);
+    state().importsJSON = false;
     if (scope.exception()) [[unlikely]]
         return rejected();
     return result;
@@ -434,6 +436,7 @@ Identifier GlobalObject::resolve(JSGlobalObject* globalObject, JSModuleLoader*, 
         MarkedArgumentBuffer arguments;
         arguments.append(jsString(vm, String(key.impl())));
         arguments.append(referrer.isNull() ? jsUndefined() : JSValue(jsString(vm, referrer)));
+        arguments.append(jsBoolean(state().importsJSON));
         JSValue answer = call(globalObject, hook, arguments, "not a function"_s);
         RETURN_IF_EXCEPTION(scope, { });
         state().hookAnswer = answer.toWTFString(globalObject);
@@ -543,6 +546,14 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
 
     const std::string& bytes = state().result;
     String source = String::fromUTF8ReplacingInvalidSequences(std::span { reinterpret_cast<const char8_t*>(bytes.data()), bytes.size() });
+    if (auto* hook = state().hookSource.get(); hook && !json && source.contains("with"_s)) {
+        // The engine does not tell `resolve` of the attributes of an import: it is to hear them from the text.
+        MarkedArgumentBuffer arguments;
+        arguments.append(jsString(vm, moduleKey));
+        arguments.append(jsString(vm, source));
+        call(globalObject, hook, arguments, "not a function"_s);
+        RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
+    }
     if (json) {
         // The engine's own error does not say which file.
         String wrong = jsonError(globalObject, source);
@@ -676,7 +687,7 @@ JSC_DEFINE_HOST_FUNCTION(onMetaResolve, (JSGlobalObject* globalObject, CallFrame
     return JSValue::encode(jsUndefined());
 }
 
-// __bao_on_hooks(resolve, load): what module.registerHooks and module.register ask for (js/bao/hooks.js), or
+// __bao_on_hooks(resolve, load, source): what module.registerHooks and module.register ask for (js/bao/hooks.js), or
 // nothing any more
 JSC_DEFINE_HOST_FUNCTION(onHooks, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -684,9 +695,11 @@ JSC_DEFINE_HOST_FUNCTION(onHooks, (JSGlobalObject* globalObject, CallFrame* call
     if (callFrame->argument(0).isObject()) {
         state().hookResolve.set(vm, asObject(callFrame->argument(0)));
         state().hookLoad.set(vm, asObject(callFrame->argument(1)));
+        state().hookSource.set(vm, asObject(callFrame->argument(2)));
     } else {
         state().hookResolve.clear();
         state().hookLoad.clear();
+        state().hookSource.clear();
     }
     return JSValue::encode(jsUndefined());
 }

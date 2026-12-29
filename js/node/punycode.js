@@ -74,6 +74,7 @@ const encode = (text) => {
   }
   return out;
 };
+globalThis.__bao_internal.deprecate('DEP0040', 'The `punycode` module is deprecated. Please use a userland alternative instead.', true);
 module.exports = {
   version: '2.1.0', ucs2, decode, encode,
   toASCII: (domain) => eachLabel(domain, (label) => (/[^\0-\x7f]/.test(label) ? `xn--${encode(label)}` : label)),

@@ -103,8 +103,8 @@ const usualText = (url, { format, importAttributes }, asText) => {
   return { __proto__: null, format: format ?? kindOf(url), responseURL: url, source: asText ? internal.toText(source) : source };
 };
 
-const place = (specifier, parentURL, conditions, last) => {
-  const context = { parentURL, importAttributes: { __proto__: null }, conditions: [...conditions] };
+const place = (specifier, parentURL, conditions, last, attributes) => {
+  const context = { parentURL, importAttributes: { __proto__: null, ...attributes }, conditions: [...conditions] };
   return resolvers.length ? chain(resolvers, 'resolve', last, checkedPlace, context)(specifier, context) : last(specifier, context);
 };
 // The text of a module and what it is; undefined if both are as the file has them.
@@ -126,10 +126,14 @@ const unknown = (format, url) => check.make(RangeError, 'ERR_UNKNOWN_MODULE_FORM
 const ready = new Map(); // modules that `require` has asked the hooks for already
 // An import that no hook ever answers is a promise that nothing settles, and the program goes on.
 const NEVER = 'bao:never', orNever = (run, never) => { try { return run(); } catch (error) { if (error?.code === 'ERR_ASYNC_LOADER_REQUEST_NEVER_SETTLED') return never; throw error; } };
-const importPlace = (specifier, parent) => {
+// The attributes in the modules that were loaded, until their imports are resolved.
+const attributesIn = new Map();
+const importSource = (url, text) => { const found = require('bao:code').importAttributes(text); if (found.size) attributesIn.set(url, found); };
+const importPlace = (specifier, parent, json) => {
+  const attributes = json ? { type: 'json' } : attributesIn.get(parent)?.get(specifier);
   if (parent === undefined && specifier.endsWith('/[eval].tsx')) return __bao_resolve_key(specifier);
   if (parent === undefined && !specifier.includes(':')) specifier = pathToFileURL(specifier).href; // the program itself
-  const { url, format } = orNever(() => place(specifier, parent, conditionsNow(IMPORT), others?.resolve ?? usualPlace), { url: NEVER });
+  const { url, format } = orNever(() => place(specifier, parent, conditionsNow(IMPORT), others?.resolve ?? usualPlace, attributes), { url: NEVER });
   if (format) formats.set(url, format); else formats.delete(url);
   if (url.startsWith('node:') || URL.canParse(url)) return url;
   throw check.make(TypeError, 'ERR_INVALID_RETURN_PROPERTY_VALUE', `Expected a URL string to be returned for the "url" from the "resolve" hook but got type string ('${url}').`);
@@ -192,7 +196,7 @@ const requireText = (url, format, parent) => {
 const update = () => {
   if (resolvers.length || loaders.length || others) {
     internal.moduleHooks ??= { place: requirePlace, text: requireText, ready, strip, unknown };
-    __bao_on_hooks(importPlace, importText);
+    __bao_on_hooks(importPlace, importText, importSource);
   } else {
     internal.moduleHooks = undefined;
     __bao_on_hooks();

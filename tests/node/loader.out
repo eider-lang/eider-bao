@@ -13,3 +13,4 @@ null 1 fs null true
 false
 changed
 true true
+with.mjs undefined, data.json json, data.json?b json, node:fs undefined, data.json?c json

@@ -52,7 +52,7 @@ const contextOptions = (options) => {
     for (const kind of ['strings', 'wasm']) if (contextCodeGeneration[kind] !== undefined) check.boolean(contextCodeGeneration[kind], `options.contextCodeGeneration.${kind}`);
   }
   if (microtaskMode !== undefined) check.string(microtaskMode, 'options.microtaskMode');
-  return { microtaskMode };
+  return { microtaskMode, codeGeneration: contextCodeGeneration };
 };
 
 class Script {
@@ -77,6 +77,7 @@ function createContext(context = {}, options = {}) {
   if (context === DONT_CONTEXTIFY) {
     const global = make(), seen = run(global, 'globalThis', '', 0, 0); // what its scripts have for `globalThis`
     contexts.set(seen, global);
+    internal.limitGlobal(global, seen);
     return seen;
   }
   if (isContext(context)) return context;
@@ -89,7 +90,9 @@ function createContext(context = {}, options = {}) {
     for (const kind of ['strings', 'wasm']) if (codeGeneration[kind] !== undefined) check.boolean(codeGeneration[kind], `options.codeGeneration.${kind}`);
   }
   check.oneOf(microtaskMode, 'options.microtaskMode', ['afterEvaluate', undefined]);
-  contexts.set(context, make(context));
+  const global = make(context);
+  contexts.set(context, global);
+  internal.limitGlobal(global, run(global, 'globalThis', '', 0, 0), codeGeneration);
   return context;
 }
 function isContext(context) { check.object(context, 'object', ANY); return contexts.has(context); }

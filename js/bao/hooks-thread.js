@@ -25,6 +25,8 @@ const ask = (what, data, transfer = []) => {
   return value;
 };
 const contextOf = (what, { conditions, importAttributes, parentURL, format }) => (what === 'load' ? { format, importAttributes: { ...importAttributes } } : { conditions, importAttributes: { ...importAttributes }, parentURL });
+// `importAssertions` is the old name of the attributes.
+const withAlias = (context) => Object.defineProperty(context, 'importAssertions', { get() { return this.importAttributes; }, set(value) { this.importAttributes = value; }, configurable: true });
 
 const register = (specifier, parentURL, options) => {
   if (serving) throw check.make(Error, 'ERR_METHOD_NOT_IMPLEMENTED', 'module.register() cannot be called from the thread of the hooks');
@@ -85,7 +87,7 @@ if (serving) {
       }
       let went = false;
       const next = step(i - 1);
-      const result = await (0, hook.run)(what, { ...context }, (...args) => { went = true; return next(...args); });
+      const result = await (0, hook.run)(what, withAlias({ ...context }), (...args) => { went = true; return next(...args); });
       if (result === null || typeof result !== 'object') throw check.make(TypeError, 'ERR_INVALID_RETURN_VALUE', `Expected an object to be returned from the ${say(hook)} function"${check.received(result).replace(' Received', ' but got')}.`);
       if (!went && result.shortCircuit !== true) throw check.make(Error, 'ERR_LOADER_CHAIN_INCOMPLETE', `${say(hook)} function" did not call the next hook in its chain and did not explicitly signal a short circuit. If this is intentional, include \`shortCircuit: true\` in the hook's return.`);
       return result;

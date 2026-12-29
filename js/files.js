@@ -45,7 +45,16 @@ class PathBlob extends Blob {
   async bytes() { this.#check(); return this.#size ? fileOp('part', this.#path, `${this.#from} ${this.#size}`) : new Uint8Array(0); }
   async arrayBuffer() { return (await this.bytes()).buffer; }
   async text() { return new TextDecoder().decode(await this.bytes()); }
-  stream() { return new ReadableStream({ type: 'bytes', pull: async (controller) => { const all = await this.bytes(); if (all.length) controller.enqueue(all); controller.close(); } }); }
+  // A piece at a time, however long the file is.
+  stream() {
+    let at = 0;
+    return new ReadableStream({ type: 'bytes', pull: async (controller) => {
+      this.#check();
+      const size = Math.min(BLOCK, this.#size - at);
+      if (size) controller.enqueue(await fileOp('part', this.#path, `${this.#from + at} ${size}`));
+      if ((at += size) >= this.#size) controller.close();
+    } });
+  }
   slice(start = 0, end = this.#size, type = '') {
     const place = (at) => { at = Math.trunc(Number(at)) || 0; return at < 0 ? Math.max(0, this.#size + at) : Math.min(at, this.#size); }, from = place(start);
     return new PathBlob(this.#path, `${type}`, Math.max(0, place(end) - from), this.#same, this.#from + from);
@@ -53,6 +62,7 @@ class PathBlob extends Blob {
 }
 Object.defineProperty(PathBlob, 'name', { value: 'Blob' });
 Object.defineProperty(PathBlob.prototype, 'constructor', { value: Blob });
+internal.isFileBlob = (value) => value instanceof PathBlob;
 internal.fileBlob = (path, type, size, same) => new PathBlob(path, type, size, same);
 
 // A file that is read when its content is asked for. With `from` and `to`, a part of it.

@@ -505,11 +505,39 @@ signalled = (number) => {
 
 // What the options of Node's (host/main.cpp) say of warnings and rejections.
 let rejections = 'throw', warningsFile;
-const quiet = new Set();
+const quiet = new Set(), hinted = new Set();
 const isQuiet = ({ name, code }) => process.env.NODE_NO_WARNINGS === '1' || quiet.has('all') || quiet.has(name) || (code !== undefined && quiet.has(code));
 const tellWarning = (text) => {
   if (warningsFile) try { return void requireBuiltin('fs').appendFileSync(warningsFile, text); } catch { warningsFile = undefined; /* so it is told here */ }
   internal.write(2, text);
+};
+// A function that programs should not use any more. Packages may: the user could not change them.
+const deprecated = new Set();
+let looks = 0;
+internal.deprecate = (code, message, unknown = false) => {
+  if (deprecated.has(code) || process.noDeprecation || looks > 10000) return;
+  if (!nodeOptions.includes('--pending-deprecation') && env.NODE_PENDING_DEPRECATION !== '1') {
+    looks++;
+    const { stackTraceLimit } = Error;
+    Error.stackTraceLimit = 100;
+    const stack = String(new Error().stack);
+    Error.stackTraceLimit = stackTraceLimit;
+    const caller = stack.split('\n').find((line) => !/@(?:bao|node):|\[native code\]$|^(?:\w* )*$|^[\w.#]*@?$/.test(line));
+    if (caller === undefined ? unknown : /[/\\]node_modules[/\\]/.test(caller)) return;
+  }
+  deprecated.add(code);
+  process.emitWarning(message, 'DeprecationWarning', code);
+};
+// --disable-proto and --disallow-code-generation-from-strings, for the program and for contexts of node:vm.
+const limitGlobal = internal.limitGlobal = (global, { Object: Own }, { strings, wasm } = {}) => {
+  if (nodeOptions.includes('--disallow-code-generation-from-strings')) strings = false;
+  if (strings === false || wasm === false) __bao_vm_limit(global, strings, wasm);
+  const proto = optionOf(nodeOptions, '--disable-proto');
+  if (proto === 'delete') delete Own.prototype.__proto__;
+  else if (proto === 'throw') {
+    const refuse = () => { throw checks.make(Error, 'ERR_PROTO_ACCESS', 'Accessing Object.prototype.__proto__ has been disallowed with --disable-proto=throw'); };
+    Object.defineProperty(Own.prototype, '__proto__', { get: refuse, set: refuse, enumerable: false, configurable: false });
+  }
 };
 const applyOptions = (options) => {
   for (const option of options) {
@@ -522,6 +550,7 @@ const applyOptions = (options) => {
     else if (option.startsWith('--disable-warning=')) quiet.add(option.slice(18));
     else if (/^--expose[-_]gc$/.test(option)) Object.defineProperty(globalThis, 'gc', { value: () => { __bao_collect(); }, writable: true, configurable: true });
   }
+  limitGlobal(undefined, globalThis);
   rejections = optionOf(options, '--unhandled-rejections') ?? rejections;
   warningsFile = optionOf(options, '--redirect-warnings') ?? (env.NODE_REDIRECT_WARNINGS || undefined);
   const limit = Number(optionOf(options, '--stack-trace-limit') ?? optionOf(options, '--stack_trace_limit'));
@@ -833,7 +862,12 @@ const process = {
       if (process.throwDeprecation) return void process.nextTick(() => { throw warning; });
     }
     process.nextTick(() => {
-      if (!isQuiet(warning)) tellWarning(`(bao) ${warning.code ? `[${warning.code}] ` : ''}${(process.traceProcessWarnings || (process.traceDeprecation && warning.name === 'DeprecationWarning')) && warning.stack ? `${warning.name}: ${warning.message}\n${warning.stack}` : typeof warning.toString === 'function' ? warning : Error.prototype.toString.call(warning)}${typeof warning.detail === 'string' ? `\n${warning.detail}` : ''}\n`);
+      if (!isQuiet(warning)) {
+        // The first says how to find where it came from.
+        const old = warning.name === 'DeprecationWarning', hint = process.traceProcessWarnings || (old && process.traceDeprecation) || hinted.has(old) ? '' : `(Use \`bao --trace-${old ? 'deprecation' : 'warnings'} ...\` to show where the warning was created)\n`;
+        if (hint) hinted.add(old);
+        tellWarning(`(node:${process.pid}) ${warning.code ? `[${warning.code}] ` : ''}${(process.traceProcessWarnings || (process.traceDeprecation && warning.name === 'DeprecationWarning')) && warning.stack ? `${warning.name}: ${warning.message}\n${warning.stack}` : typeof warning.toString === 'function' ? warning : Error.prototype.toString.call(warning)}${typeof warning.detail === 'string' ? `\n${warning.detail}` : ''}\n` + hint);
+      }
       process.emit('warning', warning);
     });
   },

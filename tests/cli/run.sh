@@ -13,7 +13,7 @@ failed=0
 check() { if [ "$2" != "$3" ]; then printf 'FAIL cli: %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3"; failed=1; fi; }
 
 check "--version" 0 "$("$bao" --version > /dev/null; echo $?)"
-check "an unknown option" "error: unknown option --nope 2" "$("$bao" --nope 2>&1 > /dev/null | head -1) $("$bao" --nope 2> /dev/null; echo $?)"
+check "an unknown option" "error: unknown option --nope 9" "$("$bao" --nope 2>&1 > /dev/null | head -1) $("$bao" --nope 2> /dev/null; echo $?)"
 check "--print with statements" 5 "$("$bao" -p 'let a: number = 2; const { EOL } = require("os"); a + 3;')"
 check "--print with a promise" "Promise { <pending> } 4" "$(echo $("$bao" -p 'setTimeout(process.exit, 10, 4); new Promise(() => {})'; echo $?))"
 check "--print" 3 "$("$bao" -p '(1 as number) + 2')"
@@ -36,9 +36,9 @@ check "--check" "0  1" "$("$bao" --check "$tmp/good.cts" > /dev/null 2>&1; echo 
 for mode in throw:1 strict:1 warn:0 none:0 warn-with-error-codes:1; do
   check "--unhandled-rejections=${mode%:*}" "${mode#*:}" "$("$bao" --unhandled-rejections="${mode%:*}" -e 'Promise.reject(new Error("x"))' > /dev/null 2>&1; echo $?)"
 done
-check "--unhandled-rejections of another kind" 2 "$("$bao" --unhandled-rejections=no -e 1 2> /dev/null; echo $?)"
+check "--unhandled-rejections of another kind" 9 "$("$bao" --unhandled-rejections=no -e 1 2> /dev/null; echo $?)"
 check "--no-warnings" "" "$("$bao" --no-warnings -e 'process.emitWarning("x")' 2>&1)"
-check "--disable-warning" "(bao) [B] Warning: y" "$("$bao" --disable-warning=A -e 'process.emitWarning("x", { code: "A" }); process.emitWarning("y", { code: "B" })' 2>&1)"
+check "--disable-warning" "(node:N) [B] Warning: y" "$("$bao" --disable-warning=A -e 'process.emitWarning("x", { code: "A" }); process.emitWarning("y", { code: "B" })' 2>&1 | sed -E 's/:[0-9]+/:N/; /^\(Use/d')"
 check "--expose-gc" function "$("$bao" --expose-gc -p 'typeof gc')"
 check "--interactive" $'Welcome to bao\nType ".help" for more information.\n> undefined\n> \'/\'\n> 5\n> undefined\n> 5\n> \'object\'\n> ' "$(printf 'import { sep } from "path"\nsep\nlet n: number = await 5; n\nvar process = 1, Buffer = 2, URL = 3\nearly\ntypeof require("http")\n' | "$bao" -i -e 'globalThis.early = 5' | sed 's/ v[0-9.]*$//')"
 check "a script with pre and post" $'$ echo pre $npm_lifecycle_event\npre prehello\n$ echo hello \'a b\' \'it\'\\\'\'s\'\nhello a b it\'s\n$ echo post $npm_package_name $npm_package_version\npost cli-test 1.2.3' "$("$bao" run hello 'a b' "it's" 2>&1)"

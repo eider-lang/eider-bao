@@ -5,7 +5,8 @@ const { channel, tracingChannel } = require('diagnostics_channel');
 const told = { client: channel('net.client.socket'), server: channel('net.server.socket'), listen: tracingChannel('net.server.listen') };
 const { connections, sendPiece, askMore, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, codeOf, nextId, splitAddress, http: host, check, timed, callable, context, isRefusal } = globalThis.__bao_internal;
 
-let selects = true, attempt = 500; // whether to try all addresses of a name, and how long each has
+const optionOf = (name) => process.execArgv.findLast((option) => option.startsWith(`--${name}`))?.slice(name.length + 3);
+let selects = !process.execArgv.includes('--no-network-family-autoselection'), attempt = Math.max(Number(optionOf('network-family-autoselection-attempt-timeout')) || 500, 10); // whether to try all addresses of a name, and how long each has
 const ADOPT = 22; // core/loop.ei
 const NAME = 7; // host/udp.cpp
 const HINTS = 32 | 16 | 8; // of node:dns

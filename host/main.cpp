@@ -171,7 +171,7 @@ Options
 [[noreturn]] static void misuse(const std::string& why)
 {
     fprintf(stderr, "error: %s\n\n%s", why.c_str(), kUsage);
-    bao::finish(2);
+    bao::finish(9); // as Node does
 }
 
 // Options of Node's that the prelude reads (js/process.js), and those that bao has no need of: what they
@@ -188,11 +188,12 @@ static bool isNodeOption(std::string_view option)
         "--permission", "--experimental-permission", "--permission-audit", "--allow-child-process", "--allow-worker", "--allow-net", "--allow-addons", "--allow-wasi", "--allow-inspector", "--allow-openssl-store", "--allow-ffi",
         "--experimental-bench", "--test-only", "--test-forbid-only", "--no-test-forbid-only", "--test-force-exit", "--test-update-snapshots", "--test-randomize",
         "--tls-min-v1.0", "--tls-min-v1.1", "--tls-min-v1.2", "--tls-min-v1.3", "--tls-max-v1.2", "--tls-max-v1.3", "--trace-tls",
+        "--disallow-code-generation-from-strings", "--network-family-autoselection", "--no-network-family-autoselection",
     };
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
         "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--conditions=", "--experimental-loader=", "--loader=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
-        "--allow-fs-read=", "--allow-fs-write=",
+        "--allow-fs-read=", "--allow-fs-write=", "--disable-proto=", "--network-family-autoselection-attempt-timeout=",
         "--bench-name-pattern=", "--bench-samples=", "--bench-warmup=", "--bench-isolation=", "--bench-reporter=", "--bench-reporter-destination=",
         "--test-name-pattern=", "--test-skip-pattern=", "--test-reporter=", "--test-reporter-destination=", "--test-concurrency=", "--test-timeout=", "--test-isolation=",
         "--experimental-test-isolation=", "--test-shard=", "--test-random-seed=", "--test-global-setup=", "--test-rerun-failures=", "--experimental-test-tag-filter=",
@@ -507,6 +508,23 @@ int main(int argc, char** argv)
             at++;
             break;
         }
+        // `node --run name -- arguments`: `bao run`, but quiet and without the scripts before and after it.
+        if (option == "--run" || option.starts_with("--run=")) {
+            // Without a name it lists them.
+            std::string name = option != "--run" ? option.substr(6) : at + 1 < arguments.size() && !arguments[at + 1].starts_with('-') ? arguments[++at] : "";
+            auto rest = std::find(arguments.begin() + static_cast<ptrdiff_t>(at), arguments.end(), "--");
+            bao::runAsNode(name, { rest == arguments.end() ? rest : rest + 1, arguments.end() });
+        }
+        if (option == "--watch-kill-signal" || option.starts_with("--watch-kill-signal=")) {
+            if (option == "--watch-kill-signal" && at + 1 == arguments.size())
+                misuse(option + " needs a signal");
+            std::string name = option == "--watch-kill-signal" ? arguments[++at] : option.substr(20);
+            if (!bao::setWatchSignal(name)) {
+                fprintf(stderr, "TypeError [ERR_UNKNOWN_SIGNAL]: Unknown signal: %s\n", name.c_str());
+                return 1;
+            }
+            continue;
+        }
         if (bench && option.starts_with("--watch"))
             watch = true;
         else if (option == "--bench") {
@@ -558,6 +576,16 @@ int main(int argc, char** argv)
             misuse("unknown option " + option);
     }
     readEnvironmentOptions();
+    for (auto& option : bao::nodeOptions) {
+        if (option.starts_with("--disable-proto=") && option != "--disable-proto=delete" && option != "--disable-proto=throw") {
+            fprintf(stderr, "%s: invalid mode passed to --disable-proto\n", called.c_str());
+            return 12;
+        }
+        if (option.starts_with("--allow-fs-") && std::none_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& one) { return one == "--permission" || one == "--experimental-permission" || one == "--permission-audit"; })) {
+            fprintf(stderr, "%s: --permission is required\n", called.c_str());
+            return 1;
+        }
+    }
     for (auto& option : bao::nodeOptions)
         if (option == "--experimental-test-tag-filter=") {
             fprintf(stderr, "%s: %s requires an argument\n", called.c_str(), option.c_str());

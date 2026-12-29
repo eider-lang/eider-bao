@@ -223,7 +223,7 @@ __bao_on_timer((id) => (id < 0 ? signalled(-id) : waiting.get(id)?.fire()));
 globalThis.setTimeout = addTimer('setTimeout', false);
 globalThis.setInterval = addTimer('setInterval', true);
 globalThis.clearTimeout = clearTimer;
-globalThis.clearInterval = clearTimer;
+globalThis.clearInterval = (timer) => clearTimer(timer);
 globalThis.setImmediate = (callback, ...args) => {
   callable('setImmediate', callback);
   return new Immediate(callback, args);
@@ -232,10 +232,12 @@ globalThis.clearImmediate = (immediate) => {
   if (immediate instanceof Immediate) immediate.close();
 };
 
+for (const name of ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'setImmediate', 'clearImmediate']) Object.defineProperty(globalThis[name], 'name', { value: name, configurable: true });
+
 const settled = Promise.resolve(), then = Function.prototype.call.bind(Promise.prototype.then);
-globalThis.queueMicrotask = (callback) => {
+globalThis.queueMicrotask = { queueMicrotask(callback) {
   callable('queueMicrotask', callback);
   then(settled, () => {
     try { callback(); } catch (error) { uncaught(error); }
   });
-};
+} }.queueMicrotask;

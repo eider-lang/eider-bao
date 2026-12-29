@@ -59,5 +59,13 @@ import('os').then(({ default: same }) => {
     same.hostname = hostname;
     Module.syncBuiltinESMExports();
     console.log(names.name() === hostname(), keep === same.EOL);
+  }).then(async () => {
+    // The hooks hear of the attributes of an import, however it is written.
+    write('data.json', '{"a":1}');
+    const text = write('with.mjs', 'import a from "./data.json" with { type: "json" }; export { default as b } from "./data.json?b" with { "type": "json" }; export const c = import("./data.json?c", { with: { type: "json" } }); import "node:fs";');
+    const heard = [], hooks = Module.registerHooks({ resolve(name, context, next) { heard.push(`${name.split('/').pop()} ${context.importAttributes.type}`); return next(name, context); } });
+    await (await import(text)).c;
+    hooks.deregister();
+    console.log(heard.join(', '));
   });
 });

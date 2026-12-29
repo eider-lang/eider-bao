@@ -258,6 +258,9 @@ const format = (url, options) => {
   return options?.unicode ? copy.href.replace(copy.hostname, () => domainToUnicode(copy.hostname)) : copy.href;
 };
 module.exports = {
-  Url, parse, resolve: (from, to) => parse(from, false, true).resolve(to), resolveObject: (from, to) => (from ? parse(from, false, true).resolveObject(to) : to), format,
+  Url, parse: function urlParse(text, query, slashesHost) {
+    globalThis.__bao_internal.deprecate('DEP0169', '`url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.');
+    return parse(text, query, slashesHost);
+  }, resolve: (from, to) => parse(from, false, true).resolve(to), resolveObject: (from, to) => (from ? parse(from, false, true).resolveObject(to) : to), format,
   URL, URLPattern: globalThis.URLPattern, URLSearchParams, domainToASCII, domainToUnicode, pathToFileURL, fileURLToPath, fileURLToPathBuffer, urlToHttpOptions,
 };

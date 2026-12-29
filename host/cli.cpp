@@ -178,6 +178,62 @@ bool runScript(const std::string& name, const std::vector<std::string>& argument
     finish(0);
 }
 
+void runAsNode(const std::string& name, const std::vector<std::string>& arguments)
+{
+    char here[4096];
+    std::string folder = getcwd(here, sizeof here) ? here : "", package = folder;
+    while (!package.empty() && access((package + "/package.json").c_str(), F_OK))
+        package.resize(package.rfind('/'));
+    if (package.empty() && access("/package.json", F_OK)) {
+        fprintf(stderr, "Can't find package.json for directory %s\n", folder.c_str());
+        finish(1);
+    }
+    std::string file = package + "/package.json";
+    Scripts all;
+    if (eider_find_script("") > 1) {
+        fprintf(stderr, "Can't parse %s: %s\n", file.c_str(), state().result.c_str());
+        finish(1);
+    }
+    findScripts("", all);
+    if (all.steps.empty()) {
+        fprintf(stderr, "Can't find \"scripts\" field in %s\n", file.c_str());
+        finish(1);
+    }
+    auto found = std::find_if(all.steps.begin(), all.steps.end(), [&](auto& step) { return step.first == name; });
+    if (found == all.steps.end()) {
+        if (!name.empty())
+            fprintf(stderr, "Missing script: \"%s\" for %s\n\n", name.c_str(), file.c_str());
+        fprintf(stderr, "Available scripts are:\n");
+        for (auto& [other, command] : all.steps)
+            fprintf(stderr, "  %s: %s\n", other.c_str(), command.c_str());
+        finish(name.empty() ? 9 : 1);
+    }
+    // The folders of commands that are there, up to the one of package.json.
+    std::string command = found->second, path = environment("PATH"), search;
+    for (std::string at = folder;; at.resize(at.rfind('/'))) {
+        if (std::string bins = at + "/node_modules/.bin"; !access(bins.c_str(), F_OK))
+            search += bins + ":";
+        if (at == package || at.empty())
+            break;
+    }
+    search += path;
+    for (auto& argument : arguments)
+        command += " " + quoted(argument);
+    // Scripts say `node`; without one that is this program.
+    if (!onPath("node", search)) {
+        if (std::string directory = nodeDirectory(ownPath()); !directory.empty())
+            search += ":" + directory;
+    }
+    setenv("PATH", search.c_str(), 1);
+    setenv("NODE_RUN_SCRIPT_NAME", name.c_str(), 1);
+    setenv("NODE_RUN_PACKAGE_JSON_PATH", file.c_str(), 1);
+    if (chdir(all.directory.c_str())) {
+        perror(all.directory.c_str());
+        finish(1);
+    }
+    execute("/bin/sh", { "/bin/sh", "-c", command });
+}
+
 void listScripts()
 {
     Scripts found;
@@ -220,6 +276,17 @@ static Seen look(const std::string& path)
 }
 
 static volatile sig_atomic_t stopping = 0;
+static int watchSignal = SIGTERM; // what tells a program to end when a file has changed
+
+bool setWatchSignal(const std::string& name)
+{
+    for (int number = 1; number < NSIG; number++)
+        if (const char* known = sigabbrev_np(number); known && name == std::string("SIG") + known) {
+            watchSignal = number;
+            return true;
+        }
+    return false;
+}
 
 void watch(std::vector<std::string> arguments)
 {
@@ -269,7 +336,7 @@ void watch(std::vector<std::string> arguments)
             }
         }
         if (running) {
-            kill(child, stopping ? stopping : SIGTERM);
+            kill(child, stopping ? stopping : watchSignal);
             for (int i = 0; running && i < 200; i++) {
                 running = waitpid(child, nullptr, WNOHANG) != child;
                 if (running)

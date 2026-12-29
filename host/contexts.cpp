@@ -245,6 +245,19 @@ JSC_DEFINE_HOST_FUNCTION(newContext, (JSGlobalObject* globalObject, CallFrame* c
     return JSValue::encode(ContextGlobal::create(globalObject->vm(), sandbox.isObject() ? asObject(sandbox) : nullptr));
 }
 
+// __bao_vm_limit(context, strings, wasm): whether its code may make code of text, and of bytes. For
+// undefined, the program's own.
+JSC_DEFINE_HOST_FUNCTION(limitContext, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto* context = dynamicDowncast<ContextGlobal>(callFrame->argument(0));
+    JSGlobalObject* target = context ? context : globalObject;
+    if (callFrame->argument(1).isFalse())
+        target->setEvalEnabled(false, "Code generation from strings disallowed for this context"_s);
+    if (callFrame->argument(2).isFalse())
+        target->setWebAssemblyEnabled(false, "Wasm code generation disallowed by embedder"_s);
+    return JSValue::encode(jsUndefined());
+}
+
 // __bao_vm_check(code, file, line, column, from): throws a SyntaxError if it is not a script
 JSC_DEFINE_HOST_FUNCTION(checkScript, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -437,6 +450,7 @@ void addContextFunctions(VM& vm, JSGlobalObject* globalObject)
             ImplementationVisibility::Public, NoIntrinsic, static_cast<unsigned>(PropertyAttribute::DontEnum));
     };
     add("__bao_vm_context"_s, newContext, 1);
+    add("__bao_vm_limit"_s, limitContext, 3);
     add("__bao_vm_check"_s, checkScript, 5);
     add("__bao_syntax"_s, checkModule, 2);
     add("__bao_vm_run"_s, runScriptIn, 8);

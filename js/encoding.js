@@ -220,6 +220,7 @@ const cloneWith = (value, transfer) => {
         return copy;
       }
       if (v instanceof File) return keep(new File([v], v.name, { type: v.type, lastModified: v.lastModified }));
+      if (internal.isFileBlob?.(v)) throw checks.make(Error, 'ERR_INVALID_STATE', 'Invalid state: File-backed Blobs are not cloneable');
       if (v instanceof Blob) return keep(giveBlob(blobBytes(v), v.type));
       if (isWebKey(v)) return keep(copyKey(v));
       if (internal.keyObjects?.is(v)) return keep(internal.keyObjects.make(internal.keyObjects.parts(v)));

@@ -326,6 +326,7 @@ const swapped = (bytes, size) => {
 // Old packages call Buffer without `new`, which a class does not allow, so Buffer is a function
 // that has the class's members.
 function Buffer(value, encoding, length) {
+  internal.deprecate('DEP0005', 'Buffer() is deprecated due to security and usability issues. Please use the Buffer.alloc(), Buffer.allocUnsafe(), or Buffer.from() methods instead.');
   let out;
   if (typeof value === 'number') {
     if (typeof encoding === 'string') throw checks.invalidType('string', 'string', value);

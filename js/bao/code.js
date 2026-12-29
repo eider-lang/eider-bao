@@ -2,7 +2,7 @@
 // (core/syntax.ei, whose numbers for the kinds of node these are).
 const IDENT = 1, WORD = 2, NUM = 3, STR = 4, LITERAL = 5, REGEX = 6, THIS = 7, TEMPLATE = 9, PIECE = 10, ARRAY = 11, OBJECT = 13, PROPERTY = 14, SPREAD = 15, FUNCTION = 16, ARROW = 17, CLASS = 18,
   UNARY = 23, UPDATE = 24, BINARY = 25, ASSIGN = 26, CONDITIONAL = 27, SEQUENCE = 28, CALL = 29, NEW = 30, MEMBER = 31, INDEX = 32, TAGGED = 33, AWAIT = 35, BLOCK = 39,
-  EXPRESSION = 41, DECLARE = 43, DECLARATOR = 44, FUNCTION_STATEMENT = 45, CLASS_STATEMENT = 46, RETURN = 47, FOR = 50, FOR_IN = 51, FOR_OF = 52, IMPORT = 63;
+  EXPRESSION = 41, DECLARE = 43, DECLARATOR = 44, FUNCTION_STATEMENT = 45, CLASS_STATEMENT = 46, RETURN = 47, FOR = 50, FOR_IN = 51, FOR_OF = 52, IMPORT = 63, EXPORT = 65, EXPORT_ALL = 66;
 const ASYNC = 1, PAREN = 1024, DEFAULT = 1, VAR = 1;
 // Which of a node's four numbers are other nodes, and which are lists of them
 const NODES = { 14: 'ab', 15: 'a', 16: 'c', 17: 'c', 18: 'b', 19: 'ab', 20: 'ab', 21: 'a', 23: 'a', 24: 'a', 25: 'ab', 26: 'ab', 27: 'abc', 29: 'a', 30: 'a', 31: 'a', 32: 'ab', 33: 'ab', 34: 'a', 35: 'a', 41: 'a',
@@ -178,4 +178,17 @@ const coloured = (code) => {
   }
   return result;
 };
-module.exports = { parse, withAwait, target, steps, asDynamicImport, coloured };
+// What the imports of a module say after `with`: a Map of the names of modules to these.
+const importAttributes = (code) => {
+  const found = new Map();
+  if (!/["'`]\s*with\s*\{/.test(code)) return found;
+  const tree = parse(code), textOf = (n) => (n.k === STR ? (0, eval)(tree.text(n.s, n.e)) : tree.text(n.s, n.e));
+  for (const { k, b, c } of tree ? tree.list(tree.root.a) : []) {
+    if ((k !== IMPORT && k !== EXPORT && k !== EXPORT_ALL) || b < 0 || c < 0) continue;
+    const pairs = tree.list(tree.node(c).a).filter((one) => one.k === PROPERTY).map((one) => [textOf(tree.node(one.a)), textOf(tree.node(one.b))]);
+    found.set(textOf(tree.node(b)), Object.assign({ __proto__: null }, Object.fromEntries(pairs)));
+  }
+  return found;
+};
+
+module.exports = { importAttributes, parse, withAwait, target, steps, asDynamicImport, coloured };

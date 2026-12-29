@@ -48,7 +48,6 @@ test-util-format.js
 test-util-getcallsites-sourcemap.js
 test-util-inspect-regexp.js
 test-vm-basic.js
-test-vm-codegen.js
 test-vm-context.js
 test-vm-global-contextual-store.js
 test-vm-global-non-writable-properties.js
@@ -133,16 +132,11 @@ test-module-hooks-load-builtin-require.js
 test-cli-eval.js
 test-crypto-provider-cache-snapshot.js
 test-crypto-random-cache-snapshot.js
-test-disable-proto-delete.js
-test-disable-proto-throw.js
-test-eval-disallow-code-generation-from-strings.js
 test-external-memory-reasonable-size.js
 test-freeze-intrinsics.js
 test-is-internal-thread.mjs
 test-memory-usage.js
 test-module-print-timing.mjs
-test-net-autoselectfamily-attempt-timeout-cli-option.js
-test-node-run.js
 test-package-map-cli.js
 test-process-timeout-blocked.js
 test-process-timeout-options.js
@@ -156,8 +150,6 @@ test-trace-env-stack.js
 test-trace-env.js
 test-trace-exit-stack-limit.js
 test-trace-exit.js
-test-watch-mode-kill-signal-invalid.mjs
-test-watch-mode-kill-signal-override.mjs
 test-async-loader-hooks-use-hooks-require-esm.mjs
 
 # They reach into Node's own objects: `_handle`, `_sharedCreds`, `cluster._getServer`, symbols, sizes of buffers and how often something is written
@@ -288,17 +280,13 @@ test-v8-version-tag.js
 test-worker-cpu-profile.js
 test-worker-heap-profile.js
 
-# What Node writes for debugging (NODE_DEBUG, --trace-…, warnings with the number of the process) is written otherwise
+# What Node writes for debugging (NODE_DEBUG, --trace-…) is written otherwise
 test-cli-node-print-help-style.js
 test-crypto-randomfillsync-trace-sync-io.js
-test-env-var-no-warnings.js
 test-force-repl-with-eval.js
 test-force-repl.js
 test-http-debug.js
 test-http2-debug.js
-test-process-redirect-warnings-env.js
-test-process-redirect-warnings.js
-test-process-warnings.mjs
 test-throw-error-with-getter-throw-traced.mjs
 test-throw-undefined-or-null-traced.mjs
 test-tls-friendly-error-message.js
@@ -321,8 +309,7 @@ test-npm-version.js
 test-release-changelog.js
 test-release-npm.js
 
-# Known differences that few programs can meet: a response that is reset gives no `end` (http2-compat-serverresponse-write); the code of a stream that a header too large closes (h2-large-header); nextTick after a setImmediate that throws (timers-immediate-queue-throw); the order of two BroadcastChannels; a socket's path that is relative and too long, in a cluster; the order of `close` with TLS (tls-socket-close); names that are not UTF-8 in UCS-2 (fs-readdir-ucs2); class of an error that cp throws (fs-cp-sync-dereference-nested-symlink); a WebAssembly memory that is shared, in a message; openAsBlob reads its file at once; small buffers do not share one ArrayBuffer; no `module.registerHooks` (find-package-json)
-test-blob-file-backed.js
+# Known differences that few programs can meet: a response that is reset gives no `end` (http2-compat-serverresponse-write); the code of a stream that a header too large closes (h2-large-header); nextTick after a setImmediate that throws (timers-immediate-queue-throw); the order of two BroadcastChannels; a socket's path that is relative and too long, in a cluster; the order of `close` with TLS (tls-socket-close); names that are not UTF-8 in UCS-2 (fs-readdir-ucs2); class of an error that cp throws (fs-cp-sync-dereference-nested-symlink); a WebAssembly memory that is shared, in a message; small buffers do not share one ArrayBuffer; no `module.registerHooks` (find-package-json)
 test-buffer-pool-untransferable.js
 test-cluster-net-listen-relative-path.js
 test-domain-with-abort-on-uncaught-exception.js
@@ -421,18 +408,13 @@ test-perf-hooks-histogram-record-zero.js
 test-perf-hooks-histogram-snapshot.js
 test-perf-hooks-sliding-window-histogram.js
 
-# Old functions that go on working do so without a warning
+# Old functions that go on working without a warning, and options that `--no-` cannot turn round
 test-buffer-constructor-deprecation-error.js
-test-buffer-constructor-node-modules-paths.js
-test-buffer-constructor-node-modules.js
 test-cli-options-negation.js
 test-module-loading-deprecated.js
-test-punycode.js
 test-repl-options.js
-test-url-parse-deprecation.js
 
 # Options that Node refuses, or that bao does not know, end a program with another code
-test-cli-bad-options.js
 test-crypto-secure-heap.js
 test-module-builtin-experimental.js
 test-no-addons-resolution-condition.js
@@ -511,8 +493,7 @@ test-zlib-sync-without-options.js
 test-crypto-digest-cache-fips.js
 test-crypto-no-algorithm.js
 
-# Hooks of modules: `resolve` does not hear of the attributes of an import, which the engine keeps to itself, nor of the text of --eval; and an await that nothing settles ends a program in bao's words
-test-async-loader-hooks-called-with-expected-args.mjs
+# Hooks of modules: `resolve` is told a parent for the text of --eval; and an await that nothing settles ends a program in bao's words
 test-async-loader-hooks-called-with-register.mjs
 test-async-loader-hooks-never-settling-load-esm-no-warning.mjs
 test-async-loader-hooks-never-settling-load-esm-with-warning.mjs

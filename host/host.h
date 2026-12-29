@@ -90,7 +90,8 @@ struct State {
     bool toldOfRejection = false;
     int64_t engineAt = INT64_MAX;          // when the engine's next timer is due
     JSC::Strong<JSC::JSObject> metaResolve; // makes import.meta.resolve for a module
-    JSC::Strong<JSC::JSObject> hookResolve, hookLoad; // the program's own say in how modules are loaded
+    JSC::Strong<JSC::JSObject> hookResolve, hookLoad, hookSource; // the program's own say in how modules are loaded
+    bool importsJSON = false;              // whether the import() that is being resolved asks for JSON
     WTF::String hookAnswer;                // the last key from hookResolve
     JSC::Strong<JSC::JSObject> onRefused;  // hears of what the permission model does not allow
     JSC::Strong<JSC::JSObject> onMessage;  // the one that hears from other threads
@@ -188,6 +189,8 @@ JSC_DECLARE_HOST_FUNCTION(permission);
 bool runScript(const std::string& name, const std::vector<std::string>& arguments);
 void listScripts();
 // Runs this program again, without `--watch`, each time a file that it had loaded changes.
+[[noreturn]] void runAsNode(const std::string& name, const std::vector<std::string>& arguments);
+bool setWatchSignal(const std::string& name);
 [[noreturn]] void watch(std::vector<std::string> arguments);
 // Tells the process that watches, if there is one, of a file.
 void loaded(const std::string& path);
