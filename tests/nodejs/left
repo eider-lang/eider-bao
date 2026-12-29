@@ -327,7 +327,6 @@ test-worker-message-port-wasm-threads.js
 test-coverage-with-inspector-disabled.js
 test-fs-readdir-stack-overflow.js
 test-http-parser-memory-retention.js
-test-max-old-space-size-percentage.js
 test-runner-coverage.js
 test-runner-run-coverage.mjs
 test-runner-test-rerun-failures.js

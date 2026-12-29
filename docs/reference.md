@@ -115,6 +115,9 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   The names are those of the options, a list or `true` for all, and paths are as seen from that `package.json`, the first one above the program that has any.
   Options add to them, `--no-permission` turns them off, and with `--permission` only the options count. Programs that this one starts with bao have the same
   permissions. They do not hold for `bao test`, `-e`, or a command in `node_modules`. Do not let a program write its own `package.json`.
+- **Memory.** `--max-old-space-size=<MB>` ends a program that still uses more after a garbage collection, with a message and by `SIGABRT`, as Node does;
+  buffers do not count. `--max-old-space-size-percentage` is a share of the memory there is. In a container bao sizes its heap by the
+  container's limit. With less than 2 GB, a garbage collection stops the program until it is done, which keeps the heap small: with a large heap, the pauses are longer.
 - **The process.** `process.stdin`, signals (`process.on('SIGTERM', ...)`), `process.kill`, `execve`, the memory
   and CPU time in use, users and groups, and the `beforeExit`, `uncaughtException` and `unhandledRejection`
   events. Dates follow a change of `process.env.TZ`.

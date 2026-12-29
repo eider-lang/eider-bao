@@ -6,6 +6,7 @@ import bao_core.build as builder
 import bao_core.files
 import bao_core.install as installer
 import bao_core.jobs
+import bao_core.limits
 import bao_core.loop
 import bao_core.packages
 import bao_core.resolve
@@ -82,6 +83,9 @@ export fn build() uses io, fs, clock, ffi {
 
 /// The options that package.json has for this program (core/permissions.ei).
 export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.options(sys.lit(program)) }
+
+/// The memory that a container leaves this program, or 0 (core/limits.ei).
+export fn memory_limit() -> i64 uses fs { limits.memory() }
 
 /// `bao run <name>` (scripts.ei).
 export fn find_script(name: str) -> i32 uses fs, ffi { scripts.find(sys.lit(name)) }

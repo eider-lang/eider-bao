@@ -1884,6 +1884,8 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
         int all = columns ? size.ws_col : size.ws_row;
         return JSValue::encode(all ? jsNumber(all) : jsUndefined());
     }
+    if (name == "heapLimit"_s)
+        return JSValue::encode(jsNumber(static_cast<double>(memoryLimit())));
     if (name == "heap"_s) { // capacity, what is in use, what is kept outside of it
         auto& heap = globalObject->vm().heap;
         return JSValue::encode(jsString(globalObject->vm(), makeString(heap.capacity(), ' ', heap.size() ? heap.size() - std::min(heap.size(), heap.extraMemorySize()) : heap.capacity(), ' ', heap.extraMemorySize())));

@@ -1856,6 +1856,7 @@ test-listen-fd-ebadf.js
 test-listen-fd-server.js
 test-mark-promise-handled.js
 test-math-random.js
+test-max-old-space-size-percentage.js
 test-memory-usage-emfile.js
 test-messagechannel.js
 test-messageevent-brandcheck.js

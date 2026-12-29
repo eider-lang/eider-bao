@@ -1,0 +1,50 @@
+//! What the system lets this program use, as far as it says so before the program is stopped for it.
+
+import std.bytes
+import std.fs
+import std.path
+
+/// The bytes of memory that the control group of this process may use, or one above it: the least of them. 0 if there is no limit.
+pub fn memory() -> i64 uses fs {
+    let groups = fs.read("/proc/self/cgroup".bytes()).unwrap_or(List.new())
+    let mut least: i64 = 0
+    for line in bytes.split(groups, 10) {
+        let first = match bytes.find_byte(line, 58, 0) {
+            Some(i) => i
+            None => { continue }
+        }
+        let second = match bytes.find_byte(line, 58, first + 1) {
+            Some(i) => i
+            None => { continue }
+        }
+        let kinds = line.slice(first + 1, second)
+        let group = line.slice(second + 1, line.len())
+        // The second version has one tree for all, and the first one for memory.
+        let (root, file) = if kinds.len() == 0 {
+            ("/sys/fs/cgroup".bytes(), "memory.max".bytes())
+        } else if bytes.eq(kinds, "memory".bytes()) {
+            ("/sys/fs/cgroup/memory".bytes(), "memory.limit_in_bytes".bytes())
+        } else { continue }
+        // In a container the path can be the one that the host sees, and then it is not there.
+        let mut at = group.copy()
+        while true {
+            let n = number(fs.read(bytes.concat(bytes.concat(root, at), bytes.concat("/".bytes(), file))).unwrap_or(List.new()))
+            if n > 0 && (least == 0 || n < least) { least = n }
+            if at.len() <= 1 { break }
+            at = path.parent(at).unwrap_or(List.new())
+            if at.len() == 1 { at = List.new() }
+        }
+    }
+    least
+}
+
+// `max`, or a number so large that it means the same, is 0.
+fn number(text: List[u8]) -> i64 {
+    let mut n: i64 = 0
+    for c in text {
+        if c == 10 { break }
+        if c < 48 || c > 57 || n > 1152921504606846976 / 10 { return 0 }
+        n = n * 10 + ((c - 48) as i64)
+    }
+    n
+}

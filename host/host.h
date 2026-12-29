@@ -112,6 +112,7 @@ struct State {
     std::vector<std::pair<std::string, JSC::SourceCode>> covered; // the modules that count
     std::string result;                    // bao_result: the last answer from Eider
     pthread_t thread = pthread_self();
+    std::atomic<bool> heapFull { false }; // host/memory.cpp
     int engineFd = -1;                     // wakes the event loop, once engineWoken is set
     std::atomic<bool> engineWoken { false };
     std::atomic<bool> stopping { false };  // a worker that runs no more JavaScript
@@ -170,6 +171,13 @@ bool watchEngine(); // false if the process may open no more files
 void start(const char* file);
 [[noreturn]] void finish(int code);
 void restoreTerminal(); // from raw mode
+
+// host/memory.cpp
+void limitMemory();
+size_t memoryLimit(); // 0 for none
+void watchMemory(JSC::VM&);
+void checkMemory(JSC::VM&);
+std::string wrongMemoryOption(std::string_view option); // what to say of it
 
 // host/permission.cpp: `--permission`. Each `refused` answers the error to throw, or nothing if JavaScript may
 // do that; the hook that it calls can throw, too.

@@ -69,6 +69,7 @@ static void initializeEngine()
         // As in V8: a function that returns a call stays in the stack of an error, and one that calls itself
         // for ever ends with a RangeError.
         Options::useTailCalls() = false;
+        bao::limitMemory();
     });
 }
 
@@ -92,6 +93,7 @@ bool bao::createEngine()
     VM& vm = VM::create(HeapType::Large).leakRef();
     s.vm = &vm;
     JSLockHolder lock(vm);
+    bao::watchMemory(vm);
     if (s.worker)
         vm.ensureTerminationException(); // which has to be there before it is needed
     if (s.coverage) {
@@ -192,7 +194,7 @@ static bool isNodeOption(std::string_view option)
     };
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
-        "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--conditions=", "--experimental-loader=", "--loader=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
+        "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--conditions=", "--experimental-loader=", "--loader=", "--max-old-space-size=", "--max_old_space_size=", "--max-old-space-size-percentage=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
         "--allow-fs-read=", "--allow-fs-write=", "--allow-net=", "--disable-proto=", "--network-family-autoselection-attempt-timeout=",
         "--bench-name-pattern=", "--bench-samples=", "--bench-warmup=", "--bench-isolation=", "--bench-reporter=", "--bench-reporter-destination=",
         "--test-name-pattern=", "--test-skip-pattern=", "--test-reporter=", "--test-reporter-destination=", "--test-concurrency=", "--test-timeout=", "--test-isolation=",
@@ -616,6 +618,12 @@ int main(int argc, char** argv)
         if (option.starts_with("--disable-proto=") && option != "--disable-proto=delete" && option != "--disable-proto=throw") {
             fprintf(stderr, "%s: invalid mode passed to --disable-proto\n", called.c_str());
             return 12;
+        }
+        if (option.starts_with("--max_old_space_size="))
+            option.replace(0, 21, "--max-old-space-size=");
+        if (std::string wrong = bao::wrongMemoryOption(option); !wrong.empty()) {
+            fprintf(stderr, "%s: %s\n", called.c_str(), wrong.c_str());
+            return 9;
         }
         if (option.starts_with("--allow-net=") && !bao::isNetRule(option.substr(12))) {
             fprintf(stderr, "%s: %s: not a host, address or range, with or without a port; give the option once for each\n", called.c_str(), option.c_str());

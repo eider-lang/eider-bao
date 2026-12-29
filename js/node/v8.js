@@ -1,7 +1,7 @@
 // node:v8, for those who ask about memory or copy values. The engine is JavaScriptCore; the bytes
 // that `serialize` makes are V8's, so Node can read them and the other way round.
 const given = globalThis.__bao_internal, { isA } = given;
-const heap = () => { const used = process.memoryUsage().rss; return { total_heap_size: used, used_heap_size: used, heap_size_limit: 4345298944, total_available_size: 4345298944, total_physical_size: used, malloced_memory: 0, peak_malloced_memory: 0, number_of_native_contexts: 1, number_of_detached_contexts: 0, does_zap_garbage: 0, external_memory: 0, total_allocated_bytes: used, total_global_handles_size: 0, total_heap_size_executable: 0, used_global_handles_size: 0 }; };
+const heap = () => { const used = process.memoryUsage().rss, most = __bao_system('heapLimit') || 4345298944; return { total_heap_size: used, used_heap_size: used, heap_size_limit: most, total_available_size: Math.max(0, most - used), total_physical_size: used, malloced_memory: 0, peak_malloced_memory: 0, number_of_native_contexts: 1, number_of_detached_contexts: 0, does_zap_garbage: 0, external_memory: 0, total_allocated_bytes: used, total_global_handles_size: 0, total_heap_size_executable: 0, used_global_handles_size: 0 }; };
 
 const VERSION = 15;
 const tag = (c) => c.charCodeAt(0);

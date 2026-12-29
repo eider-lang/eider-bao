@@ -39,6 +39,8 @@ done
 check "--unhandled-rejections of another kind" 9 "$("$bao" --unhandled-rejections=no -e 1 2> /dev/null; echo $?)"
 check "--no-warnings" "" "$("$bao" --no-warnings -e 'process.emitWarning("x")' 2>&1)"
 check "--disable-warning" "(node:N) [B] Warning: y" "$("$bao" --disable-warning=A -e 'process.emitWarning("x", { code: "A" }); process.emitWarning("y", { code: "B" })' 2>&1 | sed -E 's/:[0-9]+/:N/; /^\(Use/d')"
+check "--max-old-space-size" "allows 64 MB. 134" "$("$bao" --max-old-space-size=64 -e 'const all = []; for (;;) all.push({})' 2>&1 | grep -o 'allows.*') $("$bao" --max_old_space_size=64 -e 'const all = []; for (;;) all.push({})' 2> /dev/null; echo $?)"
+check "--max-old-space-size and buffers" "160000000 67108864" "$(NODE_OPTIONS=--max-old-space-size=64 "$bao" --expose-gc -e 'const all = Array.from({ length: 20 }, () => Buffer.alloc(8e6)); gc(); setTimeout(() => { gc(); setTimeout(() => console.log(all.reduce((n, b) => n + b.length, 0), require("v8").getHeapStatistics().heap_size_limit), 20); }, 20)' 2>&1)"
 check "--expose-gc" function "$("$bao" --expose-gc -p 'typeof gc')"
 check "--interactive" $'Welcome to bao\nType ".help" for more information.\n> undefined\n> \'/\'\n> 5\n> undefined\n> 5\n> \'object\'\n> ' "$(printf 'import { sep } from "path"\nsep\nlet n: number = await 5; n\nvar process = 1, Buffer = 2, URL = 3\nearly\ntypeof require("http")\n' | "$bao" -i -e 'globalThis.early = 5' | sed 's/ v[0-9.]*$//')"
 check "a script with pre and post" $'$ echo pre $npm_lifecycle_event\npre prehello\n$ echo hello \'a b\' \'it\'\\\'\'s\'\nhello a b it\'s\n$ echo post $npm_package_name $npm_package_version\npost cli-test 1.2.3' "$("$bao" run hello 'a b' "it's" 2>&1)"

@@ -401,6 +401,7 @@ int64_t bao_engine(int64_t now)
         s.loopStart = bao::monotonic();
     if (s.stopping)
         return s.engineAt;
+    bao::checkMemory(*s.vm);
     if (s.engineWoken.exchange(false) || s.engineAt <= now) {
         // Those that are here now; what they lead to waits for the next round.
         for (size_t n = bao::waitingMessages(); n && !s.stopping && !s.failed; n--)
