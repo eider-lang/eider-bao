@@ -4,7 +4,9 @@ const { fileURLToPath, pathToFileURL } = require('url');
 const path = require('path');
 const names = ['assert', 'assert/strict', 'async_hooks', 'buffer', 'child_process', 'cluster', 'constants', 'crypto', 'diagnostics_channel', 'dns', 'dns/promises', 'events', 'fs', 'fs/promises', 'http',
   'http2', 'https', 'module', 'net', 'os', 'path', 'path/posix', 'path/win32', 'perf_hooks', 'process', 'querystring', 'readline', 'readline/promises', 'repl', 'stream', 'stream/consumers', 'stream/promises', 'stream/web', 'string_decoder', 'sys', 'timers',
-  'timers/promises', 'tls', 'tty', 'url', 'util', 'util/types', 'v8', 'vm', 'worker_threads', 'zlib'];
+  'timers/promises', 'tls', 'tty', 'url', 'util', 'util/types', 'v8', 'vm', 'worker_threads', 'zlib',
+  'node:test', 'node:test/reporters', // these have no other name
+  ...(process.execArgv.includes('--experimental-bench') ? ['node:bench', 'node:bench/reporters'] : [])];
 
 // A source map (version 3), to look places up in.
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -93,7 +95,7 @@ let mapsSupport = { enabled: true, nodeModules: false, generatedCode: false };
 const FILENAME = 'must be a file URL object, file URL string, or absolute path string';
 const inspected = (value) => check.invalidValue('filename', value, FILENAME);
 module.exports = Object.assign(Module, {
-  Module, builtinModules: names, isBuiltin: (name) => typeof name === 'string' && names.includes(name.replace(/^node:/, '')),
+  Module, builtinModules: names, isBuiltin: (name) => typeof name === 'string' && (names.includes(name) || names.includes(name.replace(/^node:/, ''))),
   createRequire(filename) {
     let file = filename, url;
     if (filename instanceof URL || (typeof filename === 'string' && !path.isAbsolute(filename))) {

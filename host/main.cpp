@@ -152,6 +152,7 @@ Options
   -i, --interactive       Runs what is typed, line by line; so does bao alone, in a terminal
   -c, --check             Only checks that the file can be read as JavaScript or TypeScript
   --test [<pattern>...]   Runs files of tests that use node:test, as Node does, with its --test-... options
+  --bench <pattern>...    Runs files of benchmarks that use node:bench, with its --bench-... options
   -r, --require <module>  Loads this module before the program; --import does the same
   --permission            The program may read, write, start and connect to only what these allow:
                           --allow-fs-read=<path|*>, --allow-fs-write=<path|*>, --allow-net, --allow-child-process,
@@ -185,13 +186,14 @@ static bool isNodeOption(std::string_view option)
         "--no-experimental-require-module", "--experimental-detect-module", "--experimental-eventsource", "--experimental-websocket", "--experimental-fetch",
         "--experimental-global-webcrypto", "--experimental-import-meta-resolve", "--experimental-test-coverage", "--async-context-frame",
         "--permission", "--experimental-permission", "--permission-audit", "--allow-child-process", "--allow-worker", "--allow-net", "--allow-addons", "--allow-wasi", "--allow-inspector", "--allow-openssl-store", "--allow-ffi",
-        "--test-only", "--test-forbid-only", "--no-test-forbid-only", "--test-force-exit", "--test-update-snapshots", "--test-randomize",
+        "--experimental-bench", "--test-only", "--test-forbid-only", "--no-test-forbid-only", "--test-force-exit", "--test-update-snapshots", "--test-randomize",
         "--tls-min-v1.0", "--tls-min-v1.1", "--tls-min-v1.2", "--tls-min-v1.3", "--tls-max-v1.2", "--tls-max-v1.3", "--trace-tls",
     };
     static constexpr std::string_view kWithValue[] = {
         "--max-http-header-size=", "--unhandled-rejections=", "--disable-warning=", "--redirect-warnings=", "--stack-trace-limit=", "--stack_trace_limit=",
         "--stack-size=", "--stack_size=", "--gc-interval=", "--title=", "--require=", "--import=", "--conditions=", "--experimental-loader=", "--loader=", "--max-old-space-size=", "--max_old_space_size=", "--max-semi-space-size=", "--input-type=", "--tls-cipher-list=", "--tls-keylog=",
         "--allow-fs-read=", "--allow-fs-write=",
+        "--bench-name-pattern=", "--bench-samples=", "--bench-warmup=", "--bench-isolation=", "--bench-reporter=", "--bench-reporter-destination=",
         "--test-name-pattern=", "--test-skip-pattern=", "--test-reporter=", "--test-reporter-destination=", "--test-concurrency=", "--test-timeout=", "--test-isolation=",
         "--experimental-test-isolation=", "--test-shard=", "--test-random-seed=", "--test-global-setup=", "--test-rerun-failures=", "--experimental-test-tag-filter=",
     };
@@ -211,7 +213,7 @@ static bool wantsValue(const std::string& option)
     };
     if (std::find(std::begin(kOthers), std::end(kOthers), option) != std::end(kOthers))
         return true;
-    return option.find('=') == option.npos && (option.starts_with("--test-") || option.starts_with("--experimental-test-")) && isNodeOption(option + "=");
+    return option.find('=') == option.npos && (option.starts_with("--test-") || option.starts_with("--bench-") || option.starts_with("--experimental-test-")) && isNodeOption(option + "=");
 }
 
 // NODE_OPTIONS: those of its options that bao knows, before the ones of the command. What the command has
@@ -445,7 +447,7 @@ int main(int argc, char** argv)
     bool node = called == "node" || called.ends_with("/node");
     if (arguments.size() == 2 && arguments[0] == "--write-bytecode")
         bao::finish(writeBytecode(arguments[1]));
-    bool watch = false, eval = false, print = false, check = false, interactive = false, tests = false;
+    bool watch = false, eval = false, print = false, check = false, interactive = false, tests = false, bench = false;
     bool dash = false; // the program comes from standard input because `-` says so
     std::string env = node ? "-" : ""; // which `.env` files to read
     size_t at = 0;
@@ -505,7 +507,12 @@ int main(int argc, char** argv)
             at++;
             break;
         }
-        if (option == "--watch")
+        if (bench && option.starts_with("--watch"))
+            watch = true;
+        else if (option == "--bench") {
+            bench = true;
+            bao::nodeOptions.push_back(option);
+        } else if (option == "--watch")
             watch = true;
         else if (option == "--test") {
             tests = true;
@@ -556,6 +563,15 @@ int main(int argc, char** argv)
             fprintf(stderr, "%s: %s requires an argument\n", called.c_str(), option.c_str());
             return 9;
         }
+    if (bench) {
+        for (auto [is, name] : std::initializer_list<std::pair<bool, const char*>> { { eval, "--eval" }, { interactive, "--interactive" }, { watch, "--watch" }, { check, "--check" }, { tests, "--test" } })
+            if (is) {
+                fprintf(stderr, "%s: either --bench or %s can be used, not both\n", called.c_str(), name);
+                return 9;
+            }
+        bao::state().envFiles = env;
+        runProgram("node:bao:benchfiles", { arguments.begin() + static_cast<ptrdiff_t>(at), arguments.end() });
+    }
     // `node --test`: js/bao/nodetest.js runs the files that the arguments name.
     if (tests && !eval) {
         if (watch)

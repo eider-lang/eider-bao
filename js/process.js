@@ -809,6 +809,8 @@ const process = {
   // Programs ask this whether a module is there, so one that bao lacks is undefined.
   getBuiltinModule(name) {
     let found;
+    checks.string(name, 'id');
+    if (/^(test|bench)(\/reporters)?$/.test(name)) return undefined; // only with `node:`
     try { found = requireBuiltin(__bao_resolve(`node:${name.replace(/^node:/, '')}`, '/_')); } catch { return undefined; }
     return missing.has(found) ? undefined : found;
   },

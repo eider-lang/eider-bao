@@ -41,6 +41,9 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   (`spec`, `tap`, `dot`, `junit`), watch mode and snapshots.
   `jest.mock`, `vi.mock` and `mock.module` replace a module, also for the static imports of the
   test file. Files that import from `vitest` or `@jest/globals` get bao's functions.
+- **Benchmarks.** `node:bench`, which is new and experimental in Node: `bench`, `suite`, hooks, parameters, `createRunner` and `runFile`.
+  `bao --bench 'bench/*.ts'` runs each file in a program of its own, with `--bench-samples`, `--bench-warmup`,
+  `--bench-name-pattern`, `--bench-isolation=none` and `--bench-reporter` (`spec`, `json` or a module). It needs no `--experimental-bench`.
 - **Modules.** ES modules from files and packages, with `exports` and `imports` in
   `package.json`, JSON modules, dynamic `import`, top-level `await` and `import.meta`. An import with another query
   (`./a.js?v=2`) loads the file again. As in Bun,

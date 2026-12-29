@@ -99,12 +99,7 @@ test-webcrypto-sign-verify-eddsa.js
 test-webcrypto-sign-verify.js
 test-webcrypto-wrap-unwrap.js
 
-# Files that Node 26 has as an experiment: zip archives, `node:bench`, `node:vfs`, `stream/iter`
-test-bench-cli-ack.js
-test-bench-cli-arguments.js
-test-bench-cli-backpressure.js
-test-bench-cli-lifecycle.js
-test-bench-cli-reporters.js
+# Files that Node 26 has as an experiment: zip archives, `node:vfs`, `stream/iter`; and `--bench` without `--experimental-bench`
 test-bench-cli.js
 test-benchmark-cli.js
 test-benchmark-compare.js

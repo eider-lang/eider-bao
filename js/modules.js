@@ -450,7 +450,7 @@ if (evaluated && !fromData && !process.execArgv.includes('--input-type=module'))
   Object.defineProperty(globalThis, 'require', { value: requireFrom(evaluated), writable: true, configurable: true });
   // And the modules of Node by their names, but not in workers.
   for (const name of internal.worker ? [] : requireBuiltin('module').builtinModules) {
-    if (name.includes('/') || (name in globalThis && name !== 'crypto')) continue; // that one has all of the global one
+    if (/[/:]/.test(name) || (name in globalThis && name !== 'crypto')) continue; // that one has all of the global one
     Object.defineProperty(globalThis, name, { get: () => requireBuiltin(name), set(value) { Object.defineProperty(globalThis, name, { value, writable: true, configurable: true }); }, configurable: true });
   }
 }

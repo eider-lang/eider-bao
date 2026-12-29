@@ -26,7 +26,7 @@ bao=$(realpath "$bao")
 cd "$tests/test/parallel"
 # Those about Node's insides, its options and V8 say nothing of bao.
 if [ -n "$all" ]; then
-  ls . ../module-hooks | grep -E '^test-.*\.m?js$' | while read -r f; do at=$f; [ -e "$f" ] || at=../module-hooks/$f; grep -qE 'internal/|internalBinding|expose.internals|allow-natives|Flags:.*--(experimental|test|inspect|v8|harmony|stack|max|no-)|%[A-Z][a-zA-Z]+\(|expose_gc|expose-gc|getHeapSnapshot' "$at" || echo "$f"; done | cat - "$here/passing" | LC_ALL=C sort -u
+  ls . ../module-hooks | grep -E '^test-.*\.m?js$' | while read -r f; do at=$f; [ -e "$f" ] || at=../module-hooks/$f; grep -qE 'internal/|internalBinding|expose.internals|allow-natives|Flags:.*--(experimental|test|inspect|v8|harmony|stack|max|no-)|%[A-Z][a-zA-Z]+\(|expose_gc|expose-gc|getHeapSnapshot' <(sed "s/--experimental-bench//" "$at") || echo "$f"; done | cat - "$here/passing" | LC_ALL=C sort -u
 elif [ -n "${LIST:-}" ]; then grep -xFf "$LIST" "$here/passing"
 else cat "$here/passing"; fi | grep -E "${1:-.}" > "$out/list"
 # Each in a process namespace of its own where that is allowed, so that nothing stays behind.

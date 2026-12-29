@@ -287,7 +287,7 @@ static bool findModule(const std::string& specifier, const std::string& referrer
     if (!state().testFile.empty() && (name == "vitest" || name == "@jest/globals"))
         name = "bao:test";
     // A few have no name without the prefix.
-    if ((node || (name != "test" && name != "test/reporters")) && (builtinModule(name) || (node && isNodeModule(name)))) {
+    if ((node || (name != "test" && name != "test/reporters" && name != "bench" && name != "bench/reporters")) && (builtinModule(name) || (node && isNodeModule(name)))) {
         state().result = "node:" + name;
         return true;
     }
