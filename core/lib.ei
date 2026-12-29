@@ -9,6 +9,7 @@ import bao_core.jobs
 import bao_core.loop
 import bao_core.packages
 import bao_core.resolve
+import bao_core.permissions
 import bao_core.scripts
 import bao_core.serve
 
@@ -78,6 +79,9 @@ export fn build() uses io, fs, clock, ffi {
     let last = arguments.pop()
     builder.run(arguments)
 }
+
+/// The options that package.json has for this program (core/permissions.ei).
+export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.options(sys.lit(program)) }
 
 /// `bao run <name>` (scripts.ei).
 export fn find_script(name: str) -> i32 uses fs, ffi { scripts.find(sys.lit(name)) }

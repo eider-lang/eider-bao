@@ -110,6 +110,11 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   local network, or a cloud's metadata at `169.254.169.254`, whatever a name resolves to. An allowed name allows its addresses, so another site that has the
   same address and port can be reached, too. `dns.resolve()` also needs the DNS server's address. The error names the option that would allow
   what was refused.
+- **Permissions of a project.** `package.json` can say what the project's programs may do, and then every `bao main.ts` holds to it, without options:
+  `"bao": { "permissions": { "fs-read": ["."], "fs-write": ["data"], "net": ["api.example.com:443"], "child-process": true, "worker": true } }`.
+  The names are those of the options, a list or `true` for all, and paths are as seen from that `package.json`, the first one above the program that has any.
+  Options add to them, `--no-permission` turns them off, and with `--permission` only the options count. Programs that this one starts with bao have the same
+  permissions. They do not hold for `bao test`, `-e`, or a command in `node_modules`. Do not let a program write its own `package.json`.
 - **The process.** `process.stdin`, signals (`process.on('SIGTERM', ...)`), `process.kill`, `execve`, the memory
   and CPU time in use, users and groups, and the `beforeExit`, `uncaughtException` and `unhandledRejection`
   events. Dates follow a change of `process.env.TZ`.

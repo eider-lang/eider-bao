@@ -128,6 +128,25 @@ check "--allow-net=range" "address,unix,udp,serve" "$(nets --allow-net=127.0.0.0
 check "--allow-net=*" "" "$(nets '--allow-net=*')"
 check "--allow-net=mistake" "9" "$("$bao" --permission --allow-net=a,b -e 1 2>/dev/null; echo $?)"
 kill "$server"; exec 8<&-
+# The same from package.json, also for a program that this one starts; options add to it, and it adds nothing to --permission.
+mkdir -p "$tmp/granted/part" "$tmp/granted/node_modules/p"
+cat > "$tmp/granted/package.json" <<'END'
+{ "bao": { "permissions": { "fs-read": ["part", "main.ts"], "net": ["localhost:1"], "child-process": true, "worker": false } } }
+END
+echo '{ "type": "module" }' > "$tmp/granted/part/package.json"
+cat > "$tmp/granted/main.ts" <<'END'
+import { spawnSync } from 'node:child_process';
+const { permission: p } = process, folder = import.meta.dirname.replace(/.part$/, '');
+console.log(p ? [p.has('fs.read', `${folder}/part/x`), p.has('fs.read', `${folder}/secret`), p.has('fs.write', folder), p.has('net', 'localhost:1'), p.has('net', 'localhost:2'), p.has('child'), p.has('worker')].map(Number).join('') : 'all');
+if (process.argv[2]) process.stdout.write(spawnSync(process.execPath, [import.meta.filename]).stdout);
+END
+cp "$tmp/granted/main.ts" "$tmp/granted/part/main.ts"; cp "$tmp/granted/main.ts" "$tmp/granted/node_modules/p/main.ts"
+project() { (cd "$tmp/granted" && "$bao" --disable-warning=SecurityWarning "$@" 2>&1); }
+check "package.json permissions" "1001010;1001010;" "$(project main.ts again | tr '\n' ';')"
+check "package.json permissions: ways to start it" "1001010;1001010;1001010;all;all;1001011;" "$({ project ./main; project run main.ts; project part/main.ts; project node_modules/p/main.ts; project --no-permission main.ts; project --allow-worker main.ts; } | tr '\n' ';')"
+check "package.json permissions: --permission" "0000000" "$(project --permission main.ts)"
+echo '{ "bao": { "permissions": { "nett": true } } }' > "$tmp/granted/package.json"
+check "package.json permissions: mistake" "error: package.json: bao.permissions.nett is not a permission;1" "$(project main.ts | sed "s#$(realpath "$tmp")/granted/##" | tr '\n' ';'; (project main.ts > /dev/null); echo $?)"
 
 # --watch: each step waits for the output of the one before.
 echo 'export const step: number = 1;' > step.ts

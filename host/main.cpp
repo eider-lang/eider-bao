@@ -185,7 +185,7 @@ static bool isNodeOption(std::string_view option)
         "--no-experimental-strip-types", "--experimental-transform-types", "--experimental-vm-modules", "--experimental-worker", "--experimental-require-module",
         "--no-experimental-require-module", "--experimental-detect-module", "--experimental-eventsource", "--experimental-websocket", "--experimental-fetch",
         "--experimental-global-webcrypto", "--experimental-import-meta-resolve", "--experimental-test-coverage", "--async-context-frame",
-        "--permission", "--experimental-permission", "--permission-audit", "--allow-child-process", "--allow-worker", "--allow-net", "--allow-addons", "--allow-wasi", "--allow-inspector", "--allow-openssl-store", "--allow-ffi",
+        "--permission", "--no-permission", "--experimental-permission", "--permission-audit", "--allow-child-process", "--allow-worker", "--allow-net", "--allow-addons", "--allow-wasi", "--allow-inspector", "--allow-openssl-store", "--allow-ffi",
         "--experimental-bench", "--test-only", "--test-forbid-only", "--no-test-forbid-only", "--test-force-exit", "--test-update-snapshots", "--test-randomize",
         "--tls-min-v1.0", "--tls-min-v1.1", "--tls-min-v1.2", "--tls-min-v1.3", "--tls-max-v1.2", "--tls-max-v1.3", "--trace-tls",
         "--disallow-code-generation-from-strings", "--network-family-autoselection", "--no-network-family-autoselection",
@@ -326,6 +326,35 @@ static void suitOneCPU()
     setenv("EIDER_WORKERS", "1", 1);
     eider_start_tasks();
     unsetenv("EIDER_WORKERS"); // it is not for the programs that this one starts
+}
+
+static bool isFile(const std::string& name);
+static bool hasPermissionModel()
+{
+    return std::any_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& one) { return one == "--permission" || one == "--experimental-permission" || one == "--permission-audit"; });
+}
+
+// What the project allows the program, if its package.json says so. With the model on already, by an option or by the
+// program that started this one, package.json does not count: it could allow more than that.
+static void addProjectPermissions(const std::string& program)
+{
+    if (hasPermissionModel() || std::find(bao::nodeOptions.begin(), bao::nodeOptions.end(), "--no-permission") != bao::nodeOptions.end())
+        return;
+    if (!isFile(program))
+        return;
+    const std::string file = bao::state().result; // for `./main`, main.ts
+    int code = eider_program_permissions(file.c_str());
+    if (code == 1)
+        return;
+    const std::string all = bao::state().result;
+    if (code) {
+        fprintf(stderr, "error: %s\n", all.c_str());
+        bao::finish(1);
+    }
+    std::vector<std::string> options;
+    for (size_t from = 0, to; (to = all.find('\0', from)) != all.npos; from = to + 1)
+        options.push_back(all.substr(from, to - from));
+    bao::nodeOptions.insert(bao::nodeOptions.begin(), options.begin(), options.end());
 }
 
 // With the permission model, the program may be read, and what is loaded before it.
@@ -576,6 +605,13 @@ int main(int argc, char** argv)
             misuse("unknown option " + option);
     }
     readEnvironmentOptions();
+    if (!node && !eval && !check && !tests && !bench) {
+        size_t program = at + (at < arguments.size() && arguments[at] == "run");
+        while (program < arguments.size() && arguments[program] == "--watch")
+            program++;
+        if (program < arguments.size())
+            addProjectPermissions(arguments[program]);
+    }
     for (auto& option : bao::nodeOptions) {
         if (option.starts_with("--disable-proto=") && option != "--disable-proto=delete" && option != "--disable-proto=throw") {
             fprintf(stderr, "%s: invalid mode passed to --disable-proto\n", called.c_str());
@@ -585,7 +621,7 @@ int main(int argc, char** argv)
             fprintf(stderr, "%s: %s: not a host, address or range, with or without a port; give the option once for each\n", called.c_str(), option.c_str());
             return 9;
         }
-        if ((option.starts_with("--allow-fs-") || option.starts_with("--allow-net=")) && std::none_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& one) { return one == "--permission" || one == "--experimental-permission" || one == "--permission-audit"; })) {
+        if ((option.starts_with("--allow-fs-") || option.starts_with("--allow-net=")) && !hasPermissionModel()) {
             fprintf(stderr, "%s: --permission is required\n", called.c_str());
             return 1;
         }
