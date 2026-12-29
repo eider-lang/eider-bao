@@ -325,6 +325,25 @@ static void suitOneCPU()
     unsetenv("EIDER_WORKERS"); // it is not for the programs that this one starts
 }
 
+// With the permission model, the program may be read, and what is loaded before it.
+static void allowPrograms(const std::string& name)
+{
+    if (!eider_resolve_module(name.c_str(), "", 0))
+        bao::allowReading(bao::state().result);
+    char folder[PATH_MAX];
+    std::string here = std::string(getcwd(folder, sizeof folder) ? folder : "") + "/_";
+    for (size_t i = 0; i < bao::nodeOptions.size(); i++) {
+        std::string_view option = bao::nodeOptions[i];
+        std::string module;
+        if ((option == "-r" || option == "--require" || option == "--import") && i + 1 < bao::nodeOptions.size())
+            module = bao::nodeOptions[++i];
+        else if (option.starts_with("--require=") || option.starts_with("--import="))
+            module = option.substr(option.find('=') + 1);
+        if (!module.empty() && !eider_resolve_module(module.c_str(), here.c_str(), !option.starts_with("--import")))
+            bao::allowReading(bao::state().result);
+    }
+}
+
 [[noreturn]] static void runProgram(const std::string& name, std::vector<std::string> arguments)
 {
     initializeEngine();
@@ -335,21 +354,8 @@ static void suitOneCPU()
         bao::finish(1);
     }
     bao::registerThread();
-    bao::readPermissions(bao::nodeOptions);
-    if (!eider_resolve_module(name.c_str(), "", 0)) // the program may be read
-        bao::allowReading(bao::state().result);
-    char folder[PATH_MAX];
-    std::string here = std::string(getcwd(folder, sizeof folder) ? folder : "") + "/_";
-    for (size_t i = 0; i < bao::nodeOptions.size(); i++) { // and what is loaded before it
-        std::string_view option = bao::nodeOptions[i];
-        std::string module;
-        if ((option == "-r" || option == "--require" || option == "--import") && i + 1 < bao::nodeOptions.size())
-            module = bao::nodeOptions[++i];
-        else if (option.starts_with("--require=") || option.starts_with("--import="))
-            module = option.substr(option.find('=') + 1);
-        if (!module.empty() && !eider_resolve_module(module.c_str(), here.c_str(), !option.starts_with("--import")))
-            bao::allowReading(bao::state().result);
-    }
+    if (bao::readPermissions(bao::nodeOptions))
+        allowPrograms(name);
     if (!bao::createEngine())
         bao::finish(1);
     bao::beginPermissions();

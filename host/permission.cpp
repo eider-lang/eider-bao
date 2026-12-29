@@ -257,7 +257,7 @@ JSObject* refusedOperation(JSGlobalObject* globalObject, int kind, int64_t numbe
     return nullptr;
 }
 
-void readPermissions(const std::vector<std::string>& options)
+bool readPermissions(const std::vector<std::string>& options)
 {
     for (std::string_view option : options) {
         if (option == "--permission" || option == "--experimental-permission")
@@ -277,6 +277,7 @@ void readPermissions(const std::vector<std::string>& options)
             }
         }
     }
+    return mode != Off;
 }
 
 // The program itself, and what is loaded before it.

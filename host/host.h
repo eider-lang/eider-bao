@@ -173,7 +173,7 @@ void restoreTerminal(); // from raw mode
 // host/permission.cpp: `--permission`. Each `refused` answers the error to throw, or nothing if JavaScript may
 // do that; the hook that it calls can throw, too.
 enum Permission { FileRead, FileWrite, ChildProcess, WorkerThreads, Net, Addon, WASI, Inspector, OpenSSLStore, FFI };
-void readPermissions(const std::vector<std::string>& options);
+bool readPermissions(const std::vector<std::string>& options);
 void allowReading(const std::string& path);
 void beginPermissions();
 bool restricted();
