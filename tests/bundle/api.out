@@ -29,3 +29,10 @@ none false Cannot find /none.ts: no such file
 AggregateError 1
 Bao.build: entrypoints must have at least one file
 Bao.build: there is no option plugins
+true undefined
+b.ts true undefined
+w.ts false Expected a name
+w.ts false Cannot find module './later': no such file
+later.ts true undefined
+true
+--format is esm, cjs or iife

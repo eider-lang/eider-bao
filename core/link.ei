@@ -224,6 +224,7 @@ impl Linker {
     fn module_at(inout self, file: List[u8]) -> Result[i32, List[u8]] uses fs, ffi {
         if let Some(i) = self.known.get(file) { return Ok(i) }
         let i = self.all.len() as i32
+        watched(file, false)
         let m = read_module(file)?
         self.known.insert(file, i)
         let common = m.kind == Common
@@ -391,6 +392,7 @@ impl Linker {
             Ok(to) => to
             Err(e) => {
                 if bytes.find_byte(e, 10, 0).is_some() { return Err(e) }
+                missed(specifier, self.all[m as usize].file, self.opt.root)
                 return Err(self.cannot(m, node, say(List[b("Cannot find module '"), specifier, b("': "), e])))
             }
         }
@@ -827,6 +829,16 @@ impl Linker {
     }
 }
 
+// Tells `bao build --watch` of a file, or of one that is not there (host/cli.cpp).
+extern "c" fn bao_loaded(file: List[u8], missing: bool)
+
+pub fn watched(file: List[u8], missing: bool) uses ffi { unsafe { bao_loaded(file, missing) } }
+
+fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi {
+    let from = path.parent(referrer).unwrap_or(root)
+    watched(if specifier.len() > 0 && specifier[0] == 47 { specifier } else if specifier.len() > 0 && specifier[0] == 46 { path.join(from, specifier) } else { path.join(path.join(root, b("node_modules")), specifier) }, true)
+}
+
 // Reads a file and makes a tree of it.
 fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses fs, ffi {
     let mut m = bundled(file, Es)
@@ -924,7 +936,10 @@ pub fn link(entries: List[(List[u8], List[u8])], opt: Options) -> Result[Linker,
     for (entry, name) in entries {
         let first = match l.module_for(entry, -1, false) {
             Ok(m) => m
-            Err(e) => { return Err(if bytes.find_byte(e, 10, 0).is_some() { e } else { say(List[b("Cannot find "), entry, b(": "), e]) }) }
+            Err(e) => {
+                missed(entry, List.new(), opt.root)
+                return Err(if bytes.find_byte(e, 10, 0).is_some() { e } else { say(List[b("Cannot find "), entry, b(": "), e]) })
+            }
         }
         if l.all[first as usize].kind == External { return Err(say(List[entry, b(" is external")])) }
         l.root_of.insert(first, l.roots.len() as i32)

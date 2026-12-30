@@ -3,6 +3,7 @@ import std.bytes
 import std.fs
 import std.path
 import json
+import bao_core.engines
 import bao_core.manifest
 import bao_core.packages
 import bao_core.resolve
@@ -12,16 +13,18 @@ import bao_core.resolve
 /// the package's name and version, then the name and the command of each step (with `pre` and
 /// `post`). A command of a package has the name "" and is a path. With no name: every script.
 /// Answers 1 if there is none, 2 and why if package.json cannot be read.
-pub fn find(name: List[u8]) -> i32 uses fs, ffi {
+pub fn find(name: List[u8]) -> i32 uses io, fs, ffi {
     let here = match fs.cwd() {
         Ok(d) => d
         Err(e) => { return resolve.done(2, e.bytes()) }
     }
     let mut out: List[u8] = List.new()
     let mut steps: List[u8] = List.new()
+    let mut own: Option[(List[u8], json.Doc)] = None
     match packages.scope_of(path.join(here, "_".bytes())) {
         Ok(Some(found)) => {
             let (dir, d) = found
+            own = Some((dir, d))
             put(inout out, dir)
             put(inout out, bins(here))
             put(inout out, text(d, d.root, "name"))
@@ -56,6 +59,17 @@ pub fn find(name: List[u8]) -> i32 uses fs, ffi {
         }
     }
     if steps.len() == 0 && name.len() > 0 { return resolve.done(1, List.new()) }
+    if name.len() > 0 {
+        match own {
+            Some(x) => {
+                match engines.check(x.1, x.0) {
+                    Ok(_) => {}
+                    Err(e) => { return resolve.done(2, e) }
+                }
+            }
+            None => {}
+        }
+    }
     bytes.append(inout out, steps)
     resolve.done(0, out)
 }

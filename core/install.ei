@@ -16,6 +16,7 @@ import std.io as stdio
 import std.time
 import http.pool
 import json
+import bao_core.engines
 import bao_core.fetch
 import bao_core.files
 import bao_core.manifest
@@ -1153,7 +1154,7 @@ fn write_modules(inout t: Tree, p: Project, store: sources.Store, production: bo
 /// with `quiet` when it fails.
 fn script(dir: List[u8], name: List[u8]) -> Result[(), manifest.Failure] uses net, io, fs {
     let bao = fs.canonical(b("/proc/self/exe")).unwrap_or(b("bao"))
-    let c = match child.start_with(List[bao, b("run"), name], child.options().with_cwd(dir).with_stdin(child.Null).with_stdout(child.Fd(2))) {
+    let c = match child.start_with(List[bao, b("run"), name], child.options().with_env(b(engines.CHECKED), b("1")).with_cwd(dir).with_stdin(child.Null).with_stdout(child.Fd(2))) {
         Ok(c) => c
         Err(e) => { return Err(e.bytes()) }
     }
@@ -1355,6 +1356,7 @@ fn install(arguments: List[List[u8]], client: pool.Client) -> Result[(), manifes
         d = json.parse(text).unwrap_or(d)
     }
     let top = if base.len() > 0 { own_manifest(b("."))? } else { d }
+    engines.check(top, b("."))?
     let mut p = project_of(top)?
     if base.len() > 0 {
         for i in 0..p.members.len() { if bytes.eq(p.members[i].dir, base) { p.members[i].doc = d } }

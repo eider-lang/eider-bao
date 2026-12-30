@@ -202,7 +202,7 @@ void listScripts();
 // Runs this program again, without `--watch`, each time a file that it had loaded changes.
 [[noreturn]] void runAsNode(const std::string& name, const std::vector<std::string>& arguments);
 bool setWatchSignal(const std::string& name);
-[[noreturn]] void watch(std::vector<std::string> arguments);
+[[noreturn]] void watch(std::vector<std::string> arguments, bool building);
 // Tells the process that watches, if there is one, of a file.
 void loaded(const std::string& path);
 

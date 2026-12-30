@@ -88,7 +88,7 @@ export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.op
 export fn memory_limit() -> i64 uses fs { limits.memory() }
 
 /// `bao run <name>` (scripts.ei).
-export fn find_script(name: str) -> i32 uses fs, ffi { scripts.find(sys.lit(name)) }
+export fn find_script(name: str) -> i32 uses io, fs, ffi { scripts.find(sys.lit(name)) }
 
 /// Runs a worker on the thread that calls this.
 export fn run_worker(id: i64) uses io, fs, net, clock, threads, ffi { loop.live(id) }

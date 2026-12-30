@@ -99,10 +99,10 @@ class BaoFile extends Blob {
     let at = this.#from;
     const path = this.#path, to = this.#to;
     return new ReadableStream({ type: 'bytes', async pull(controller) {
-      const piece = await fileOp('part', path, `${at} ${Math.min(BLOCK * 4, to - at)}`);
-      at += piece.length;
-      if (piece.length) controller.enqueue(piece);
-      if (!piece.length || at >= to) { controller.close(); controller.byobRequest?.respond(0); }
+      const piece = await fileOp('part', path, `${at} ${Math.min(BLOCK * 4, to - at)}`), { length } = piece;
+      at += length;
+      if (length) controller.enqueue(piece); // takes its bytes away
+      if (!length || at >= to) { controller.close(); controller.byobRequest?.respond(0); }
     } }, { highWaterMark: 0 });
   }
   async stat() { return requireBuiltin('fs/promises').stat(this.#path); }

@@ -42,6 +42,31 @@ bytes=1-2,4-5 200 null 1300000
 lines=1-2 200 null 1300000
 200 1300000 0
 200 reloaded text/plain;charset=UTF-8 201 fetch GET /users/me text/plain;charset=UTF-8 reloaded
+true
+/admin/x 401 who? 1 null Accept-Encoding null 4
+/admin/x 200 x 1 null Accept-Encoding null 1
+/twice 500 43 1 null Accept-Encoding null 43
+/throws 500 thrown 1 null Accept-Encoding null 6
+/nowhere 201 fetch GET /nowhere 1 null Accept-Encoding null 18
+/small 200 small 1 null Accept-Encoding null 5
+/events 200 4500 1 null null null 4500
+/json 200 6001 1 gzip Origin, Accept-Encoding W/"1" 54
+/big 200 1300000 1 gzip Accept-Encoding null null
+/json 200 6001 1 br Origin, Accept-Encoding W/"1" 23
+/big 200 1300000 1 br Accept-Encoding null null
+/json 200 6001 1 zstd Origin, Accept-Encoding W/"1" 26
+/big 200 1300000 1 zstd Accept-Encoding null null
+/json 200 6001 1 gzip Origin, Accept-Encoding W/"1" 54
+/big 200 1300000 1 gzip Accept-Encoding null null
+/json 200 6001 1 null Origin, Accept-Encoding "1" 6001
+/big 200 1300000 1 null Accept-Encoding null 1300000
+/json 200 6001 1 null Origin, Accept-Encoding "1" 6001
+/big 200 1300000 1 null Accept-Encoding null 1300000
+/big 206 line of te 1 null Accept-Encoding null 10
+first 
+second
+GET 401,GET 200,GET 500,GET 500,GET 201,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200,GET 200 401
+TypeError Bao.serve: middleware must be functions (request, next, server), or objects with a function for each path
 TypeError Bao.serve: fetch must be a function, or there must be routes
 TypeError Bao.serve: the route "x" must start with /
 TypeError Bao.serve: idleTimeout must be from 0 to 255 seconds

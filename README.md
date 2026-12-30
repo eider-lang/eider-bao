@@ -14,7 +14,7 @@
 - **One program for the whole job.** It runs code, installs npm packages, runs tests, bundles, and makes executables.
 - **Packages from npm.** Express, Fastify, Koa, `ws`, Socket.IO, axios, got and undici give the same results as on Node.
 - **The web's APIs.** `fetch`, streams, `WebSocket`, `crypto.subtle` and more: 95% of the web platform tests that it runs pass.
-- **A server built in.** `Bao.serve` has routes, WebSockets, TLS and HTTP/2.
+- **A server built in.** `Bao.serve` has routes, middleware, compression, WebSockets, TLS and HTTP/2.
 - **Install scripts don't run unasked.** Only packages in `trustedDependencies` may run theirs, and archives are checked against the
   registry's checksums.
 

@@ -3,6 +3,7 @@
 # It must print what the program prints without a bundler. Then all of them again as one build with
 # --splitting, where they share files. `run.sh [name...]`; --quick: without packages
 set -uo pipefail
+# A package that is in the program's own file warns of what is deprecated, in Node too: --no-deprecation.
 here=$(cd "$(dirname "$0")" && pwd)
 bao=$(realpath "${BAO:-$here/../../build/bao}") npm=$here/../npm
 if [ -n "${KEEP:-}" ]; then tmp=$KEEP; mkdir -p "$tmp"; else tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; fi
@@ -38,7 +39,7 @@ one() { # name, form, options
   local f=${1//\//_} d=out-$2 name=$1; shift 2
   [ "$name ${1:-}" = 'sass --minify' ] && set -- --minify-whitespace # it looks at the names of its functions
   timeout 60 "$bao" build "one/$f.mjs" --outfile "$d/$f.mjs" "${outside[@]}" "$@" > "$d/$f.log" 2>&1 || { cp "$d/$f.log" "$d/$f.out"; return; }
-  timeout 60 "$bao" "$d/$f.mjs" > "$d/$f.out" 2>&1 || echo "exit code $?" >> "$d/$f.out"
+  timeout 60 "$bao" --no-deprecation "$d/$f.mjs" > "$d/$f.out" 2>&1 || echo "exit code $?" >> "$d/$f.out"
 }
 mapfile -t names < <("$bao" "$here/split.mjs" programs.mjs one)
 [ $# -gt 0 ] && names=("$@")
@@ -57,7 +58,7 @@ timeout 120 "$bao" build "${files[@]}" --splitting --minify-whitespace --sourcem
 for name in "${names[@]}"; do
   while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-$(nproc)}" ]; do wait -n; done
   f=${name//\//_}
-  { timeout 60 "$bao" "out-split/$f.js" > "out-split/$f.out" 2>&1 || echo "exit code $?" >> "out-split/$f.out"; } &
+  { timeout 60 "$bao" --no-deprecation "out-split/$f.js" > "out-split/$f.out" 2>&1 || echo "exit code $?" >> "out-split/$f.out"; } &
 done
 wait
 for form in plain minified split; do

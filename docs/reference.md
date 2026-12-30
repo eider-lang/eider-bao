@@ -14,7 +14,8 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   archive or a directory, and from private registries that `.npmrc` names. `workspaces`,
   `overrides` and `resolutions` are followed. Archives are checked against the registry's
   checksums and kept in `~/.bao/cache`. Install scripts of packages run only for those in
-  `trustedDependencies`.
+  `trustedDependencies`. `bao install` and `bao run` warn when `engines` in `package.json` asks for another version of `bao`,
+  or of `node` than the one in `process.version`; with `engine-strict=true` in `.npmrc` they stop.
 - **Scripts.** `bao run <name>` runs a script with its `pre` and `post` scripts, or a command from
   `node_modules/.bin`; `bao <name>` does too when there is no such file. Commands written for
   Node run on `bao` when there is no Node on the PATH. `-e` and `-p` take code, `-` or a pipe gives it.
@@ -28,6 +29,8 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `Bao.build` does the same for programs. With `--splitting`, what `import()` loads and what several
   programs share get files of their own, and modules still run in the order the program says;
   without it a dynamic `import()` is in the same file and runs when it is reached. No CSS yet.
+  `--watch` builds again when a file of the bundle changes, and a mistake does not end it. For programs that is
+  `await Bao.build({ ..., watch: true, onBuild(result) {} })`, which gives the first result, with `stop()`.
   Sizes and times beside esbuild and Bun: `bench/bundle/RESULTS.md`.
 - **Executables.** `bao build main.ts --compile --outfile app` writes one file with the program and bao
   in it (about 80 MB on x86-64), which runs where there is no bao. All arguments are the program's, and it reads no
@@ -68,7 +71,7 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `fetch` response is read as it comes; that of a request is sent whole. `tests/wpt/run.sh` runs
   the web platform tests, with their own server: 95% pass, which is the level agreed on, and `tests/wpt/expected.json` lists the rest, such as
   the curves X448 and Ed448.
-- **`Bao.serve({ port, hostname, unix, tls, routes, fetch, error, websocket })`**, on 127.0.0.1 unless
+- **`Bao.serve({ port, hostname, unix, tls, routes, middleware, compress, fetch, error, websocket })`**, on 127.0.0.1 unless
   told otherwise. Routes have `:name` parts, `*`, and a handler for each method, or are a fixed
   response or file. With `tls` it speaks HTTP/2 too. `requestCert` with `ca` admits only clients with a
   certificate from those authorities. `maxRequestBodySize` (128 MB) and
@@ -76,6 +79,13 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   accepting, answers what it has begun, and ends. `request.signal` is aborted when the client leaves
   before the answer is complete (not over HTTP/2). Streams are sent as they come. WebSockets have topics (`subscribe`, `publish`), as in
   Bun.
+- **Middleware of `Bao.serve`.** `middleware` is a function `(request, next, server)` or a list of them, the first one outermost. `await next()` gives
+  the response of the rest, routes and `fetch` alike, and what it returns is the answer: `async (request, next) => { const response = await next();
+  response.headers.set('x-a', '1'); return response; }`. An object in the list is for some paths, written as in `routes`: `{ '/admin/*': onlyAdmins }`. When something throws,
+  `next()` gives the response of `error`, if there is one.
+- **Compression of `Bao.serve`.** With `compress: true`, text, JSON, JavaScript, SVG and the like of 1 KB or more go out as `zstd`, `br` or `gzip`, whichever the client
+  likes best. Streams are sent piece by piece as before. Not compressed: streams of events, ranges, and what has a `Content-Encoding` or `Cache-Control: no-transform`.
+  Use `no-transform` for a page that has both a secret and something that the request says, since the length can then give the secret away (BREACH).
 - **Files and processes.** `Bao.file(path)` is a `Blob` that is read when it is needed; as a
   response it is sent without passing through JavaScript, with ranges. `Bao.write`, `Bao.spawn`,
   `Bao.spawnSync`, `Bao.which` and `Bao.sleep` are as in Bun.

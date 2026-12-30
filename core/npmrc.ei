@@ -8,10 +8,11 @@ import std.fs
 
 pub type Config = { values: Map[List[u8], List[u8]] }
 
-pub fn load() -> Config uses io, fs {
+/// `dir` is the project's directory.
+pub fn load(dir: List[u8]) -> Config uses io, fs {
     let mut c = Config(Map.new())
     let home = env.get(sys.lit("HOME")).unwrap_or(sys.lit("/"))
-    for file in List[fs.join(home, sys.lit(".npmrc")), sys.lit(".npmrc")] {
+    for file in List[fs.join(home, sys.lit(".npmrc")), fs.join(dir, sys.lit(".npmrc"))] {
         for line in bytes.lines(fs.read(file).unwrap_or(List.new())) {
             let t = bytes.trim(line)
             if t.len() == 0 || t[0] == 35 || t[0] == 59 { continue }

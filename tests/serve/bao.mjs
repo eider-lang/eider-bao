@@ -38,7 +38,27 @@ const whole = await fetch(new URL('/big', server.url)); console.log(whole.header
 for (const range of ['bytes=0-3', 'bytes=5-', 'bytes=-5', 'bytes=1299998-1400000', 'bytes=2000000-', 'bytes=1-2,4-5', 'lines=1-2']) { const r = await fetch(new URL('/big', server.url), { headers: { range } }); console.log(range, r.status, r.headers.get('content-range'), (await r.text()).length); }
 const head = await fetch(new URL('/big', server.url), { method: 'HEAD' }); console.log(head.status, head.headers.get('content-length'), (await head.text()).length);
 server.reload({ routes: { '/': () => new Response('reloaded') } }); console.log(...await get('/'), ...await get('/users/me'), await (await server.fetch('/')).text());
+console.log((await new Response(file(`${dir}/big.txt`).stream()).text()) === big);
+
+// Middleware, for all paths and for some, and compression.
+const log = [], json = JSON.stringify(Array(1000).fill('abc'));
+server.reload({
+  compress: true, error: (error) => new Response(error.message, { status: 500 }),
+  middleware: [async (request, next) => { const response = await next(); log.push(`${request.method} ${response.status}`); response.headers.set('x-seen', '1'); return response; },
+    { '/admin/*': (request, next) => (request.headers.has('authorization') ? next() : new Response('who?', { status: 401 })), '/twice': async (request, next) => { await next(); return next(); } }],
+  routes: { '/admin/:page': (request) => new Response(request.params.page), '/twice': new Response(), '/throws': () => { throw new Error('thrown'); }, '/big': file(`${dir}/big.txt`), '/small': new Response('small'),
+    '/json': () => new Response(json, { headers: { 'content-type': 'application/json', etag: '"1"', vary: 'Origin' } }), '/events': () => new Response('data: 1\n\n'.repeat(500), { headers: { 'content-type': 'text/event-stream' } }),
+    '/pieces': () => new Response(new ReadableStream({ async start(to) { to.enqueue('first '); await opened; to.enqueue('second'); to.close(); } }), { headers: { 'content-type': 'text/html' } }) },
+});
+let open; const opened = new Promise((done) => { open = done; });
+const ask = async (path, headers) => { const r = await fetch(new URL(path, server.url), { headers }), text = await r.text(); console.log(path, r.status, text.length > 40 ? text.length : text, ...['x-seen', 'content-encoding', 'vary', 'etag', 'content-length'].map((name) => r.headers.get(name))); };
+await ask('/admin/x'); await ask('/admin/x', { authorization: 'me' }); await ask('/twice'); await ask('/throws'); await ask('/nowhere'); await ask('/small'); await ask('/events');
+for (const accept of ['gzip', 'br', 'zstd', 'gzip, zstd;q=0.5', '*;q=0', 'identity']) { await ask('/json', { 'accept-encoding': accept }); await ask('/big', { 'accept-encoding': accept }); }
+await ask('/big', { range: 'bytes=0-9' });
+const pieces = (await fetch(new URL('/pieces', server.url))).body.getReader(), piece = async () => new TextDecoder().decode((await pieces.read()).value); console.log(await piece()); open(); console.log(await piece());
+console.log(log.join(), (await server.fetch('/admin/x')).status);
 await server.stop(true);
+await show(() => serve({ fetch() {}, middleware: [{ '/': 1 }] }));
 await show(() => serve({ port: 0 })); await show(() => serve({ routes: { x: new Response() } })); await show(() => serve({ fetch() {}, idleTimeout: 1000 }));
 console.log(which('sh') !== null, which('no-such-program'), escapeHTML('<a href="x">\'&'), deepEquals({ a: [1] }, { a: [1] }), await sleep(1), Bao.main.endsWith('bao.mjs'));
 

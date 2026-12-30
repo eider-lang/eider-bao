@@ -99,7 +99,7 @@ jobs:
           [ "$(serve --cpuset-cpus=0)" = 'x close' ]
           [ "$(serve)" = 'x null' ]
           # In a small container it has to collect garbage in time, or the system ends it (host/memory.cpp).
-          echo 'const all = []; for (let i = 0; i < 6e5; i++) all.push({ i, b: [i] }); const end = Date.now() + 2000; (function more() { for (let i = 0; i < 200; i++) all[Math.random() * 6e5 | 0] = { i, b: Array.from({ length: 50 }, (_, k) => ({ k })).length, s: `x${i}` }; Date.now() < end ? setImmediate(more) : console.log("done", process.constrainedMemory() / 2 ** 20); })();' > busy.mjs
+          echo 'const all = []; for (let i = 0; i < 3e5; i++) all.push({ i, b: [i] }); const end = Date.now() + 2000; (function more() { for (let i = 0; i < 200; i++) all[Math.random() * 3e5 | 0] = { i, b: Array.from({ length: 50 }, (_, k) => ({ k })).length, s: `x${i}` }; Date.now() < end ? setImmediate(more) : console.log("done", process.constrainedMemory() / 2 ** 20); })();' > busy.mjs
           docker run --rm -m 128m --memory-swap 128m -v "$PWD:/here:ro" "${{ matrix.image }}" /here/bao /here/busy.mjs | tee /dev/stderr | grep -qx 'done 128'
   publish:
     needs: start

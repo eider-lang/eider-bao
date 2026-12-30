@@ -148,6 +148,44 @@ const routed = (tree, request, method, target, server) => {
   if (method !== 'GET' && method !== 'HEAD' && handler === found.target) return undefined; // what is fixed is only read
   return handler instanceof Blob ? new Response(handler) : handler.clone();
 };
+// `middleware`: functions around what answers, the first one outermost. `next()` gives the response of
+// the rest. In an object they are for some paths, which are written as in `routes`.
+const layersOf = (middleware) => (Array.isArray(middleware) ? middleware : [middleware]).map((layer) => {
+  if (typeof layer === 'function') return () => ({ run: layer });
+  const usable = isObject(layer) && Object.values(layer).every((run) => typeof run === 'function');
+  if (!usable) throw new TypeError('Bao.serve: middleware must be functions (request, next, server), or objects with a function for each path');
+  const tree = routeTree(layer);
+  return (parts) => {
+    const found = findRoute(tree, parts, 0, []);
+    return found && { run: found.target, params: Object.fromEntries(found.names.map((name, i) => [name, found.values[i]])) };
+  };
+});
+const respond = (options, request, method, target, object) => {
+  let response;
+  if (options.tree) response = routed(options.tree, request, method, target, object);
+  return response ?? (options.fetch ? options.fetch(request, object) : new Response('Not Found', { status: 404 }));
+};
+const layered = (options, request, method, target, object) => {
+  const query = target.indexOf('?'), parts = (query < 0 ? target : target.slice(0, query)).slice(1).split('/').map(plainPart);
+  const layers = options.layers.map((find) => find(parts)).filter(Boolean);
+  const go = async (at) => {
+    if (at === layers.length) return respond(options, request, method, target, object);
+    const { run, params } = layers[at];
+    if (params) Object.defineProperty(request, 'params', { value: params, enumerable: true, configurable: true });
+    let called = false;
+    return run(request, async () => {
+      if (called) throw new Error('Bao.serve: a middleware called next() twice');
+      called = true;
+      // What went wrong is answered here, so that the middleware sees that response.
+      try { return await go(at + 1); } catch (error) {
+        if (typeof options.error !== 'function') throw error;
+        return options.error(error);
+      }
+    }, object);
+  };
+  return go(0);
+};
+const handle = (options, ...rest) => (options.layers ? layered : respond)(options, ...rest);
 const receive = (id, server, method, target, headers, body) => {
   const { object, options } = servers.get(server) ?? {};
   if (!object) return fail(id, new Error('a request came after the server stopped'));
@@ -159,11 +197,19 @@ const receive = (id, server, method, target, headers, body) => {
       Promise.resolve(options.error(error)).then((response) => answer(id, response, request), (error) => fail(id, error));
     } catch (error) { fail(id, error); }
   };
-  const give = (response) => answer(id, response, request, (_, error) => recover(error));
+  const send = (response) => answer(id, response, request, (_, error) => recover(error));
+  const give = !options.compress ? send : (response) => {
+    const accept = headerOf(request, 'accept-encoding');
+    if (!accept || !(response instanceof Response) || upgraded.has(id) || departed.has(id)) return send(response);
+    try {
+      const smaller = requireBuiltin('bao:compress')(response, { accept, ranged: !!headerOf(request, 'range'), head: method === 'HEAD', take: (response) => takeBody(response, true), isFile: (body) => body instanceof BaoFile });
+      if (smaller instanceof Response) return send(smaller);
+      smaller.then(send, recover);
+    } catch (error) { recover(error); }
+  };
   let response;
   try {
-    if (options.tree) response = routed(options.tree, request, method, target, object);
-    if (response === undefined) response = options.fetch ? options.fetch(request, object) : new Response('Not Found', { status: 404 });
+    response = handle(options, request, method, target, object);
   } catch (error) { return recover(error); }
   if (response instanceof Response) return give(response);
   Promise.resolve(response).then(give, recover);
@@ -190,7 +236,7 @@ const optionsOf = (options) => {
   const { fetch, routes } = options;
   if (fetch !== undefined && typeof fetch !== 'function') throw new TypeError('Bao.serve: fetch must be a function');
   if (!fetch && !routes) throw new TypeError('Bao.serve: fetch must be a function, or there must be routes');
-  return { ...options, tree: routes && routeTree(routes) };
+  return { ...options, tree: routes && routeTree(routes), layers: options.middleware && layersOf(options.middleware) };
 };
 // SIGTERM, when the program does not listen for it itself: the servers stop listening, and the
 // process ends when the requests in progress are answered, or after 10 seconds.
@@ -235,7 +281,7 @@ class Server {
   // Handles a request that did not come from outside.
   async fetch(input, init) {
     const request = new Request(typeof input === 'string' ? new URL(input, this.url) : input, init), { options } = servers.get(this.#id), url = new URL(request.url);
-    return (options.tree && await routed(options.tree, request, request.method, url.pathname, this)) ?? (options.fetch ? options.fetch(request, this) : new Response('Not Found', { status: 404 }));
+    return handle(options, request, request.method, url.pathname, this);
   }
   get id() { return `${this.#id}`; }
   get development() { return false; }

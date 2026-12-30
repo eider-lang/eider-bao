@@ -1,0 +1,33 @@
+//! `engines` of a package.json: the versions of bao, and of the Node that bao is like, that a project wants.
+import std.bytes
+import std.env
+import std.fs
+import std.io as stdio
+import json
+import bao_core.manifest
+import bao_core.npmrc
+import bao_core.semver
+
+// As in `process.versions`. tests/install/run.sh sees to it that they are the same.
+const BAO: str = "0.0.8"
+const NODE: str = "24.0.0"
+
+/// Set for the programs that are started after a check, which need not do it again.
+pub const CHECKED: str = "BAO_ENGINES_CHECKED"
+
+/// Warns of what does not fit in the package.json of `dir`. With `engine-strict` in `.npmrc` it is an error.
+pub fn check(d: json.Doc, dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs {
+    if env.get(CHECKED.bytes()).is_some() { return Ok(()) }
+    for (name, wanted) in manifest.pairs(d, d.root, "engines") {
+        let own = if bytes.eq(name, "bao".bytes()) { BAO } else if bytes.eq(name, "node".bytes()) { NODE } else { continue }
+        let fits = match semver.range(wanted) {
+            Some(r) => semver.satisfies(semver.parse(own.bytes()).unwrap(), r)
+            None => true // nobody can say
+        }
+        if fits { continue }
+        let what = manifest.say(List["package.json wants ".bytes(), name, " ".bytes(), wanted, if own == BAO { ", and this is bao ".bytes() } else { ", and bao is like node ".bytes() }, own.bytes()])
+        if bytes.eq(npmrc.load(dir).values.get("engine-strict".bytes()).unwrap_or(List.new()), "true".bytes()) { return Err(what) }
+        stdio.errln(manifest.say(List["warning: ".bytes(), what]))
+    }
+    Ok(())
+}

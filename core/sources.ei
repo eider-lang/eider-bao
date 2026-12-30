@@ -62,7 +62,7 @@ pub type Store = { client: pool.Client, config: npmrc.Config, cache: List[u8] }
 pub fn store(client: pool.Client) -> Store uses io, fs {
     let cache = env.get(b("BAO_CACHE")).unwrap_or(fs.join(env.get(b("HOME")).unwrap_or(b("/tmp")), b(".bao/cache")))
     let made = fs.mkdir_all(cache)
-    Store(client, npmrc.load(), cache)
+    Store(client, npmrc.load(b(".")), cache)
 }
 
 /// The SHA-512 in an `integrity`, which may list several checksums.

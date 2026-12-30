@@ -693,7 +693,7 @@ int main(int argc, char** argv)
     std::string command = eval || at == arguments.size() ? "" : arguments[at];
     std::vector<std::string> rest(arguments.begin() + static_cast<ptrdiff_t>(std::min(at + !eval, arguments.size())), arguments.end());
     // `bao run --watch main.ts` and `bao test --watch` too.
-    if ((command == "run" && !rest.empty() && rest[0] == "--watch") || (command == "test" && std::find(rest.begin(), rest.end(), "--watch") != rest.end())) {
+    if ((command == "run" && !rest.empty() && rest[0] == "--watch") || ((command == "test" || command == "build") && std::find(rest.begin(), rest.end(), "--watch") != rest.end())) {
         rest.erase(std::find(rest.begin(), rest.end(), "--watch"));
         watch = true;
     }
@@ -709,7 +709,7 @@ int main(int argc, char** argv)
         again.insert(again.end(), bao::nodeOptions.begin(), bao::nodeOptions.end());
         again.push_back(command);
         again.insert(again.end(), rest.begin(), rest.end());
-        bao::watch(std::move(again));
+        bao::watch(std::move(again), command == "build");
     }
     bao::state().envFiles = env;
     if (check && eval) {

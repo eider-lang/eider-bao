@@ -66,6 +66,15 @@ echo "import a from 'leaf'; import b from 'branch'; import c from 'short'; conso
 check "imports" "leaf@2.0.0 branch@1.0.0 @scope/x@3.0.0" "$("$bao" main.mjs 2>&1)"
 
 ignored=$(asked); lock=$(cat bao.lock)
+# `engines`: the versions in core/engines.ei are those of process.versions
+own=$("$bao" -p '`"node": "${process.versions.node}", "bao": "${process.versions.bao}"`')
+echo "{ \"engines\": { $own }, \"scripts\": { \"a\": \"echo a\" } }" > "$tmp/engines.json"
+engines() { (mkdir -p "$tmp/engines"; cd "$tmp/engines" || exit; cat > package.json; [ "${1:-}" ] && echo "$1" > .npmrc; timeout 20 "$bao" install 2>&1 | grep -v 'written'; timeout 20 "$bao" run a 2>&1); }
+check "engines that fit" '$ echo a
+a' "$(engines < "$tmp/engines.json")"
+wrong='{ "engines": { "node": ">=99" }, "scripts": { "a": "echo a", "postinstall": "true" } }' why="package.json wants node >=99, and bao is like node $("$bao" -p process.versions.node)"
+check "engines that do not fit" "warning: $why|\$ true|warning: $why|\$ echo a|a" "$(engines <<< "$wrong" | paste -sd'|')"
+check "engine-strict" "error: $why|error: $why" "$(engines engine-strict=true <<< "$wrong" | paste -sd'|')"
 has "a second time" "0 written" "$(install)"
 rm -rf node_modules; has "from the lock and the cache" "code 0" "$(install)"
 check "asks the registry nothing" "" "$(asked)"

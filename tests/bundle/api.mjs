@@ -34,4 +34,16 @@ try {
   await Bao.build({ entrypoints: [at('gone.ts')] }).catch((error) => console.log(error.name, error.logs.length));
   await Bao.build({ entrypoints: [] }).catch((error) => console.log(error.message));
   await Bao.build({ entrypoints: ['x'], plugins: [] }).catch((error) => console.log(error.message));
+  // One that watches: a change, a mistake, a module that is not there yet, and the end.
+  let told;
+  const next = () => new Promise((done) => { told = done; }), seen = ({ success, logs }) => [success, logs[0]?.message.split('\n')[0]];
+  await writeFile(at('w.ts'), `import { b } from './b';\nconsole.log(b);\n`);
+  let last = next();
+  const watching = await Bao.build({ entrypoints: [at('w.ts')], watch: true, onBuild: (result) => told(result) });
+  console.log(...seen(await last));
+  for (const [name, text] of [['b.ts', 'export const b = "changed";'], ['w.ts', 'const = 1;'], ['w.ts', 'import "./later";'], ['later.ts', 'console.log("later");']]) {
+    last = next(); await writeFile(at(name), text); console.log(name, ...seen(await last));
+  }
+  console.log((await (await last).outputs[0].text()).includes('later')); await watching.stop();
+  await Bao.build({ entrypoints: [at('w.ts')], watch: true, format: 'none' }).catch((error) => console.log(error.message));
 } finally { await rm(dir, { recursive: true }); }

@@ -1,6 +1,7 @@
 // Running other programs: package.json's scripts, and this one again when its files change.
 #include "host.h"
 
+#include <cinttypes>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -138,6 +139,7 @@ bool runScript(const std::string& name, const std::vector<std::string>& argument
     setenv("npm_package_name", found.package.c_str(), 1);
     setenv("npm_package_version", found.version.c_str(), 1);
     setenv("npm_package_json", (found.directory + "/package.json").c_str(), 1);
+    setenv("BAO_ENGINES_CHECKED", "1", 1); // core/engines.ei
     setenv("npm_config_user_agent", "bao/0.0.8", 0);
 
     for (size_t i = 0; i < found.steps.size(); i++) {
@@ -250,18 +252,6 @@ void listScripts()
 
 static constexpr auto kWatchFile = "BAO_WATCH_FILE"; // where a watched program writes what it loads
 
-void loaded(const std::string& path)
-{
-    static int file = [] {
-        const char* name = getenv(kWatchFile);
-        return name ? open(name, O_WRONLY | O_APPEND | O_CLOEXEC) : -1;
-    }();
-    if (file < 0)
-        return;
-    std::string line = path + '\n';
-    [[maybe_unused]] ssize_t n = write(file, line.data(), line.size());
-}
-
 struct Seen {
     int64_t time = 0, size = -1;
     bool operator==(const Seen&) const = default;
@@ -273,6 +263,38 @@ static Seen look(const std::string& path)
     if (stat(path.c_str(), &s))
         return { };
     return { s.st_mtim.tv_sec * 1000000000 + s.st_mtim.tv_nsec, s.st_size };
+}
+
+void loaded(const std::string& path)
+{
+    static int file = [] {
+        const char* name = getenv(kWatchFile);
+        return name ? open(name, O_WRONLY | O_APPEND | O_CLOEXEC) : -1;
+    }();
+    if (file < 0)
+        return;
+    // How it was before it is read, so that no change is missed.
+    Seen now = look(path);
+    std::string line = path + '\0' + std::to_string(now.time) + ' ' + std::to_string(now.size) + '\n';
+    [[maybe_unused]] ssize_t n = write(file, line.data(), line.size());
+}
+
+// For core/link.ei: a file that `bao build` reads, or one that it did not find. What is in
+// packages does not change by itself, and is much.
+extern "C" void bao_loaded(const uint8_t* p, uint64_t n, bool missing)
+{
+    std::string path(reinterpret_cast<const char*>(p), n);
+    if (!getenv(kWatchFile) || (!missing && path.find("/node_modules/") != std::string::npos))
+        return;
+    // A directory changes when something is put in it.
+    while (missing && path.size() > 1) {
+        path.resize(std::max<size_t>(path.rfind('/') == std::string::npos ? 0 : path.rfind('/'), 1));
+        if (!access(path.c_str(), F_OK))
+            break;
+    }
+    if (missing && path.ends_with("/."))
+        path.resize(path.size() - 2);
+    loaded(path);
 }
 
 static volatile sig_atomic_t stopping = 0;
@@ -288,7 +310,7 @@ bool setWatchSignal(const std::string& name)
     return false;
 }
 
-void watch(std::vector<std::string> arguments)
+void watch(std::vector<std::string> arguments, bool building)
 {
     std::string exe = ownPath();
     char name[] = "/tmp/bao-watch-XXXXXX";
@@ -320,7 +342,13 @@ void watch(std::vector<std::string> arguments)
                 rest.append(buffer, static_cast<size_t>(n));
             for (size_t end; (end = rest.find('\n')) != std::string::npos; rest.erase(0, end + 1)) {
                 std::string path = rest.substr(0, end);
-                files.try_emplace(path, look(path));
+                size_t split = path.find('\0');
+                if (split == std::string::npos)
+                    continue;
+                Seen seen;
+                sscanf(path.c_str() + split + 1, "%" SCNd64 " %" SCNd64, &seen.time, &seen.size);
+                path.resize(split);
+                files.try_emplace(path, seen);
             }
             for (auto& [path, before] : files) {
                 if (look(path) == before)
@@ -332,7 +360,7 @@ void watch(std::vector<std::string> arguments)
             int status;
             if (running && waitpid(child, &status, WNOHANG) == child) {
                 running = false;
-                fprintf(stderr, "(bao) the program ended; waiting for changes\n");
+                fprintf(stderr, building ? "(bao) waiting for changes\n" : "(bao) the program ended; waiting for changes\n");
             }
         }
         if (running) {
