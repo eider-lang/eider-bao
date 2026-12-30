@@ -1,0 +1,90 @@
+//! Names and addresses by the system's own functions, which follow /etc/hosts and /etc/nsswitch.conf.
+//! Both wait, so node:dns has them done in a task. Node has numbers of its own, from 3000 on, for what went wrong.
+import core.os
+import core.sys
+import std.bytes
+import std.net
+import bao_core.address
+
+const V4MAPPED: u64 = 8
+const ALL: u64 = 16
+const ADDRCONFIG: u64 = 32
+const NO_DATA: i64 = 3007
+
+fn failed(status: i64) -> String {
+    // core/ABI.md of Eider, "Name resolution"
+    let numbers: List[i64] = List[3008, 3001, 3004, 3005, 3011, 3010, 3006, 3002, 3009]
+    let which = -status - 1000001
+    let n = if which >= 0 && which < 9 { numbers[which as usize] } else { -status }
+    "errno {n}"
+}
+
+fn addresses(name: List[u8], family: i32, flags: u64) -> Result[List[net.Addr], String] uses net, ffi {
+    sys.send_all(List[name, List.new()])
+    let n = os.dns_lookup(family, net.STREAM, if (flags & ADDRCONFIG) != 0 { 4 } else { 0 })
+    if n < 0 { return Err(failed(n)) }
+    let raw = sys.take()
+    let mut out: List[net.Addr] = List.new()
+    let mut at: usize = 0
+    while at + 2 <= raw.len() {
+        let len = raw[at + 1] as usize
+        out.push(net.decode(raw, at + 2, len))
+        at += 2 + len
+    }
+    Ok(out)
+}
+
+/// what: the family (0, 4 or 6), flags, and the family that comes first or 0. Answers an address on each line.
+pub fn name(host: List[u8], what: List[u8]) -> Result[List[u8], String] uses net, ffi {
+    let mut numbers: List[u64] = List.new()
+    for part in bytes.split(what, 32) { numbers.push(bytes.parse_u64(part).unwrap_or(0)) }
+    while numbers.len() < 3 { numbers.push(0) }
+    let family = numbers[0] as i32
+    let flags = numbers[1]
+    let first = numbers[2] as i32
+    let mut found = addresses(host, family, flags)
+    if family == net.IPV6 && (flags & V4MAPPED) != 0 && (found.is_err() || (flags & ALL) != 0) {
+        match addresses(host, net.IPV4, flags) {
+            Ok(old) => {
+                let mut all = found.unwrap_or(List.new())
+                for a in old {
+                    let mut ip: List[u8] = List.new()
+                    for i in 0..12 { ip.push(if i < 10 { 0 } else { 255 }) }
+                    bytes.append(inout ip, a.ip)
+                    all.push(net.ipv6(ip, 0))
+                }
+                found = Ok(all)
+            }
+            Err(_) => {}
+        }
+    }
+    let list = found?
+    if list.len() == 0 { return Err("errno {NO_DATA}") }
+    let mut out: List[u8] = List.new()
+    for round in 0..2 {
+        for a in list {
+            if (first == 0 || a.family == first) != (round == 0) { continue }
+            bytes.append(inout out, address.text(a))
+            out.push(10)
+        }
+    }
+    Ok(out)
+}
+
+/// The name of an address, and that of the service on a port, on two lines.
+pub fn service(text: List[u8], port: List[u8]) -> Result[List[u8], String] uses net, ffi {
+    let family = if bytes.find_byte(text, 58, 0).is_some() { net.IPV6 } else { net.IPV4 }
+    let at = match address.parse(family, bytes.slice(text, 0, bytes.find_byte(text, 37, 0).unwrap_or(text.len())), bytes.parse_u64(port).unwrap_or(0) as i32) {
+        Some(a) => a
+        None => { return Err(String.from("errno 22")) }
+    }
+    sys.send(net.encode(at))
+    let n = os.dns_reverse(4) // only with a name
+    if n < 0 { return Err(failed(n)) }
+    let mut out = sys.take()
+    match bytes.find_byte(out, 0, 0) {
+        Some(i) => { out[i] = 10 }
+        None => {}
+    }
+    Ok(out)
+}

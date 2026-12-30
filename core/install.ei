@@ -150,7 +150,7 @@ fn allows(list: List[List[u8]], here: str) -> bool {
 
 extern "c" fn bao_arm() -> bool
 
-fn arch() -> str uses ffi {
+pub fn arch() -> str uses ffi {
     let arm = unsafe { bao_arm() }
     if arm { "arm64" } else { "x64" }
 }

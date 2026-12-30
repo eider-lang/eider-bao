@@ -1,4 +1,4 @@
-// node:dns: `lookup` and `lookupService` by the system (host/names.cpp), the rest by asking DNS
+// node:dns: `lookup` and `lookupService` by the system (core/lookup.ei), the rest by asking DNS
 // servers (js/bao/resolver.js).
 const { isIP } = require('net');
 const { operation, FILE, check, timed, isRefusal } = globalThis.__bao_internal;

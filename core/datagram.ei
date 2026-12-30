@@ -1,0 +1,212 @@
+//! UDP sockets for node:dgram. The calls never wait: the event loop says when a socket has something to read
+//! (Op::Read with a text). They answer minus the system's error number when they fail.
+import core.os
+import core.sys
+import std.bytes
+import std.fd
+import std.net
+import bao_core.address
+
+// The options that std.net does not have (eider-lang#337).
+extern "c" fn setsockopt(fd: i32, level: i32, name: i32, value: List[u8]) -> i32
+extern "c" fn connect(fd: i32, address: List[u8]) -> i32
+extern "c" fn bao_errno() -> i32
+
+// js/node/dgram.js has the same list. 14 and 15 are the host's (host/udp.cpp).
+const OPEN: i32 = 1
+const BIND: i32 = 2
+const CONNECT: i32 = 3
+const DISCONNECT: i32 = 4
+const SEND: i32 = 5
+const RECEIVE: i32 = 6
+const NAME: i32 = 7
+const OPTION: i32 = 8
+const MEMBERSHIP: i32 = 9
+const SOURCE_MEMBERSHIP: i32 = 10
+const MULTICAST_INTERFACE: i32 = 11
+const SHUTDOWN: i32 = 12
+const CLOSE: i32 = 13
+
+// How to bind
+const REUSE_ADDRESS: i64 = 1
+const ONLY_IPV6: i64 = 2
+const REUSE_PORT: i64 = 4
+
+const BROADCAST: i64 = 1
+const TTL: i64 = 2
+const MULTICAST_TTL: i64 = 3
+const MULTICAST_LOOP: i64 = 4
+const RECEIVE_BUFFER: i64 = 5
+
+// Linux's numbers
+const EBADF: i64 = -9
+const EINVAL: i64 = -22
+const ENOSYS: i64 = -38
+const LEVEL_IP: i32 = 0
+const LEVEL_IPV6: i32 = 41
+
+const MOST: i64 = 65536
+
+/// How it ended, and what there is to tell.
+pub type Answer = { number: i64, data: List[u8] }
+
+fn number(n: i64) -> Answer { Answer(n, List.new()) }
+
+fn family_of(s: i32) -> i32 uses net, ffi {
+    if os.sock_name(s, false) < 0 { return 0 }
+    let raw = sys.take()
+    net.decode(raw, 0, raw.len()).family
+}
+
+fn ended(n: i32) -> i64 uses ffi {
+    if n >= 0 { return n as i64 }
+    let e = unsafe { bao_errno() }
+    -(e as i64)
+}
+
+fn word(inout out: List[u8], n: u32) {
+    let mut rest = n
+    for i in 0..4 {
+        out.push((rest & 255) as u8)
+        rest = rest >> 8
+    }
+}
+
+fn set(s: i32, level: i32, name: i32, value: List[u8]) -> i64 uses ffi { ended(unsafe { setsockopt(s, level, name, value) }) }
+
+fn set_option(s: i32, which: i64, value: i64) -> i64 uses net, ffi {
+    if value > 2147483647 || value < -2147483648 || (which == TTL && (value < 1 || value > 255)) || (which == MULTICAST_TTL && (value < 0 || value > 255)) { return EINVAL }
+    if which == BROADCAST { return os.sock_setopt(s, net.BROADCAST, value) }
+    if which >= RECEIVE_BUFFER {
+        let size = if which == RECEIVE_BUFFER { net.RECV_BUFFER } else { net.SEND_BUFFER }
+        // A size of 0 asks for the one there is.
+        return if value == 0 { os.sock_getopt(s, size) } else { os.sock_setopt(s, size, value) }
+    }
+    let six = family_of(s) == net.IPV6
+    let name = if which == TTL { if six { 16 } else { 2 } } else if which == MULTICAST_TTL { if six { 18 } else { 33 } } else if six { 19 } else { 34 }
+    let mut n: List[u8] = List.new()
+    word(inout n, (value & 4294967295) as u32)
+    set(s, if six { LEVEL_IPV6 } else { LEVEL_IP }, name, n)
+}
+
+// A sockaddr_storage with an IPv6 address
+fn stored(inout out: List[u8], a: net.Addr) {
+    let end = out.len() + 128
+    out.push(10) // AF_INET6
+    for i in 0..7 { out.push(0) }
+    bytes.append(inout out, a.ip)
+    word(inout out, a.scope)
+    while out.len() < end { out.push(0) }
+}
+
+fn membership(s: i32, group: List[u8], source: List[u8], interface: List[u8], join: bool) -> Option[i64] uses net, ffi {
+    let family = family_of(s)
+    let at = address.parse(family, group, 0)?
+    let from = if source.len() > 0 { Some(address.parse(family, source, 0)?) } else { None }
+    let mut n: List[u8] = List.new()
+    if family != net.IPV6 {
+        bytes.append(inout n, at.ip)
+        bytes.append(inout n, if interface.len() > 0 { address.parse(family, interface, 0)?.ip } else { List[0, 0, 0, 0] })
+        return Some(match from {
+            Some(a) => {
+                bytes.append(inout n, a.ip)
+                set(s, LEVEL_IP, if join { 39 } else { 40 }, n)
+            }
+            None => set(s, LEVEL_IP, if join { 35 } else { 36 }, n)
+        })
+    }
+    let index = if interface.len() > 0 { address.parse(family, interface, 0)?.scope } else { 0 }
+    Some(match from {
+        Some(a) => { // a group_source_req
+            word(inout n, index)
+            word(inout n, 0)
+            stored(inout n, at)
+            stored(inout n, a)
+            set(s, LEVEL_IPV6, if join { 46 } else { 47 }, n)
+        }
+        None => {
+            bytes.append(inout n, at.ip)
+            word(inout n, index)
+            set(s, LEVEL_IPV6, if join { 20 } else { 21 }, n)
+        }
+    })
+}
+
+fn bind(s: i32, a: net.Addr, how: i64) -> i64 uses net, ffi {
+    if (how & REUSE_ADDRESS) != 0 { let done = os.sock_setopt(s, net.REUSE_ADDR, 1) }
+    if (how & REUSE_PORT) != 0 {
+        let n = os.sock_setopt(s, net.REUSE_PORT, 1)
+        if n < 0 { return n }
+    }
+    if (how & ONLY_IPV6) != 0 {
+        let n = os.sock_setopt(s, net.V6_ONLY, 1)
+        if n < 0 { return n }
+    }
+    sys.send(net.encode(a))
+    os.sock_bind(s)
+}
+
+pub fn run(call: i32, s: i32, first: List[u8], second: List[u8], a: i64, b: i64) -> Answer uses io, net, ffi {
+    if call == OPEN { return number(os.sock_open(if a == 6 { net.IPV6 } else { net.IPV4 }, net.DATAGRAM, true)) }
+    if call == RECEIVE { // "address port", NUL, what came
+        let n = os.sock_recvfrom(s, MOST)
+        if n < 0 { return number(n) }
+        let raw = sys.take()
+        let len = raw[0] as usize
+        let mut out = address.shown(net.decode(raw, 1, len))
+        out.push(0)
+        bytes.append(inout out, bytes.slice(raw, 1 + len, raw.len()))
+        return Answer(n, out)
+    }
+    if call == SEND {
+        if second.len() == 0 {
+            sys.send(first)
+            return number(os.sock_send(s))
+        }
+        let at = match address.parse(if bytes.find_byte(second, 58, 0).is_some() { net.IPV6 } else { net.IPV4 }, second, a as i32) {
+            Some(at) => net.encode(at)
+            None => { return number(EINVAL) }
+        }
+        sys.send(bytes.concat(at, first))
+        return number(os.sock_sendto(s, at.len() as i32))
+    }
+    if call == BIND || call == CONNECT {
+        let at = match address.parse(family_of(s), first, a as i32) {
+            Some(at) => at
+            None => { return number(EINVAL) }
+        }
+        if call == BIND { return number(bind(s, at, b)) }
+        sys.send(net.encode(at))
+        return number(os.sock_connect(s))
+    }
+    if call == DISCONNECT { // from an address of no family
+        let mut none: List[u8] = List.new()
+        for i in 0..16 { none.push(0) }
+        return number(ended(unsafe { connect(s, none) }))
+    }
+    if call == NAME { // a: 1 for the other end
+        let n = os.sock_name(s, a == 1)
+        if n < 0 { return number(n) }
+        let raw = sys.take()
+        return Answer(0, address.shown(net.decode(raw, 0, raw.len())))
+    }
+    if call == OPTION { return number(set_option(s, a, b)) }
+    if call == MEMBERSHIP { return number(membership(s, first, List.new(), second, a != 0).unwrap_or(EINVAL)) } // group, interface, 1 to join
+    if call == SOURCE_MEMBERSHIP { // group, NUL, source
+        let end = bytes.find_byte(first, 0, 0).unwrap_or(first.len())
+        return number(membership(s, bytes.slice(first, 0, end), bytes.slice(first, if end < first.len() { end + 1 } else { end }, first.len()), second, a != 0).unwrap_or(EINVAL))
+    }
+    if call == MULTICAST_INTERFACE {
+        let at = match address.parse(family_of(s), first, 0) {
+            Some(at) => at
+            None => { return number(EINVAL) }
+        }
+        if at.family == net.IPV4 { return number(set(s, LEVEL_IP, 32, at.ip)) }
+        let mut n: List[u8] = List.new()
+        word(inout n, at.scope)
+        return number(set(s, LEVEL_IPV6, 17, n))
+    }
+    if call == SHUTDOWN { return number(os.sock_shutdown(s, net.SHUT_BOTH)) } // wakes who waits for it, also when it says that there is no connection
+    if call == CLOSE { return number(if fd.close(s).is_ok() { 0 } else { EBADF }) }
+    number(ENOSYS)
+}

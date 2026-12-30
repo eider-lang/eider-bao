@@ -22,6 +22,7 @@ import bao_core.crypto as primitives
 import bao_core.fetch
 import bao_core.files
 import bao_core.jobs
+import bao_core.lookup
 import bao_core.serve
 import bao_core.sockets
 
@@ -99,6 +100,10 @@ extern "c" fn bao_stream_hold(id: i64, held: bool) -> bool
 extern "c" fn bao_stream_alive() -> bool
 
 // How many events a round of the loop takes.
+// Of node:dns (js/node/dns.js)
+const LOOK_UP: i32 = 60
+const NAME_ADDRESS: i32 = 61
+
 const EVENTS: i32 = 16
 
 // The kinds of operation; host/host.h has the same list.
@@ -221,7 +226,7 @@ fn direct_text(which: i32) -> List[u8] uses ffi {
 }
 
 pub fn work(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads, ffi {
-    if op >= 100 { jobs.run(op, path, data) } else { files.run(op, path, data) }
+    if op >= 100 { jobs.run(op, path, data) } else if op == LOOK_UP { lookup.name(path, data) } else if op == NAME_ADDRESS { lookup.service(path, data) } else { files.run(op, path, data) }
 }
 
 impl Loop {

@@ -1,0 +1,156 @@
+//! `bao upgrade`: puts another version of bao in the place of the one that runs, from the releases that install.sh
+//! takes, too. Nothing is replaced before the new one has started here.
+import std.bytes
+import std.env
+import std.fs
+import std.io as stdio
+import std.path
+import std.proc
+import std.time
+import crypto
+import http.pool
+import bao_core.engines
+import bao_core.fetch
+import bao_core.install
+import bao_core.manifest
+import bao_core.semver
+import bao_core.sources
+import bao_core.tar
+
+const RELEASES: str = "https://github.com/eider-lang/eider-bao/releases"
+const USAGE: str = "usage: bao upgrade [<version>]\n\nReplaces this bao with the newest release, or with that version. `bao update` is for a project's packages."
+
+fn b(s: str) -> List[u8] { s.bytes() }
+fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+
+fn get(client: pool.Client, url: List[u8], redirects: usize) -> Result[(i32, List[u8], List[u8]), manifest.Failure] uses net, io, clock, threads {
+    match client.send(pool.call("GET", url).with_header("User-Agent", b("bao")).with_max_redirects(redirects)) {
+        Ok(r) => Ok((r.status, r.header("location").unwrap_or(List.new()), r.body))
+        Err(e) => Err(say(List[b("could not reach "), url, b(": "), e.bytes()]))
+    }
+}
+
+// The address of the newest release ends in its version.
+fn newest(client: pool.Client, releases: List[u8]) -> Result[List[u8], manifest.Failure] uses net, io, clock, threads {
+    let (status, to, _) = get(client, bytes.concat(releases, b("/latest")), 0)?
+    let at = bytes.rfind_byte(to, 47).unwrap_or(0)
+    let version = bytes.slice(to, at, to.len())
+    if !bytes.starts_with(version, b("/v")) || semver.parse(bytes.slice(version, 2, version.len())).is_none() {
+        return Err("could not find out the newest version: {status} from the releases".bytes())
+    }
+    Ok(bytes.slice(version, 2, version.len()))
+}
+
+// The files of the release, once its checksum has been tested.
+fn obtain(client: pool.Client, releases: List[u8], version: List[u8], name: List[u8]) -> Result[List[tar.File], manifest.Failure] uses net, io, clock, threads {
+    let from = say(List[releases, b("/download/v"), version, b("/")])
+    let (status, _, sums) = get(client, bytes.concat(from, b("SHA256SUMS")), 10)?
+    if status == 404 { return Err(say(List[b("there is no version "), version])) }
+    if status != 200 { return Err("could not download the checksums: {status}".bytes()) }
+    let archive = bytes.concat(name, b(".tar.gz"))
+    let mut wanted: List[u8] = List.new()
+    for line in bytes.split(sums, 10) {
+        if bytes.ends_with(line, bytes.concat(b("  "), archive)) { wanted = bytes.slice(line, 0, line.len() - archive.len() - 2) }
+    }
+    if wanted.len() != 64 { return Err(say(List[b("version "), version, b(" has no "), archive])) }
+    let (answer, _, data) = get(client, bytes.concat(from, archive), 10)?
+    if answer != 200 { return Err("could not download it: {answer}".bytes()) }
+    if !bytes.eq(bytes.hex(crypto.sha256(data)), wanted) { return Err(b("the download is damaged: its checksum is not the published one")) }
+    sources.opened(sources.unzipped(data)?)
+}
+
+fn replace(own: List[u8], files: List[tar.File], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net, clock {
+    let dir = fs.dirname(own)
+    let new = say(List[own, b(".new."), bytes.from_i64(time.mono_ns())])
+    let mut program: Option[List[u8]] = None
+    for f in files { if bytes.eq(f.path, b("bao")) { program = Some(f.data) } }
+    let data = match program {
+        Some(d) => d
+        None => { return Err(b("the release has no program")) }
+    }
+    let done = start(new, data, own, version)
+    if done.is_err() {
+        let left = fs.remove_all(new)
+        return done
+    }
+    // The licences beside it, where install.sh puts them.
+    let doc = fs.join(fs.dirname(dir), b("doc"))
+    if bytes.ends_with(dir, b("/bin")) && fs.exists(fs.join(doc, b("licences"))) {
+        let old = fs.remove_all(doc)
+        let mut rest: List[tar.File] = List.new()
+        for f in files { if !bytes.eq(f.path, b("bao")) { rest.push(f) } }
+        sources.write_files(rest, doc)?
+    }
+    Ok(())
+}
+
+fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net {
+    match fs.write_mode(new, data, 493) {
+        Ok(_) => {}
+        Err(e) => { return Err(say(List[b("cannot write beside "), own, b(": "), e.bytes()])) }
+    }
+    match proc.run_with(List[new, b("-v")], proc.limited(20000)) {
+        Ok(o) => {
+            if o.code != 0 || !bytes.eq(bytes.trim(o.out), version) {
+                return Err(say(List[b("version "), version, b(" does not start on this system: "), bytes.trim(if o.err.len() > 0 { o.err } else { o.out })]))
+            }
+        }
+        Err(e) => { return Err(e.bytes()) }
+    }
+    // A bao that is running keeps its file.
+    sources.done(fs.rename(new, own))
+}
+
+fn upgrade(arguments: List[List[u8]]) -> Result[(), manifest.Failure] uses net, io, fs, clock, threads, ffi {
+    let mut asked: Option[List[u8]] = None
+    for a in arguments {
+        if bytes.eq(a, b("--help")) || bytes.eq(a, b("-h")) {
+            stdio.outln(b(USAGE))
+            return Ok(())
+        }
+        let version = if a.len() > 0 && a[0] == 118 { bytes.slice(a, 1, a.len()) } else { a }
+        if asked.is_some() || semver.parse(version).is_none() { return Err(say(List[b("bao upgrade replaces bao itself, and "), a, b(" is not a version of it; for packages there is bao update")])) }
+        asked = Some(version)
+    }
+    let own = match fs.canonical(b("/proc/self/exe")) {
+        Ok(p) => p
+        Err(e) => { return Err(e.bytes()) }
+    }
+    // mise has a folder for each version, with its name.
+    for part in bytes.split(own, 47) {
+        if bytes.eq(part, b("github-eider-lang-eider-bao")) { return Err(b("this bao is mise's; upgrade it with: mise upgrade github:eider-lang/eider-bao")) }
+    }
+    let releases = env.get(b("BAO_RELEASES")).unwrap_or(b(RELEASES))
+    let client = fetch.client(List.new())
+    let now = b(engines.BAO)
+    let version = match asked {
+        Some(v) => v
+        None => {
+            let v = newest(client, releases)?
+            if semver.compare(semver.parse(v).unwrap(), semver.parse(now).unwrap()) <= 0 {
+                stdio.outln(say(List[b("bao "), now, b(" is the newest version")]))
+                return Ok(())
+            }
+            v
+        }
+    }
+    if bytes.eq(version, now) {
+        stdio.outln(say(List[b("this is bao "), now, b(" already")]))
+        return Ok(())
+    }
+    stdio.outln(say(List[b("Downloading bao "), version]))
+    let files = obtain(client, releases, version, b(if bytes.eq(b(install.arch()), b("arm64")) { "bao-linux-aarch64" } else { "bao-linux-x86_64" }))?
+    replace(own, files, version)?
+    stdio.outln(say(List[b("Upgraded "), own, b(" from bao "), now, b(" to "), version]))
+    Ok(())
+}
+
+pub fn run(arguments: List[List[u8]]) uses net, io, fs, clock, threads, ffi {
+    match upgrade(arguments) {
+        Ok(_) => { env.exit(0) }
+        Err(e) => {
+            stdio.errln(say(List[b("error: "), e]))
+            env.exit(1)
+        }
+    }
+}

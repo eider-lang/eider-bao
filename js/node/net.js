@@ -8,7 +8,7 @@ const { connections, sendPiece, askMore, dropConnection, tuneConnection, PIECE, 
 const optionOf = (name) => process.execArgv.findLast((option) => option.startsWith(`--${name}`))?.slice(name.length + 3);
 let selects = !process.execArgv.includes('--no-network-family-autoselection'), attempt = Math.max(Number(optionOf('network-family-autoselection-attempt-timeout')) || 500, 10); // whether to try all addresses of a name, and how long each has
 const ADOPT = 22; // core/loop.ei
-const NAME = 7; // host/udp.cpp
+const NAME = 7; // core/datagram.ei
 const HINTS = 32 | 16 | 8; // of node:dns
 const isIPv4 = (text) => /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/.test(String(text));
 // Eight groups, or fewer with one `::`; an IPv4 address may stand for the last two.

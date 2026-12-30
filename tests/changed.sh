@@ -49,7 +49,10 @@ while read -r file; do
     js/modules.js) suite test.sh npm/run.sh; named 'require|module|esm' ;;
     host/cipher.cpp|host/crypto*) suite test.sh; named 'crypto|webcrypto|tls|https' ;;
     host/tls.cpp|tls/*) suite test.sh; named 'tls|https|http2' ;;
-    host/names.cpp) suite test.sh; named dns ;;
+    core/lookup.ei) suite test.sh; named dns ;;
+    core/datagram.ei|host/udp.cpp) suite test.sh; named 'dgram|cluster' ;;
+    core/address.ei) suite test.sh; named 'dgram|dns' ;;
+    core/upgrade.ei) suite installer/run.sh ;;
     core/emit.ei|core/link.ei|core/print.ei|core/shape.ei|core/names.ei|core/build.ei) suite test.sh bundle/run.sh ;;
     host/*|core/*|js/*|engine/*|codecs/*|scripts/build.sh) # all of it stands on these
       suite test.sh samples/run.sh npm/run.sh; named '.' ;;

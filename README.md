@@ -38,11 +38,14 @@ Or with the install script:
 curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
 ```
 
-This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. Run it again for a newer version; `| sh -s -- --version 0.0.10`
-installs a certain one, and `--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
+This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. `| sh -s -- --version 0.0.10` installs a certain version, and
+`--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
 
 Or by hand: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-linux-x86_64.tar.gz` and
 `bao-linux-aarch64.tar.gz`. Unpack one and put its `bao` where you like; it needs no other file.
+
+Later, `bao upgrade` replaces bao with the newest release, and `bao upgrade <version>` with a certain one, if you installed it with the
+script or by hand. It checks the download, and that the new version starts, before it replaces anything. With mise, use `mise upgrade`.
 
 ```console
 $ bao add hono          # or `bao install`, for what package.json asks

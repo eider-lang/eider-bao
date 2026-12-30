@@ -1343,9 +1343,10 @@ JSC_DEFINE_HOST_FUNCTION(listenRaw, (JSGlobalObject* globalObject, CallFrame* ca
     return JSValue::encode(jsNumber(static_cast<double>(listening)));
 }
 
-int64_t udpCall(int call, int fd, const std::string& first, const std::string& second, int64_t a, int64_t b, std::string& answer);
+int64_t adoptDatagram(int fd);
+int64_t networkInterfaces(std::string& answer);
 
-// __bao_udp(call, socket, first, second, a, b): see host/udp.cpp. Bytes, or a number: minus the
+// __bao_udp(call, socket, first, second, a, b): see core/datagram.ei. Bytes, or a number: minus the
 // system's error number if it is negative.
 JSC_DEFINE_HOST_FUNCTION(udp, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -1362,7 +1363,19 @@ JSC_DEFINE_HOST_FUNCTION(udp, (JSGlobalObject* globalObject, CallFrame* callFram
         return { };
     }
     RETURN_IF_EXCEPTION(scope, { });
-    int64_t n = udpCall(static_cast<int>(number(0)), static_cast<int>(number(1)), texts[0], texts[1], number(4), number(5), answer);
+    enum { Adopt = 14, Interfaces }; // the others are Eider's
+    int call = static_cast<int>(number(0)), fd = static_cast<int>(number(1));
+    int64_t n;
+    if (call == Adopt)
+        n = adoptDatagram(fd);
+    else if (call == Interfaces)
+        n = networkInterfaces(answer);
+    else {
+        state().op.first = std::move(texts[0]);
+        state().op.second = std::move(texts[1]);
+        n = eider_udp(call, fd, number(4), number(5));
+        answer = std::move(state().result);
+    }
     if (n < 0 || answer.empty())
         return JSValue::encode(jsNumber(static_cast<double>(n)));
     RELEASE_AND_RETURN(scope, JSValue::encode(bytesValue(globalObject, answer)));

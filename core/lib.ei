@@ -3,6 +3,7 @@ import core.sys
 import std.bytes
 import bao_core.crypto as primitives
 import bao_core.build as builder
+import bao_core.datagram
 import bao_core.files
 import bao_core.install as installer
 import bao_core.jobs
@@ -13,6 +14,7 @@ import bao_core.resolve
 import bao_core.permissions
 import bao_core.scripts
 import bao_core.serve
+import bao_core.upgrade as upgrader
 
 /// Starts Eider's worker threads, which otherwise start with the first task.
 export fn start_tasks() uses threads { spawn(|| -> () {}).join() }
@@ -43,6 +45,13 @@ export fn file(op: i32) -> i32 uses io, fs, net, clock, threads, ffi {
     }
 }
 
+/// A call on a UDP socket (datagram.ei). The host has its two texts as those of an operation.
+export fn udp(call: i32, socket: i32, a: i64, b: i64) -> i64 uses io, net, ffi {
+    let r = datagram.run(call, socket, loop.text(0), loop.text(1), a, b)
+    let code = resolve.done(0, r.data)
+    r.number
+}
+
 /// A cryptographic operation that JavaScript waits for (crypto.ei), as for `file`.
 export fn crypto() -> i32 uses io, ffi {
     match primitives.run(loop.text(0), loop.text(1)) {
@@ -71,6 +80,14 @@ export fn install() uses io, fs, net, clock, threads, ffi {
     let mut arguments = bytes.split(text, 0)
     let last = arguments.pop()
     installer.run(arguments)
+}
+
+/// `bao upgrade` (upgrade.ei), as for `install`.
+export fn upgrade() uses io, fs, net, clock, threads, ffi {
+    let text = loop.text(0)
+    let mut arguments = bytes.split(text, 0)
+    let last = arguments.pop()
+    upgrader.run(arguments)
 }
 
 /// `bao build` (build.ei), as for `install`.

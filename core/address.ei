@@ -1,0 +1,150 @@
+//! Internet addresses as text: numeric ones only, read and written as inet_pton and inet_ntop do.
+import std.bytes
+import std.net
+
+extern "c" fn if_nametoindex(name: List[u8]) -> u32
+extern "c" fn if_indextoname(index: u32, inout name: List[u8]) -> i64
+
+fn four(text: List[u8]) -> Option[List[u8]] {
+    let parts = bytes.split(text, 46)
+    if parts.len() != 4 { return None }
+    let mut out: List[u8] = List.new()
+    for part in parts {
+        if part.len() == 0 || part.len() > 3 || (part.len() > 1 && part[0] == 48) { return None }
+        let mut n: u32 = 0
+        for c in part {
+            if c < 48 || c > 57 { return None }
+            n = n * 10 + (c - 48) as u32
+        }
+        if n > 255 { return None }
+        out.push(n as u8)
+    }
+    Some(out)
+}
+
+fn digit(c: u8) -> Option[u32] {
+    if c >= 48 && c <= 57 { return Some((c - 48) as u32) }
+    let low = c | 32
+    if low >= 97 && low <= 102 { return Some((low - 87) as u32) }
+    None
+}
+
+// Groups with a colon between them, of which the last may be an IPv4 address.
+fn groups(text: List[u8]) -> Option[List[u8]] {
+    let mut out: List[u8] = List.new()
+    if text.len() == 0 { return Some(out) }
+    let parts = bytes.split(text, 58)
+    for i in 0..parts.len() {
+        let part = parts[i]
+        if i + 1 == parts.len() && bytes.find_byte(part, 46, 0).is_some() {
+            bytes.append(inout out, four(part)?)
+            break
+        }
+        if part.len() == 0 || part.len() > 4 { return None }
+        let mut n: u32 = 0
+        for c in part { n = n * 16 + digit(c)? }
+        out.push((n / 256) as u8)
+        out.push((n % 256) as u8)
+    }
+    Some(out)
+}
+
+fn six(text: List[u8]) -> Option[List[u8]] {
+    let mut gap: Option[usize] = None
+    for i in 1..text.len() {
+        if text[i] == 58 && text[i - 1] == 58 {
+            gap = Some(i - 1)
+            break
+        }
+    }
+    let at = match gap {
+        Some(i) => i
+        None => {
+            let all = groups(text)?
+            return if all.len() == 16 { Some(all) } else { None }
+        }
+    }
+    let head = bytes.slice(text, 0, at)
+    if bytes.find_byte(head, 46, 0).is_some() { return None }
+    let mut out = groups(head)?
+    let rest = groups(bytes.slice(text, at + 2, text.len()))?
+    if out.len() + rest.len() > 14 { return None }
+    while out.len() + rest.len() < 16 { out.push(0) }
+    bytes.append(inout out, rest)
+    Some(out)
+}
+
+/// An address of this family (4 or 6). An IPv6 one may have a scope (`fe80::1%eth0`), of which an unknown one is none.
+pub fn parse(family: i32, text: List[u8], port: i32) -> Option[net.Addr] uses ffi {
+    if family != net.IPV6 { return Some(net.Addr(net.IPV4, port, four(text)?, 0, List.new())) }
+    let end = bytes.find_byte(text, 37, 0).unwrap_or(text.len())
+    let mut scope: u32 = 0
+    if end < text.len() {
+        let name = bytes.slice(text, end + 1, text.len())
+        let mut ended = name.copy()
+        ended.push(0)
+        scope = unsafe { if_nametoindex(ended) }
+        if scope == 0 { scope = bytes.parse_u64(name).unwrap_or(0) as u32 }
+    }
+    Some(net.Addr(net.IPV6, port, six(bytes.slice(text, 0, end))?, scope, List.new()))
+}
+
+fn dotted(ip: List[u8], from: usize) -> List[u8] { "{ip[from]}.{ip[from + 1]}.{ip[from + 2]}.{ip[from + 3]}".bytes() }
+
+/// Without the port and the scope.
+pub fn text(a: net.Addr) -> List[u8] {
+    if a.ip.len() == 4 { return dotted(a.ip, 0) }
+    if a.ip.len() != 16 { return "0.0.0.0".bytes() }
+    let mut words: List[u32] = List.new()
+    for i in 0..8 { words.push((a.ip[i as usize * 2] as u32) * 256 + a.ip[i as usize * 2 + 1] as u32) }
+    // The first of the longest runs of zeros becomes `::`.
+    let mut from: usize = 8
+    let mut most: usize = 1
+    let mut i: usize = 0
+    while i < 8 {
+        let mut end = i
+        while end < 8 && words[end] == 0 { end += 1 }
+        if end - i > most {
+            from = i
+            most = end - i
+        }
+        i = end + 1
+    }
+    let mut out: List[u8] = List.new()
+    i = 0
+    while i < 8 {
+        if i == from {
+            bytes.append(inout out, "::".bytes())
+            i += most
+            continue
+        }
+        if i > 0 && i != from + most { out.push(58) }
+        if i == 6 && from == 0 && (most == 6 || (most == 5 && words[5] == 65535)) {
+            bytes.append(inout out, dotted(a.ip, 12))
+            break
+        }
+        let digits = bytes.hex(bytes.slice(a.ip, i * 2, i * 2 + 2))
+        let mut start: usize = 0
+        while start < 3 && digits[start] == 48 { start += 1 }
+        bytes.append(inout out, bytes.slice(digits, start, 4))
+        i += 1
+    }
+    out
+}
+
+/// "address port", as Node shows them: the scope of a link-local address by name. Or "unix:" and a path.
+pub fn shown(a: net.Addr) -> List[u8] uses ffi {
+    if a.family == net.UNIX { return bytes.concat("unix:".bytes(), a.path) }
+    let mut out = text(a)
+    if a.scope != 0 && a.ip.len() == 16 && a.ip[0] == 254 && (a.ip[1] & 192) == 128 {
+        let mut name: List[u8] = List.new()
+        for i in 0..16 { name.push(0) } // IF_NAMESIZE
+        let known = unsafe { if_indextoname(a.scope, inout name) }
+        if known != 0 {
+            out.push(37)
+            bytes.append(inout out, bytes.slice(name, 0, bytes.find_byte(name, 0, 0).unwrap_or(16)))
+        }
+    }
+    bytes.append(inout out, " {a.port}".bytes())
+    out
+}

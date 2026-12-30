@@ -92,7 +92,7 @@ pub fn done(r: Result[bool, String]) -> Result[(), manifest.Failure] {
     }
 }
 
-fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.Failure] uses fs {
+pub fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.Failure] uses fs {
     let mut made: Map[List[u8], bool] = Map.new()
     for f in list {
         let to = fs.join(dir, f.path)
@@ -283,7 +283,7 @@ impl Store {
     }
 }
 
-fn unzipped(data: List[u8]) -> Result[List[u8], manifest.Failure] {
+pub fn unzipped(data: List[u8]) -> Result[List[u8], manifest.Failure] {
     let mut limits = compression.limits()
     limits.max_output = 1073741824
     match gzip.decompress_with(data, limits) {
@@ -292,7 +292,7 @@ fn unzipped(data: List[u8]) -> Result[List[u8], manifest.Failure] {
     }
 }
 
-fn opened(data: List[u8]) -> Result[List[tar.File], manifest.Failure] {
+pub fn opened(data: List[u8]) -> Result[List[tar.File], manifest.Failure] {
     match tar.files(data) {
         Ok(f) => Ok(f)
         Err(e) => Err(e.bytes())

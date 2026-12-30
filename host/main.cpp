@@ -143,6 +143,7 @@ Commands
   add [-d] <package>...   Adds packages and installs them; -d: for development only, -E: this version only
   remove <package>...     Removes packages
   update [<package>...]   Installs the newest versions that package.json allows; --latest: the newest of all
+  upgrade [<version>]     Replaces this bao with its newest release, or with that version
 
 Options
   --watch                 Starts again when a file that was loaded changes
@@ -756,7 +757,7 @@ int main(int argc, char** argv)
     static const struct { const char* name; const char* is; } kInstall[] = {
         { "install", "install" }, { "i", "install" }, { "add", "add" }, { "a", "add" }, { "ci", "ci" },
         { "remove", "remove" }, { "rm", "remove" }, { "uninstall", "remove" }, { "un", "remove" }, { "r", "remove" },
-        { "update", "update" }, { "up", "update" }, { "upgrade", "update" },
+        { "update", "update" }, { "up", "update" },
     };
     for (auto& known : kInstall) {
         if (command != known.name)
@@ -766,6 +767,11 @@ int main(int argc, char** argv)
         for (auto& argument : rest)
             bao::state().op.first.append(argument).push_back('\0');
         eider_install(); // ends the process
+    }
+    if (command == "upgrade") {
+        for (auto& argument : rest)
+            bao::state().op.first.append(argument).push_back('\0');
+        eider_upgrade(); // ends the process
     }
     if (command == "build") {
         for (auto& argument : rest)

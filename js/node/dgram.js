@@ -1,21 +1,21 @@
-// node:dgram: UDP sockets. host/udp.cpp does the calls, which never wait, and the event loop says when
+// node:dgram: UDP sockets. core/datagram.ei does the calls, which never wait, and the event loop says when
 // there is something to read.
 const EventEmitter = require('events');
 const dns = require('dns');
 const made = require('diagnostics_channel').channel('udp.socket');
 const { BlockList, isIP } = require('net');
+const { nameOf } = require('bao:errno');
 const { nextId, check, callable } = globalThis.__bao_internal;
 
-const [OPEN, BIND, CONNECT, DISCONNECT, SEND, RECEIVE, NAME, OPTION, MEMBER, SOURCE, INTERFACE, SHUTDOWN, CLOSE, ADOPT, , ERROR] = Array.from({ length: 16 }, (_, i) => i + 1);
+const [OPEN, BIND, CONNECT, DISCONNECT, SEND, RECEIVE, NAME, OPTION, MEMBER, SOURCE, INTERFACE, SHUTDOWN, CLOSE, ADOPT] = Array.from({ length: 14 }, (_, i) => i + 1);
 const REUSE_ADDRESS = 1, ONLY_IPV6 = 2, REUSE_PORT = 4;
 const BROADCAST = 1, TTL = 2, MULTICAST_TTL = 3, MULTICAST_LOOP = 4, RECEIVE_BUFFER = 5, SEND_BUFFER = 6;
 const EAGAIN = -11, EBADF = -9;
 const WAIT = 12; // Read in host/host.h
 const MANY = 64; // how many messages are taken before others get their turn
 
-const codeOf = (number) => { const name = __bao_udp(ERROR, 0, undefined, undefined, -number); return typeof name === 'number' ? 'UNKNOWN' : __bao_decode(name, false); };
 const failure = (number, syscall, address, port) => {
-  const code = codeOf(number), where = address ? ` ${address}${port ? `:${port}` : ''}` : '';
+  const code = nameOf(number), where = address ? ` ${address}${port ? `:${port}` : ''}` : '';
   return Object.assign(new Error(`${syscall} ${code}${where}`), { errno: number, code, syscall, ...(address && { address }), ...(port && { port }) });
 };
 const wrong = (code, message, Kind = Error) => check.make(Kind, code, message);
@@ -368,7 +368,7 @@ class Socket extends EventEmitter {
     if (size !== 0 && size >>> 0 !== size) throw wrong('ERR_SOCKET_BAD_BUFFER_SIZE', 'Buffer size must be a positive integer', TypeError);
     const number = this.#bound === BOUND ? __bao_udp(OPTION, this.#fd, undefined, undefined, which, size) : EBADF;
     if (number >= 0) return number;
-    const code = codeOf(number), syscall = `uv_${name}_buffer_size`, message = number === EBADF ? 'bad file descriptor' : number === -22 ? 'invalid argument' : code;
+    const code = nameOf(number), syscall = `uv_${name}_buffer_size`, message = number === EBADF ? 'bad file descriptor' : number === -22 ? 'invalid argument' : code;
     const error = wrong('ERR_SOCKET_BUFFER_SIZE', `Could not get or set buffer size: ${syscall} returned ${code} (${message})`);
     error.name = 'SystemError';
     throw Object.assign(error, { info: { errno: number, code, message, syscall }, errno: number, syscall });
