@@ -65,6 +65,14 @@ std::string systemText(const std::string& path)
     return all;
 }
 
+std::string systemAuthorities()
+{
+    for (auto* path : { "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem" })
+        if (std::string all = systemText(path); !all.empty())
+            return all;
+    return "";
+}
+
 int openPair(int pair[2]) { return socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair); }
 int openPipe(int pipe[2]) { return pipe2(pipe, O_CLOEXEC); }
 int openSocket(int family, int type, bool wait) { return socket(family, type | SOCK_CLOEXEC | (wait ? 0 : SOCK_NONBLOCK), 0); }

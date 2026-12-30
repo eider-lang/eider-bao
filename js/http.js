@@ -524,12 +524,7 @@ const refuseTls = (options) => {
 // them (tls.setDefaultCACertificates), and NODE_EXTRA_CA_CERTS adds a file of them.
 let authorities;
 const readText = (path) => __bao_decode(__bao_file(1, path), false);
-const systemAuthorities = () => {
-  for (const path of ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/ca-bundle.pem', '/etc/ssl/cert.pem']) {
-    try { return readText(path); } catch { /* the next */ }
-  }
-  return '';
-};
+const systemAuthorities = () => __bao_system('authorities');
 const extraAuthorities = () => {
   const path = process.env.NODE_EXTRA_CA_CERTS;
   if (!path) return '';

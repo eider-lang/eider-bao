@@ -1,6 +1,7 @@
 // The client's side of TLS for the Eider core: fetch, WebSocket and bao install (core/greet.ei), by
 // AWS-LC's libssl as node:tls (host/tls.cpp), but on the socket itself and from Eider's tasks: any
 // thread may call these, and no call waits.
+#include "system.h"
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
@@ -55,17 +56,7 @@ size_t addAuthorities(X509_STORE* to, std::string_view from)
 }
 size_t addSystem(X509_STORE* to)
 {
-    for (auto* path : { "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem" }) {
-        FILE* file = fopen(path, "re");
-        if (!file)
-            continue;
-        std::string all;
-        char piece[65536];
-        while (size_t n = fread(piece, 1, sizeof piece, file)) all.append(piece, n);
-        fclose(file);
-        return addAuthorities(to, all);
-    }
-    return 0;
+    return addAuthorities(to, bao::systemAuthorities());
 }
 
 // A certificate that the program trusts itself is good, also if it may not sign others (as in host/tls.cpp).

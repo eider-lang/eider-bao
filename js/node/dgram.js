@@ -11,7 +11,7 @@ const [OPEN, BIND, CONNECT, DISCONNECT, SEND, RECEIVE, NAME, OPTION, MEMBER, SOU
 const REUSE_ADDRESS = 1, ONLY_IPV6 = 2, REUSE_PORT = 4;
 const BROADCAST = 1, TTL = 2, MULTICAST_TTL = 3, MULTICAST_LOOP = 4, RECEIVE_BUFFER = 5, SEND_BUFFER = 6;
 const EAGAIN = -errorNumber('EAGAIN', 11), EBADF = -9;
-const WAIT = 12; // Read in host/host.h
+const ABORT = 9, WAIT = 12; // Read in host/host.h
 const MANY = 64; // how many messages are taken before others get their turn
 
 const failure = (number, syscall, address, port) => {
@@ -312,7 +312,7 @@ class Socket extends EventEmitter {
     if (this.#queue) { this.#queue.push(() => this.close()); return this; }
     this.#running();
     this.#closed = true;
-    if (this.#waiting) __bao_udp(SHUTDOWN, this.#fd); // the wait ends, and closes it
+    if (this.#waiting) __bao_queue(this.#waiting, ABORT); // the wait ends, and closes it
     else if (this.#fd >= 0 && this.#bound !== BOUND) __bao_udp(CLOSE, this.#fd);
     process.nextTick(() => this.emit('close'));
     return this;

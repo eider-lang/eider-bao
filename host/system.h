@@ -24,6 +24,7 @@ void threadUsage(rusage&);
 void processUsage(rusage&); // ru_maxrss is in units of 1024 bytes
 // The text that Linux has in one of its files on the system, with those lines that bao reads.
 std::string systemText(const std::string& path);
+std::string systemAuthorities(); // the certificates that this system trusts, as PEM text
 
 // Descriptors that programs which are started do not get.
 int openPair(int pair[2]); // two sockets of this machine

@@ -1172,7 +1172,7 @@ JSC_DEFINE_HOST_FUNCTION(onTimer, (JSGlobalObject* globalObject, CallFrame* call
 JSC_DEFINE_HOST_FUNCTION(timer, (JSGlobalObject*, CallFrame* callFrame))
 {
     timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now); // the clock of Eider's time.mono_ns
+    clock_gettime(kClock, &now);
     int64_t at = now.tv_sec * 1'000'000'000LL + now.tv_nsec + static_cast<int64_t>(callFrame->argument(1).asNumber() * 1e6);
     queue({ .kind = Op::TimerStart, .id = callFrame->argument(0).asAnyInt(), .number = at });
     return JSValue::encode(jsUndefined());
@@ -1770,7 +1770,7 @@ JSC_DEFINE_HOST_FUNCTION(randomBytes, (JSGlobalObject*, CallFrame* callFrame))
 double monotonic()
 {
     timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(kClock, &t);
     return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
 }
 
@@ -1914,6 +1914,8 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
     }
     if (name == "platform"_s)
         return JSValue::encode(jsString(vm, fromUTF8(systemName)));
+    if (name == "authorities"_s)
+        return JSValue::encode(jsString(vm, fromUTF8(systemAuthorities())));
     if (name.startsWith("/proc/"_s)) { // what node:os reads there on Linux, for other systems
         auto utf8 = name.utf8();
         return JSValue::encode(jsString(vm, fromUTF8(systemText({ utf8.data(), utf8.length() }))));

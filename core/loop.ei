@@ -116,7 +116,7 @@ const RESPOND: i32 = 5 // id, number: status, texts: headers and body
 const FILE: i32 = 6 // id, number: which operation (files.ei), texts: path and data
 const IMMEDIATE: i32 = 7 // id, number: 0 to fire it, 1 if the program does not stay alive for it, 2 if it does again
 const FETCH: i32 = 8 // id, texts: head (fetch.ei) and body
-const ABORT: i32 = 9 // id of a fetch
+const ABORT: i32 = 9 // id of a fetch, or of a READ, which then answers no bytes
 const STOP: i32 = 10 // id, number: server, text: "now" to leave its requests unanswered
 
 const CRYPTO: i32 = 11 // id, texts: head and arguments (crypto.ei)
@@ -177,6 +177,7 @@ type Loop = {
     work: Map[i64, Task[()]], // operations in progress
     fetches: Map[i64, fetch.Going], // requests, until the response's body is over
     asked: Map[i64, bool], // operations that a fetch is to answer
+    waits: Map[i64, task.Token], // those that wait for a descriptor
     idle: Map[i64, bool], // those that do not keep the program alive
     signals: List[Task[()]], // the task that passes signals on
     // Tasks whose result nobody waits for. They are kept, as dropping one waits for its end.
@@ -440,13 +441,15 @@ impl Loop {
             } else if kind == READ {
                 let events = self.events
                 let only_wait = text(0).len() > 0
+                let stop = task.root()
+                self.waits.insert(id, stop)
                 self.work.insert(id, spawn(|| -> () {
                     // Files are always ready, and some systems refuse to wait for them.
-                    match task.root().wait_fd(number as i32, fd.READY_READ, time.never()) {
+                    match stop.wait_fd(number as i32, fd.READY_READ, time.never()) {
                         Ok(_) => {}
                         Err(_) => {}
                     }
-                    let sent = events.send(Done(id, if only_wait { Ok(List.new()) } else { fd.read(number as i32, 65536) }), time.never())
+                    let sent = events.send(Done(id, if only_wait || stop.is_cancelled() { Ok(List.new()) } else { fd.read(number as i32, 65536) }), time.never())
                 }))
             } else if kind == HOLD && hold_stream(id, number == 1) {
                 // done
@@ -467,6 +470,10 @@ impl Loop {
             } else if kind == ABORT {
                 match self.fetches.get(id) {
                     Some(f) => { f.cancel() }
+                    None => {}
+                }
+                match self.waits.get(id) {
+                    Some(w) => { w.cancel() }
                     None => {}
                 }
                 self.asked.remove(id)
@@ -600,6 +607,7 @@ impl Loop {
             }
             Done(id, r) => {
                 self.work.remove(id)
+                self.waits.remove(id)
                 self.idle.remove(id)
                 self.asked.remove(id)
                 self.abandoned.remove(id)
@@ -726,6 +734,7 @@ impl Loop {
         for (id, s) in self.servers { s.stop.cancel() }
         for (id, s) in self.listeners { s.stop.cancel() }
         for (id, f) in self.fetches { f.cancel() }
+        for (id, w) in self.waits { w.cancel() }
         for (id, l) in self.lines { let sent = l.line.pieces.try_send(sockets.Piece(0, sockets.KILL, List.new())) }
         for (id, p) in self.replies {
             p.reply.close()
@@ -758,7 +767,7 @@ impl Loop {
 }
 
 fn new() -> Loop uses ffi {
-    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
+    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
 }
 
 /// The main thread's loop. It ends the process: tasks may still be waiting, and returning would

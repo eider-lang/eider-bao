@@ -1,6 +1,8 @@
 #include "confine.h"
 #include "system.h"
 
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
 #include <algorithm>
 #include <cerrno>
 #include <climits>
@@ -165,6 +167,74 @@ std::string systemText(const std::string& path)
         return all;
     }
     return "";
+}
+
+// What the user or an administrator has said of a certificate for TLS: 1 trust it, -1 never, 0 nothing.
+static int saidOf(SecCertificateRef certificate, SecTrustSettingsDomain where)
+{
+    CFArrayRef settings = nullptr;
+    if (SecTrustSettingsCopyTrustSettings(certificate, where, &settings) || !settings)
+        return 0;
+    int said = CFArrayGetCount(settings) ? 0 : 1; // without conditions it is for all
+    for (CFIndex i = 0; i < CFArrayGetCount(settings); i++) {
+        auto one = static_cast<CFDictionaryRef>(CFArrayGetValueAtIndex(settings, i));
+        if (auto policy = static_cast<SecPolicyRef>(const_cast<void*>(CFDictionaryGetValue(one, kSecTrustSettingsPolicy)))) {
+            CFDictionaryRef about = SecPolicyCopyProperties(policy);
+            const void* use = about ? CFDictionaryGetValue(about, kSecPolicyOid) : nullptr;
+            bool tls = use && CFEqual(use, kSecPolicyAppleSSL);
+            if (about)
+                CFRelease(about);
+            if (!tls)
+                continue;
+        }
+        if (CFDictionaryContainsKey(one, kSecTrustSettingsPolicyString)) // only for one server
+            continue;
+        SInt32 result = kSecTrustSettingsResultTrustRoot;
+        if (auto number = static_cast<CFNumberRef>(CFDictionaryGetValue(one, kSecTrustSettingsResult)))
+            CFNumberGetValue(number, kCFNumberSInt32Type, &result);
+        if (result == kSecTrustSettingsResultDeny) {
+            said = -1;
+            break;
+        }
+        if (result == kSecTrustSettingsResultTrustRoot || result == kSecTrustSettingsResultTrustAsRoot)
+            said = 1;
+    }
+    CFRelease(settings);
+    return said;
+}
+// The system's own, and those that people have added to a keychain and trust.
+std::string systemAuthorities()
+{
+    static const std::string all = [] {
+        CFMutableArrayRef good = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
+        auto consider = [&](CFArrayRef list, bool trusted) {
+            for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++) {
+                auto certificate = static_cast<SecCertificateRef>(const_cast<void*>(CFArrayGetValueAtIndex(list, i)));
+                int said = saidOf(certificate, kSecTrustSettingsDomainUser);
+                if (!said)
+                    said = saidOf(certificate, kSecTrustSettingsDomainAdmin);
+                if (said > 0 || (!said && trusted))
+                    CFArrayAppendValue(good, certificate);
+            }
+            if (list)
+                CFRelease(list);
+        };
+        CFArrayRef list = nullptr;
+        consider(SecTrustCopyAnchorCertificates(&list) ? nullptr : list, true);
+        for (auto where : { kSecTrustSettingsDomainUser, kSecTrustSettingsDomainAdmin }) {
+            list = nullptr;
+            consider(SecTrustSettingsCopyCertificates(where, &list) ? nullptr : list, false);
+        }
+        std::string text;
+        CFDataRef data = nullptr;
+        if (!SecItemExport(good, kSecFormatPEMSequence, kSecItemPemArmour, nullptr, &data) && data) {
+            text.assign(reinterpret_cast<const char*>(CFDataGetBytePtr(data)), static_cast<size_t>(CFDataGetLength(data)));
+            CFRelease(data);
+        }
+        CFRelease(good);
+        return text;
+    }();
+    return all;
 }
 
 static int closed(int fd)

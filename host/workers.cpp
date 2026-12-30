@@ -396,8 +396,7 @@ static void endWorker(int64_t id, int64_t code)
     Locker locker { lock };
     if (auto at = outcomes.find(id); at != outcomes.end()) {
         at->second.code = code;
-        uint64_t one = 1;
-        [[maybe_unused]] auto n = write(at->second.fd, &one, sizeof one);
+        wake(at->second.fd);
     }
 }
 

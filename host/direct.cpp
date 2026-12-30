@@ -98,7 +98,7 @@ thread_local std::unique_ptr<Direct> direct;
 int64_t now()
 {
     timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(kClock, &t);
     return t.tv_sec * kSecond + t.tv_nsec;
 }
 
