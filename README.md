@@ -15,6 +15,8 @@
 - **Packages from npm.** Express, Fastify, Koa, `ws`, Socket.IO, axios, got and undici give the same results as on Node.
 - **The web's APIs.** `fetch`, streams, `WebSocket`, `crypto.subtle` and more: 95% of the web platform tests that it runs pass.
 - **A server built in.** `Bao.serve` has routes, middleware, compression, WebSockets, TLS and HTTP/2.
+- **Permissions that the kernel holds as well.** With `--permission`, a program reaches only the files, hosts and programs that you allow.
+  On Linux kernels with Landlock, the kernel enforces the rules for files, programs and TCP ports too.
 - **Install scripts don't run unasked.** Only packages in `trustedDependencies` may run theirs, and archives are checked against the
   registry's checksums.
 
@@ -22,14 +24,24 @@
 
 For Linux on x86-64 or ARM (aarch64), with glibc 2.34 or newer: Debian 12, Ubuntu 22.04, Fedora 35, RHEL 9, and later ones.
 
+With [mise](https://mise.jdx.dev):
+
+```sh
+mise use -g github:eider-lang/eider-bao
+```
+
+mise offers a release about a day after it is published. For the latest one before that, add `--minimum-release-age 0s`.
+
+Or with the install script:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
 ```
 
-This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. Run it again for a newer version; `| sh -s -- --version 0.0.9`
+This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. Run it again for a newer version; `| sh -s -- --version 0.0.10`
 installs a certain one, and `--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
 
-Or without a script: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-linux-x86_64.tar.gz` and
+Or by hand: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-linux-x86_64.tar.gz` and
 `bao-linux-aarch64.tar.gz`. Unpack one and put its `bao` where you like; it needs no other file.
 
 ```console
