@@ -632,11 +632,11 @@ fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.Transpor
     Ok((t, note))
 }
 
-/// The address of a Unix socket if the name is one: a path, or for one without a file the byte 1
+/// The address of a Unix socket if the name is one: a path, which starts with a slash or a dot, or for one without a file the byte 1
 /// and its name.
 pub fn unix(name: List[u8]) -> Option[net.Addr] {
     if name.len() == 0 { return None }
-    if name[0] == 47 { return Some(net.unix(name)) }
+    if name[0] == 47 || name[0] == 46 { return Some(net.unix(name)) }
     if name[0] != 1 { return None }
     let mut hidden: List[u8] = List[0]
     bytes.append(inout hidden, bytes.slice(name, 1, name.len()))

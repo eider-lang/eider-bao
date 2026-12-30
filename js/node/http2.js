@@ -1021,6 +1021,7 @@ class Http2Session extends EventEmitter {
     own.proxy = socketProxy(this);
     socket.on('error', (error) => {
       if (error.code === 'ECONNRESET' && own.goawayCode !== undefined) return void this.destroy();
+      own.lost = !own.destroyed;
       this.destroy(error);
     });
     socket.on('close', () => {
