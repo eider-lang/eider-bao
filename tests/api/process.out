@@ -1,5 +1,5 @@
 [ 'one', 'two three' ] process.mjs true true value undefined true api true
-number linux true undefined bigint 2 true
+number true true undefined bigint 2 true
 slept true soon true
 true
 no newline;!

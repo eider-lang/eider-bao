@@ -1,4 +1,5 @@
 // Worker as the web has it, and Bao.serve in several threads.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 const code = (text) => URL.createObjectURL(new Blob([text], { type: 'text/typescript' }));
 const next = (target, type) => new Promise((resolve) => target.addEventListener(type, resolve, { once: true }));
@@ -21,10 +22,10 @@ console.log(answers.every(({ thread, sum }, i) => thread === i % 4 && sum === i 
 for (const s of servers) s.terminate();
 console.log(await Promise.all(servers.map(async (s) => (await next(s, 'close')).code)));
 // Threads that come and go give back what they had.
-const about = (name) => Number(new RegExp(`^${name}:\\s+(\\d+)`, 'm').exec(readFileSync('/proc/self/status', 'utf8'))[1]), rss = () => about('VmRSS') / 1024;
+const rss = () => process.memoryUsage().rss / 2 ** 20;
 const round = () => Promise.all(Array.from({ length: 10 }, (_, i) => { const one = new Worker(code('postMessage(new Uint8Array(1e6)); await Bao.write("/dev/null", "x"); setTimeout(() => {}, 5);')); return next(one, 'close'); }));
 for (let i = 0; i < 4; i++) await round();
-const threads = () => about('Threads');
+const threads = () => process.platform === 'darwin' ? execFileSync('ps', ['-M', '-p', process.pid], { encoding: 'utf8' }).trim().split('\n').length - 1 : Number(/^Threads:\s+(\d+)/m.exec(readFileSync('/proc/self/status', 'utf8'))[1]);
 await Bao.sleep(100);
 const before = rss(), running = threads();
 for (let i = 0; i < 12; i++) await round();

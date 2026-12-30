@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: [install.sh, scripts/pack.sh, .github/workflows/release.yml]
+    paths: [install.sh, scripts/pack.sh, scripts/*/pack.sh, .github/workflows/release.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,6 +50,55 @@ jobs:
           name: release-${{ matrix.arch }}
           path: build/release/
           retention-days: 3
+  macos:
+    runs-on: macos-26
+    env:
+      EIDER_VERSION: 0.11.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Eider and tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          brew install -q bash coreutils findutils gnu-sed gawk grep ninja
+          curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
+          sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
+          echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: scripts/build.sh
+      - name: The tag is the version that bao says
+        if: github.ref_type == 'tag'
+        run: '[ "v$(build/bao -v)" = "$GITHUB_REF_NAME" ]'
+      - name: Test
+        run: . scripts/macos/setup.sh; tests/test.sh
+      - name: Pack
+        run: scripts/pack.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: build/release/
+          retention-days: 3
+  install-macos:
+    needs: macos
+    runs-on: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-macos
+          path: releases/latest/download
+      - name: Install on ${{ matrix.image }}
+        run: |
+          (cd releases/latest/download && shasum -a 256 *.tar.gz > SHA256SUMS)
+          PATH=/usr/bin:/bin:/usr/sbin:/sbin BAO_RELEASES=file://$PWD/releases sh install.sh
+          cd "$(mktemp -d)"
+          echo 'import { createHash } from "node:crypto"; const text: string = "a"; console.log("works", process.versions.bao, createHash("sha256").update(text).digest("hex").slice(0, 8));' > hello.ts
+          { ~/.bao/bin/bao hello.ts; ~/.bao/bin/bao build hello.ts --compile --outfile hello; ./hello; } | tee output
+          [ "$(grep -c '^works .* ca978112$' output)" = 2 ]
   install:
     needs: build
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -85,7 +134,7 @@ jobs:
           [ "$(grep -c '^works .* ca978112$' output)" = 2 ]
   publish:
     if: github.ref_type == 'tag'
-    needs: install
+    needs: [install, install-macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -101,11 +150,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd files
-          sha256sum bao-linux-*.tar.gz | tee SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" = 2 ]
+          sha256sum bao-*.tar.gz | tee SHA256SUMS
+          [ "$(wc -l < SHA256SUMS)" = 3 ]
           raw=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME
           cat > ../notes.md <<END
-          For Linux on x86-64 and ARM (aarch64), with glibc 2.34 or newer. bao is early: it runs small programs and services, but it is not ready for real work.
+          For Macs with Apple silicon and macOS 13.3 or newer, and for Linux on x86-64 and ARM (aarch64) with glibc 2.34 or newer. bao is early: it runs small programs and services, but it is not ready for real work.
 
           \`\`\`console
           \$ curl -fsSL $raw/install.sh | sh -s -- --version ${GITHUB_REF_NAME#v}
@@ -113,13 +162,13 @@ jobs:
 
           Or unpack an archive below and put its \`bao\` where you like; it needs no other file. The licences of what is in it are beside it. [What works](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#what-works)
           END
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "bao ${GITHUB_REF_NAME#v}" --notes-file ../notes.md bao-linux-*.tar.gz SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "bao ${GITHUB_REF_NAME#v}" --notes-file ../notes.md bao-*.tar.gz SHA256SUMS
   published:
     needs: publish
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.image }}
     strategy:
       matrix:
-        arch: [x86_64, aarch64]
+        image: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
     steps:
       - name: Install as the README says
         run: |
