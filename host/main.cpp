@@ -390,6 +390,10 @@ static std::string readInput()
 
 int main(int argc, char** argv)
 {
+    // A program that is started without one of these must not find another file there.
+    for (int fd = 0; fd < 3; fd++)
+        if (fcntl(fd, F_GETFD) < 0)
+            open("/dev/null", O_RDWR);
     // Writing to a pipe that nobody reads is an error, not the end. A handler, as programs that
     // are started would inherit that the signal is ignored.
     struct sigaction nothing { };

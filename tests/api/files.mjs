@@ -2,7 +2,7 @@ import fs, { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile, appendFile, access, copyFile, realpath, symlink, lstat, unlink, rmdir, cp, chmod } from 'fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-const dir = await mkdtemp('/tmp/bao-files-'), at = (...p) => join(dir, ...p), clean = (s) => String(s).replaceAll(dir, 'DIR');
+const dir = await realpath(await mkdtemp('/tmp/bao-files-')), at = (...p) => join(dir, ...p), clean = (s) => String(s).replaceAll(dir, 'DIR');
 const fails = async (f) => { try { await f(); console.log('no error'); } catch (e) { console.log(e.code, e.code.startsWith('ERR') || clean(e.message), e.syscall, e.path && clean(e.path)); } };
 await writeFile(at('a.txt'), 'é1'); await appendFile(at('a.txt'), new Uint8Array([10])); await writeFile(pathToFileURL(at('b.txt')), 'b', { flag: 'a' }); await writeFile(at('b.txt'), '6869', { encoding: 'hex', flag: 'a' });
 console.log(await readFile(at('a.txt'), 'utf8'), (await readFile(at('a.txt'))).toString('hex'), await readFile(at('b.txt'), { encoding: 'utf8' }), Buffer.isBuffer(readFileSync(at('a.txt'))));

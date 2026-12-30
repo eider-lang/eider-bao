@@ -24,6 +24,8 @@ pub type System = {
     gap: i32,
     /// Whether two UDP sockets that both want an address need REUSE_PORT for it
     shares_as_port: bool,
+    /// How many operations on files and the like may run at a time; 0 for as many as there are
+    most_jobs: usize,
     /// What it says, less than 0, when it has ended the connection of a UDP socket
     disconnected: i64
 }

@@ -12,6 +12,7 @@ pub fn system() -> platform.System {
         false, // source_first
         4, // gap: addresses begin at every 8 bytes
         false, // shares_as_port
+        0, // most_jobs
         0 // disconnected
     )
 }

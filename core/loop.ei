@@ -9,6 +9,7 @@ import std.btree
 import std.atomic
 import std.bytes
 import std.chan
+import std.deque
 import std.fd
 import std.fs
 import std.signal
@@ -178,6 +179,9 @@ type Loop = {
     work: Map[i64, Task[()]], // operations in progress
     fetches: Map[i64, fetch.Going], // requests, until the response's body is over
     asked: Map[i64, bool], // operations that a fetch is to answer
+    most: usize, // how many jobs may run at a time; 0 for any number
+    running: Map[i64, bool], // those, if there is a limit
+    later: deque.Deque[(i64, fn())], // those that wait for one to end
     waits: Map[i64, task.Token], // those that wait for a descriptor
     idle: Map[i64, bool], // those that do not keep the program alive
     signals: List[Task[()]], // the task that passes signals on
@@ -406,9 +410,9 @@ impl Loop {
             } else if kind == FILE {
                 let events = self.events
                 let (path, data) = (text(0), text(1))
-                self.work.insert(id, spawn(|| -> () {
-                    let sent = events.send(Done(id, work(number as i32, path, data)), time.never())
-                }))
+                let job = || -> () { let sent = events.send(Done(id, work(number as i32, path, data)), time.never()) }
+                // Waiting for a program to end takes long, and must not hold up the others.
+                if number == jobs.WAIT as i64 { self.work.insert(id, spawn(job)) } else { self.run(id, job) }
             } else if kind == FETCH {
                 let trust = fetch.trusted(text(0))
                 let events = self.events
@@ -436,9 +440,7 @@ impl Loop {
             } else if kind == CRYPTO {
                 let events = self.events
                 let (head, body) = (text(0), text(1))
-                self.work.insert(id, spawn(|| -> () {
-                    let sent = events.send(Done(id, primitives.run(head, body)), time.never())
-                }))
+                self.run(id, || -> () { let sent = events.send(Done(id, primitives.run(head, body)), time.never()) })
             } else if kind == READ {
                 let events = self.events
                 let only_wait = text(0).len() > 0
@@ -547,6 +549,18 @@ impl Loop {
         }))
     }
 
+    /// Runs a job in a task, now or when others have ended, if the system allows only so many.
+    fn run(inout self, id: i64, job: fn()) uses threads {
+        if self.most > 0 {
+            if self.running.len() >= self.most {
+                self.later.push_back((id, job))
+                return
+            }
+            self.running.insert(id, true)
+        }
+        self.work.insert(id, spawn(job))
+    }
+
     /// Has the tasks of requests that wait long look after their clients.
     fn look(inout self, now: i64) uses io {
         if self.look_at > 0 {
@@ -610,6 +624,12 @@ impl Loop {
             Done(id, r) => {
                 self.work.remove(id)
                 self.waits.remove(id)
+                if self.running.remove(id) {
+                    match self.later.pop_front() {
+                        Some(next) => { self.run(next.0, next.1) }
+                        None => {}
+                    }
+                }
                 self.idle.remove(id)
                 self.asked.remove(id)
                 self.abandoned.remove(id)
@@ -705,7 +725,7 @@ impl Loop {
     fn others(self) -> usize { self.lines.len() + self.listeners.len() - self.streams as usize }
 
     fn alive(self) -> bool uses ffi {
-        self.keeping > 0 || self.immediates.len() > self.lazy.len() || self.work.len() > self.idle.len() || self.asked.len() > 0 || self.servers.len() > 0 || self.others() > self.loose.len() || self.streams > 0 && streams_alive() || engine_pending()
+        self.keeping > 0 || self.immediates.len() > self.lazy.len() || self.work.len() > self.idle.len() || self.later.len() > 0 || self.asked.len() > 0 || self.servers.len() > 0 || self.others() > self.loose.len() || self.streams > 0 && streams_alive() || engine_pending()
     }
 
     // Signals do not keep the program alive.
@@ -769,7 +789,7 @@ impl Loop {
 }
 
 fn new() -> Loop uses ffi {
-    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
+    Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), system.here().most_jobs, Map.new(), deque.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
 }
 
 /// The main thread's loop. It ends the process: tasks may still be waiting, and returning would

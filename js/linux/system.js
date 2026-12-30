@@ -8,7 +8,8 @@ const SIGNALS = {
 // How a file is opened.
 const OPENING = { O_CREAT: 64, O_EXCL: 128, O_NOCTTY: 256, O_TRUNC: 512, O_APPEND: 1024, O_DIRECTORY: 65536, O_NOATIME: 262144, O_NOFOLLOW: 131072, O_SYNC: 1052672, O_DSYNC: 4096, O_DIRECT: 16384, O_NONBLOCK: 2048 };
 const system = {
-  type: 'Linux', machines: { x64: 'x86_64', arm64: 'aarch64' }, browser: (arch) => `Linux ${arch === 'x64' ? 'x86_64' : arch}`,
+  type: 'Linux', trees: false, // watching a directory tells only of what is directly in it
+  machines: { x64: 'x86_64', arm64: 'aarch64' }, browser: (arch) => `Linux ${arch === 'x64' ? 'x86_64' : arch}`,
   errors: { __proto__: null }, // the numbers that differ from those of Linux, which all of bao knows
   dlopen: { RTLD_GLOBAL: 256, RTLD_LOCAL: 0, RTLD_DEEPBIND: 8 },
   // What the system says about itself, by the names of Linux's files.

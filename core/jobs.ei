@@ -6,7 +6,7 @@ import std.net
 import std.time
 import http.client
 
-const WAIT: i32 = 103 // path: a process; "code signal"
+pub const WAIT: i32 = 103 // path: a process; "code signal"
 
 pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads {
     let parts = bytes.split(path, 0)

@@ -399,7 +399,11 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
         return { reads(path), writes(path), writes(data) };
     case 12: // symlink: it could lead anywhere
         return { { kFileSystem, "", true } };
-    case 28: case 38: case 39: case 41: case 45: // fsync, futimes, fchmod, fdatasync, fchown: a descriptor for reading would do
+    case 39: // fchmod, and with a path lchmod
+        if (!path.empty())
+            return { writes(path) };
+        [[fallthrough]];
+    case 28: case 38: case 41: case 45: // fsync, futimes, fchmod, fdatasync, fchown: a descriptor for reading would do
         return { { FileWrite, "", true } };
     case 43: // mkdtemp
         return { writes(path + "XXXXXX") };

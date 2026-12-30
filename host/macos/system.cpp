@@ -1,7 +1,7 @@
 #include "confine.h"
 #include "system.h"
 
-#include <CoreFoundation/CoreFoundation.h>
+#include <CoreServices/CoreServices.h>
 #include <Security/Security.h>
 #include <algorithm>
 #include <cerrno>
@@ -12,12 +12,16 @@
 #include <cstring>
 #include <ctime>
 #include <dlfcn.h>
+#include <dispatch/dispatch.h>
 #include <fcntl.h>
+#include <map>
+#include <mutex>
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
 #include <mach/mach_host.h>
 #include <mach/processor_info.h>
 #include <pthread.h>
+#include <string_view>
 #include <strings.h>
 #include <sys/event.h>
 #include <sys/resource.h>
@@ -388,15 +392,137 @@ ssize_t copyPart(int, int, size_t)
     return -1;
 }
 int syncData(int fd) { return fsync(fd); }
-// It has no messages about files by their paths; node:fs looks at them itself then.
-static int noNotifier()
+// ---- Messages about files, made of FSEvents' in the form that Linux's inotify has, which node:fs reads. One
+// watch tells of a whole tree, with names from its root.
+namespace {
+struct Watched {
+    int number, out;
+    std::string root;
+    FSEventStreamRef stream;
+};
+std::mutex watchedLock;
+std::map<int, Watched*> watched;
+std::map<int, int> notifiers; // the end that node:fs reads, and the one that is written here
+int lastWatched = 0;
+
+dispatch_queue_t watchQueue()
 {
-    errno = ENOSYS;
-    return -1;
+    static dispatch_queue_t queue = dispatch_queue_create("bao.files", nullptr);
+    return queue;
 }
-int openNotifier() { return noNotifier(); }
-int watchFile(int, const char*) { return noNotifier(); }
-int unwatchFile(int, int) { return noNotifier(); }
+
+void tellOf(const Watched& w, uint32_t mask, std::string_view name)
+{
+    struct { int number; uint32_t mask, cookie, length; } head { w.number, mask, 0, static_cast<uint32_t>(name.empty() ? 0 : name.size() + 1) };
+    std::string all(reinterpret_cast<const char*>(&head), sizeof head);
+    if (!name.empty())
+        all.append(name).push_back('\0');
+    (void)!send(w.out, all.data(), all.size(), MSG_DONTWAIT); // one that does not fit is lost, as on Linux
+}
+
+void filesChanged(ConstFSEventStreamRef, void* info, size_t count, void* paths, const FSEventStreamEventFlags* flags, const FSEventStreamEventId*)
+{
+    constexpr uint32_t kAttributes = 4, kModified = 2, kCreated = 0x100, kDeleted = 0x200, kSelfDeleted = 0x400, kIgnored = 0x8000, kDirectory = 0x40000000;
+    auto& w = *static_cast<Watched*>(info);
+    for (size_t i = 0; i < count; i++) {
+        std::string_view path = static_cast<char**>(paths)[i];
+        while (path.size() > 1 && path.ends_with('/'))
+            path.remove_suffix(1);
+        if (!path.starts_with(w.root))
+            continue;
+        std::string_view name = path.substr(w.root.size());
+        if (!name.empty() && name[0] == '/')
+            name.remove_prefix(1);
+        else if (!name.empty() && w.root != "/")
+            continue; // its name only begins as the root's
+        struct stat s;
+        bool there = !lstat(std::string(path).c_str(), &s);
+        uint32_t directory = flags[i] & kFSEventStreamEventFlagItemIsDir ? kDirectory : 0;
+        if (name.empty()) {
+            if (!there) {
+                tellOf(w, kSelfDeleted, name);
+                tellOf(w, kIgnored, name);
+            } else if (!directory && flags[i] & kFSEventStreamEventFlagItemModified)
+                tellOf(w, kModified, name);
+            else if (!directory)
+                tellOf(w, kAttributes, name);
+        } else if (flags[i] & (kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved | kFSEventStreamEventFlagItemRenamed))
+            tellOf(w, (there ? kCreated : kDeleted) | directory, name);
+        else
+            tellOf(w, (flags[i] & kFSEventStreamEventFlagItemModified ? kModified : kAttributes) | directory, name);
+    }
+}
+
+void endWatched(void* one)
+{
+    auto* w = static_cast<Watched*>(one);
+    FSEventStreamStop(w->stream);
+    FSEventStreamInvalidate(w->stream);
+    FSEventStreamRelease(w->stream);
+    delete w;
+}
+}
+
+int openNotifier()
+{
+    int ends[2];
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, ends)) // so that each message comes whole
+        return -1;
+    int size = 1 << 20;
+    for (int fd : ends) {
+        closed(fd);
+        quiet(fd);
+        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+        setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
+        setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+    }
+    std::lock_guard guard(watchedLock);
+    if (auto old = notifiers.find(ends[0]); old != notifiers.end())
+        close(old->second); // of a thread that has ended
+    notifiers[ends[0]] = ends[1];
+    return ends[0];
+}
+int watchFile(int notifier, const char* path)
+{
+    char real[PATH_MAX];
+    if (!realpath(path, real))
+        return -1;
+    std::lock_guard guard(watchedLock);
+    auto* w = new Watched { ++lastWatched, notifiers[notifier], real, nullptr };
+    CFStringRef name = CFStringCreateWithFileSystemRepresentation(nullptr, real);
+    CFArrayRef names = CFArrayCreate(nullptr, reinterpret_cast<const void**>(&name), 1, &kCFTypeArrayCallBacks);
+    FSEventStreamContext context { 0, w, nullptr, nullptr, nullptr };
+    w->stream = FSEventStreamCreate(nullptr, filesChanged, &context, names, kFSEventStreamEventIdSinceNow, 0.01, kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer);
+    CFRelease(names);
+    CFRelease(name);
+    if (!w->stream) {
+        delete w;
+        errno = ENOSPC;
+        return -1;
+    }
+    FSEventStreamSetDispatchQueue(w->stream, watchQueue());
+    if (!FSEventStreamStart(w->stream)) {
+        dispatch_sync_f(watchQueue(), w, endWatched);
+        errno = ENOSPC;
+        return -1;
+    }
+    watched[w->number] = w;
+    return w->number;
+}
+int unwatchFile(int, int number)
+{
+    Watched* w;
+    {
+        std::lock_guard guard(watchedLock);
+        auto at = watched.find(number);
+        if (at == watched.end())
+            return 0;
+        w = at->second;
+        watched.erase(at);
+    }
+    dispatch_sync_f(watchQueue(), w, endWatched); // there, so that it is not telling of something meanwhile
+    return 0;
+}
 int cloneFile(int, int) { return -1; } // the system clones only to a path where nothing is
 
 } // namespace bao

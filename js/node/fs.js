@@ -2,7 +2,7 @@
 // a callback, over the same operations.
 const { join, resolve, basename, dirname, isAbsolute, sep } = require('path');
 const { fileURLToPath } = require('url');
-const internal = globalThis.__bao_internal, { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running, isRefusal, OPENING, errorNumber } = internal;
+const internal = globalThis.__bao_internal, { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running, isRefusal, OPENING, system, errorNumber } = internal;
 // core/files.ei has the same list.
 const READ = 15, REMOVE = 8, RENAME = 9, REALPATH = 11, SYMLINK = 12, CHMOD = 13;
 // And host/files.cpp these.
@@ -345,6 +345,7 @@ const functions = {
   *utimes(path, atime, mtime) { path = pathOf(path); yield [UTIMES, 'utime', path, `${secondsOf(atime)} ${secondsOf(mtime)}`]; },
   *lutimes(path, atime, mtime) { path = pathOf(path); yield [LUTIMES, 'lutime', path, `${secondsOf(atime)} ${secondsOf(mtime)}`]; },
   *chown(path, uid, gid) { path = pathOf(path); yield [CHOWN, 'chown', path, owners(uid, gid)]; },
+  *lchmod(path, mode) { path = pathOf(path); yield [FCHMOD, 'lchmod', path, `-1 ${modeOf(mode)}`]; },
   *lchown(path, uid, gid) { path = pathOf(path); yield [LCHOWN, 'lchown', path, owners(uid, gid)]; },
   *statfs(path, options) {
     const values = text(yield [STATFS, 'statfs', pathOf(path)]).split(' ').map(options?.bigint ? BigInt : Number);
@@ -656,6 +657,7 @@ const withCallback = (run, name) => (...args) => {
   later(rest)().then((value) => process.nextTick(() => (spread ? callback(null, value[spread[0]], value[spread[1]]) : value === undefined ? callback(null) : callback(null, value))),
     (error) => process.nextTick(() => (spread ? callback(error, 0, args[1]) : callback(error))));
 };
+if (!OPENING.O_SYMLINK) delete functions.lchmod; // only macOS has modes of links
 const named = (wrap, form, suffix = '') => Object.fromEntries(Object.keys(functions).map((name) => {
   const f = wrap(formOf(name, form), name);
   Object.defineProperty(f, 'name', { value: name + suffix });
@@ -989,13 +991,14 @@ const followAll = (root, single, recursive, ignored, tell) => {
       const kind = mask & ~(ATTRIB | MODIFY | IS_DIRECTORY) ? 'rename' : 'change';
       if (!name.length) { if (!prefix) tell(kind, Buffer.from(basename(root))); return; }
       const text = name.toString(), full = join(directory, text);
+      if (!recursive && text.includes('/')) return;
       tell(kind, prefix ? Buffer.concat([Buffer.from(prefix), name]) : name);
-      if (recursive && mask & IS_DIRECTORY && mask & (CREATE | MOVED_TO) && !ignored(prefix + text)) enter(full, `${prefix}${text}/`, true);
+      if (recursive && !system.trees && mask & IS_DIRECTORY && mask & (CREATE | MOVED_TO) && !ignored(prefix + text)) enter(full, `${prefix}${text}/`, true);
       if (recursive && mask & IS_DIRECTORY && !(mask & (CREATE | MOVED_TO | ATTRIB | MODIFY))) for (const [key, leave] of ends) if (key.startsWith(`${prefix}${text}/`)) { ends.delete(key); if (!(mask & DELETE)) leave(); }
     });
     if (!end) return false;
     ends.set(prefix, end);
-    if (!recursive || single) return true;
+    if (!recursive || single || system.trees) return true;
     let entries = [];
     try { entries = sync.readdirSync(directory, { withFileTypes: true }); } catch { /* gone, or not for us */ }
     for (const entry of entries) {

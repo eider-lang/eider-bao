@@ -6,7 +6,8 @@ const SIGNALS = {
 // How a file is opened.
 const OPENING = { O_CREAT: 512, O_EXCL: 2048, O_NOCTTY: 131072, O_TRUNC: 1024, O_APPEND: 8, O_DIRECTORY: 1048576, O_NOFOLLOW: 256, O_SYNC: 128, O_DSYNC: 4194304, O_SYMLINK: 2097152, O_NONBLOCK: 4 };
 const system = {
-  type: 'Darwin', machines: { arm64: 'arm64' }, browser: () => 'MacIntel',
+  type: 'Darwin', trees: true, // watching a directory tells of all that is in it
+  machines: { arm64: 'arm64' }, browser: () => 'MacIntel',
   // The numbers that differ from those of Linux, which all of bao knows.
   errors: {
     __proto__: null, EDEADLK: 11, EAGAIN: 35, EWOULDBLOCK: 35, EINPROGRESS: 36, EALREADY: 37, ENOTSOCK: 38, EDESTADDRREQ: 39, EMSGSIZE: 40, EPROTOTYPE: 41, ENOPROTOOPT: 42, EPROTONOSUPPORT: 43,

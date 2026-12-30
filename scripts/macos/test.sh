@@ -9,7 +9,7 @@ chmod +x build/bao
 failed=0
 timeout -s KILL 900 tests/test.sh || failed=1
 tests/nodejs/run.sh --fetch
-TMPDIR=$(mktemp -d); export TMPDIR
+TMPDIR=$(cd "$(mktemp -d /tmp/bao.XXXX)" && pwd -P); export TMPDIR # short: the path of a Unix socket has 103 bytes at most
 while sleep 60; do
   cat "$TMPDIR"/*/results | awk '{ n++ } !/^0 / { bad = bad " " $0 "," } END { print n, "done; not passed:", bad }'
 done 2>/dev/null & progress=$!

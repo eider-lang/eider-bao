@@ -304,6 +304,8 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
     case Unlink:
         return result(unlink(path.c_str()));
     case FChmod:
+        if (!path.empty()) // lchmod, where there is one
+            return result(fchmodat(AT_FDCWD, path.c_str(), static_cast<mode_t>(number(1)), AT_SYMLINK_NOFOLLOW));
         return result(fchmod(fd, static_cast<mode_t>(number(1))));
     case MkDTemp:
         path += "XXXXXX";
