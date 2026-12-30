@@ -1,0 +1,53 @@
+# Builds bao on a Mac and runs its tests. The engine is built once for its pin and kept in the cache.
+name: macOS
+on:
+  push:
+    branches: [bundler]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.ref }}
+env:
+  MACOSX_DEPLOYMENT_TARGET: '13.3'
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+jobs:
+  engine:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: engine
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: engine/out
+          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*') }}
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          brew install -q bash coreutils ninja
+          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+          clang --version
+          engine/build.sh
+          ls -la engine/out/lib
+  libraries:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            codecs/out
+            tls/out
+          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh') }}
+      - name: Build the codecs and the TLS library
+        run: |
+          brew install -q bash coreutils
+          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+          codecs/build.sh & c=$!
+          tls/build.sh & t=$!
+          wait $c && wait $t
+          ls -la codecs/out/lib tls/out/lib
