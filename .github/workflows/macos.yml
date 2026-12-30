@@ -1,106 +1,43 @@
-# Builds bao on a Mac and runs its tests. The engine is built once for its pin and kept in the cache.
+# (for now: looks into what does not work yet)
 name: macOS
 on:
   push:
     branches: [bundler]
-    paths-ignore: ['**.md']
-  workflow_dispatch:
 permissions:
   contents: read
-env:
-  HOMEBREW_NO_AUTO_UPDATE: '1'
-  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  actions: read
 jobs:
-  macos: # one job, because Macs can take a while to get
-    runs-on: blacksmith-6vcpu-macos-26 # GitHub's own (macos-26) can take long to get. WebKit needs the compiler of Xcode 26.4 or newer
-    timeout-minutes: 180
-    env:
-      EIDER_VERSION: 0.11.3
+  look:
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [own, node]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: engine
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
-      - id: libraries
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            codecs/out
-            tls/out
-          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
-      - name: Install Eider and tools
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with: { name: bao-macos, path: build, run-id: 52678124404, github-token: "${{ github.token }}" }
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q bash coreutils findutils gnu-sed gawk grep
+      - name: Own
+        if: matrix.part == 'own'
         run: |
-          brew install -q bash coreutils findutils gnu-sed gawk grep ninja
-          curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
-          sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
-          echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
-      - name: Build the engine
-        if: steps.engine.outputs.cache-hit != 'true'
-        run: . scripts/macos/setup.sh; engine/fetch.sh || engine/build.sh
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.engine.outputs.cache-hit != 'true'
-        with:
-          path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
-      - name: Build the codecs and the TLS library
-        if: steps.libraries.outputs.cache-hit != 'true'
-        run: . scripts/macos/setup.sh; codecs/build.sh & c=$!; tls/build.sh; wait $c
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.libraries.outputs.cache-hit != 'true'
-        with:
-          path: |
-            codecs/out
-            tls/out
-          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
-      - id: build
-        name: Build
-        run: scripts/build.sh
-      - name: What it needs of the system
+          . scripts/macos/setup.sh; chmod +x build/bao; b=$PWD/build/bao
+          t() { echo "--- $*"; s=$SECONDS; timeout -s KILL 8 "$@" 2>&1 | head -c 1500; echo "=== ${PIPESTATUS[0]} after $((SECONDS - s)) s"; }
+          t $b -p 1+1
+          t $b -e 'setTimeout(() => console.log("timer"), 10)'
+          t $b -e 'require("fs").readFile("/etc/hosts", (e, d) => console.log(e, d?.length))'
+          t $b -e 'require("child_process").exec("echo hi; exit 3", (e, o) => console.log(e?.code, o))'
+          t $b -e 'const s = Bao.serve({ port: 0, fetch: () => new Response("x") }); const r = await fetch(s.url); console.log(await r.text()); s.stop()'
+          t $b -e 'const net = require("net"); const s = net.createServer((c) => c.end("x")).listen(0, () => net.connect(s.address().port).on("data", (d) => { console.log(String(d)); s.close(); }))'
+          t $b -e 'const { Worker } = require("worker_threads"); new Worker("require(\"worker_threads\").parentPort.postMessage(1)", { eval: true }).on("message", console.log).on("exit", console.log)'
+          t $b -e 'console.log((await fetch("https://example.com")).status)'
+          t $b -p 'const os = require("os"); [os.cpus()[0], os.release(), os.version(), os.totalmem(), os.freemem(), os.loadavg(), os.uptime(), os.networkInterfaces(), process.memoryUsage(), os.userInfo()]'
+          $b -e 'setTimeout(() => console.log("late"), 100); require("fs").readFile("/etc/hosts", () => {})' & p=$!; sleep 3; if kill -0 $p 2>/dev/null; then sample $p 1 2>/dev/null | head -150; kill -9 $p; fi
+          timeout -s KILL 600 tests/test.sh
+      - name: Node
+        if: matrix.part == 'node'
         run: |
-          otool -L build/bao; vtool -show-build build/bao; ls -la build/bao
-          build/bao -p '[process.platform, process.arch, process.version]'
-      - name: bao's own tests, and Node's
-        timeout-minutes: 25
-        run: |
-          . scripts/macos/setup.sh
-          tests/nodejs/run.sh --fetch
-          tests/test.sh > own.log 2>&1 & own=$!
-          JOBS=4 tests/nodejs/run.sh > node.log 2>&1 & node=$!
-          failed=; wait $own || failed=1; echo "== bao's own ($SECONDS s)"; cat own.log
-          wait $node || failed=1; echo "== Node's ($SECONDS s)"; cat node.log
-          [ -z "$failed" ]
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        with:
-          name: bao-macos
-          path: build/bao
-          retention-days: 3
-  # For engine/fetch.sh, once per stamp, as portable.yml does it for Linux. The checksum that it prints goes into engine/prebuilt by hand.
-  publish-engine:
-    runs-on: ubuntu-24.04
-    concurrency: publish-engine
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: engine
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
-      - name: Publish the engine, unless it is already
-        if: steps.engine.outputs.cache-hit == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          stamp=$(cat engine/out/STAMP); name=engine-$stamp-darwin-arm64.tar.gz
-          if ! gh release view "engine-$stamp" --json assets --jq '.assets[].name' | grep -qxF "$name"; then
-            cp NOTICE.md engine/out/
-            tar -C engine/out -czf "$name" .
-            gh release upload "engine-$stamp" "$name"
-          fi
-          gh release download "engine-$stamp" --pattern "$name" --output - | sha256sum | sed "s/ .*//; s/^/for engine\/prebuilt: $stamp darwin-arm64 /"
+          . scripts/macos/setup.sh; chmod +x build/bao
+          awk 'NR % 12 == 1' tests/nodejs/passing > some; tests/nodejs/run.sh --fetch
+          LIST=$PWD/some LIMIT=8 JOBS=5 timeout -s KILL 900 tests/nodejs/run.sh
