@@ -7,10 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: macos-${{ github.ref }}
 env:
-  MACOSX_DEPLOYMENT_TARGET: '13.3'
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
 jobs:
@@ -28,9 +25,9 @@ jobs:
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
           brew install -q bash coreutils ninja
-          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+          . scripts/macos.sh
           clang --version
-          engine/build.sh
+          engine/build.sh || { tail -80 engine/work/build/CMakeFiles/CMakeConfigureLog.yaml; exit 1; }
           ls -la engine/out/lib
   libraries:
     runs-on: macos-15
@@ -46,7 +43,7 @@ jobs:
       - name: Build the codecs and the TLS library
         run: |
           brew install -q bash coreutils
-          export PATH="$(brew --prefix coreutils)/libexec/gnubin:$PATH"
+          . scripts/macos.sh
           codecs/build.sh & c=$!
           tls/build.sh & t=$!
           wait $c && wait $t
