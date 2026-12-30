@@ -11,11 +11,11 @@
 #include <ctime>
 #include <dlfcn.h>
 #include <fcntl.h>
-#include <libproc.h>
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
 #include <mach/mach_host.h>
 #include <mach/processor_info.h>
+#include <pthread.h>
 #include <strings.h>
 #include <sys/event.h>
 #include <sys/resource.h>

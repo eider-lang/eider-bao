@@ -3,8 +3,9 @@
 #include "config.h"
 #include "baocore.h"
 #include "host.h"
-#include <charconv>
 #include <csignal>
+#include <cstdlib>
+#include <string>
 #include <unistd.h>
 #include <unordered_set>
 #include <JavaScriptCore/ArrayBuffer.h>
@@ -29,9 +30,12 @@ static constexpr std::string_view kSize = "--max-old-space-size=", kShare = "--m
 
 static double numberIn(std::string_view text)
 {
-    double n = -1;
-    auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), n);
-    return error == std::errc() && end == text.data() + text.size() ? n : -1;
+    if (text.empty() || text.find_first_not_of("0123456789.eE-") != text.npos) // strtod would also take spaces, "inf" and hexadecimal
+        return -1;
+    std::string all(text);
+    char* end = nullptr;
+    double n = strtod(all.c_str(), &end);
+    return end == all.c_str() + all.size() ? n : -1;
 }
 
 std::string wrongMemoryOption(std::string_view option)
