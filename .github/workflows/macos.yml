@@ -12,8 +12,7 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
 jobs:
   macos: # one job, because Macs can take a while to get
-    if: false
-    runs-on: macos-26 # WebKit needs the compiler of Xcode 26.4 or newer
+    runs-on: blacksmith-6vcpu-macos-26 # GitHub's own (macos-26) can take long to get. WebKit needs the compiler of Xcode 26.4 or newer
     timeout-minutes: 180
     env:
       EIDER_VERSION: 0.11.3
@@ -64,12 +63,22 @@ jobs:
         run: |
           otool -L build/bao; vtool -show-build build/bao; ls -la build/bao
           build/bao -p '[process.platform, process.arch, process.version]'
-      - name: bao's own tests
+      - name: bao's own tests, and Node's
+        timeout-minutes: 25
+        run: |
+          . scripts/macos/setup.sh
+          tests/nodejs/run.sh --fetch
+          tests/test.sh > own.log 2>&1 & own=$!
+          JOBS=4 tests/nodejs/run.sh > node.log 2>&1 & node=$!
+          failed=; wait $own || failed=1; echo "== bao's own ($SECONDS s)"; cat own.log
+          wait $node || failed=1; echo "== Node's ($SECONDS s)"; cat node.log
+          [ -z "$failed" ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: . scripts/macos/setup.sh; tests/test.sh
-      - name: Node's tests
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: . scripts/macos/setup.sh; tests/nodejs/run.sh
+        with:
+          name: bao-macos
+          path: build/bao
+          retention-days: 3
   # For engine/fetch.sh, once per stamp, as portable.yml does it for Linux. The checksum that it prints goes into engine/prebuilt by hand.
   publish-engine:
     runs-on: ubuntu-24.04
