@@ -11,65 +11,25 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
 jobs:
-  engine:
+  macos: # one job, because Macs can take a while to get
     runs-on: macos-26 # WebKit needs the compiler of Xcode 26.4 or newer
-    concurrency: engine-macos # a second one waits, and finds the first one's in the cache
     timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: engine
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*') }}
-      - name: Build the engine
-        if: steps.engine.outputs.cache-hit != 'true'
-        run: |
-          brew install -q bash coreutils ninja
-          . scripts/macos/setup.sh
-          clang --version
-          engine/build.sh || { tail -80 engine/work/build/CMakeFiles/CMakeConfigureLog.yaml; exit 1; }
-          ls -la engine/out/lib
-  libraries:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            codecs/out
-            tls/out
-          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh') }}
-      - name: Build the codecs and the TLS library
-        run: |
-          brew install -q bash coreutils
-          . scripts/macos/setup.sh
-          codecs/build.sh & c=$!
-          tls/build.sh & t=$!
-          wait $c && wait $t
-          for one in host/macos/*.cpp; do clang++ -std=c++23 -fno-exceptions -fno-rtti -Wall -Ihost -Ihost/macos -fsyntax-only "$one"; done
-          ls -la codecs/out/lib tls/out/lib
-  test:
-    needs: [engine, libraries]
-    runs-on: macos-26
-    timeout-minutes: 90
     env:
       EIDER_VERSION: 0.11.3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: engine
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*') }}
-          fail-on-cache-miss: true
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
+      - id: libraries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             codecs/out
             tls/out
-          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh') }}
-          fail-on-cache-miss: true
+          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
       - name: Install Eider and tools
         env:
           GH_TOKEN: ${{ github.token }}
@@ -78,6 +38,24 @@ jobs:
           curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
           sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: . scripts/macos/setup.sh; engine/build.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.engine.outputs.cache-hit != 'true'
+        with:
+          path: engine/out
+          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
+      - name: Build the codecs and the TLS library
+        if: steps.libraries.outputs.cache-hit != 'true'
+        run: . scripts/macos/setup.sh; codecs/build.sh & c=$!; tls/build.sh; wait $c
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.libraries.outputs.cache-hit != 'true'
+        with:
+          path: |
+            codecs/out
+            tls/out
+          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
       - name: Build
         run: scripts/build.sh
       - name: What it needs of the system

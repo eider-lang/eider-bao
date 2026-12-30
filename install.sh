@@ -36,7 +36,7 @@ main() {
       system=linux title=Linux
       needs='glibc 2.34 or newer and libstdc++: Debian 12, Ubuntu 22.04, Fedora 35, RHEL 9, or later ones. Alpine and others with musl do not work' ;;
     Darwin)
-      system=macos title=macOS needs='macOS 13.3 or newer'
+      system=macos title=macOS needs='macOS 15 or newer'
       # A shell that Rosetta translates says x86_64 on Apple silicon, too.
       [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" = 1 ] || fail "bao runs on Macs with Apple silicon (M1 or newer), not on those with an Intel processor"
       arch=aarch64 ;;

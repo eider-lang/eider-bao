@@ -154,7 +154,7 @@ jobs:
           [ "$(wc -l < SHA256SUMS)" = 3 ]
           raw=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME
           cat > ../notes.md <<END
-          For Macs with Apple silicon and macOS 13.3 or newer, and for Linux on x86-64 and ARM (aarch64) with glibc 2.34 or newer. bao is early: it runs small programs and services, but it is not ready for real work.
+          For Macs with Apple silicon and macOS 15 or newer, and for Linux on x86-64 and ARM (aarch64) with glibc 2.34 or newer. bao is early: it runs small programs and services, but it is not ready for real work.
 
           \`\`\`console
           \$ curl -fsSL $raw/install.sh | sh -s -- --version ${GITHUB_REF_NAME#v}

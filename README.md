@@ -24,7 +24,7 @@
 
 For:
 
-- **Macs with Apple silicon** (M1 or newer), with macOS 13.3 or newer. Intel Macs are not supported.
+- **Macs with Apple silicon** (M1 or newer), with macOS 15 or newer. Intel Macs are not supported.
 - **Linux** on x86-64 or ARM (aarch64), with glibc 2.34 or newer: Debian 12, Ubuntu 22.04, Fedora 35, RHEL 9, and later ones.
 
 With [mise](https://mise.jdx.dev):
