@@ -22,6 +22,8 @@ pub type System = {
     source_first: bool,
     /// The number of bytes that a group_source_req has between its number and its addresses
     gap: i32,
+    /// Whether two UDP sockets that both want an address need REUSE_PORT for it
+    shares_as_port: bool,
     /// What it says, less than 0, when it has ended the connection of a UDP socket
     disconnected: i64
 }

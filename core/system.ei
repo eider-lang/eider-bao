@@ -6,3 +6,17 @@ import bao_core.linux.system as linux
 import bao_core.macos.system as macos
 
 pub fn here() -> platform.System { if sys.OS == "macos" { macos.system() } else { linux.system() } }
+
+/// The numbers of signals in std.signal, which are Linux's, are the system's own but for these:
+/// (std.signal's, the system's).
+fn signals() -> List[(i32, i32)] { if sys.OS == "macos" { macos.signals() } else { List.new() } }
+
+pub fn signal_known(own: i32) -> i32 {
+    for (known, other) in signals() { if other == own { return known } }
+    for (known, other) in signals() { if known == own { return -1 } } // std.signal does not know it
+    own
+}
+pub fn signal_own(known: i32) -> i32 {
+    for (one, own) in signals() { if one == known { return own } }
+    known
+}

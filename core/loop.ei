@@ -25,6 +25,7 @@ import bao_core.jobs
 import bao_core.lookup
 import bao_core.serve
 import bao_core.sockets
+import bao_core.system
 
 /// Makes the oldest queued operation the current one and answers its kind, or 0.
 extern "c" fn bao_next() -> i32
@@ -458,7 +459,8 @@ impl Loop {
                     if number == 1 { self.loose.remove(id) } else { self.loose.insert(id, true) }
                 } else if number == 1 { self.idle.remove(id) } else if self.work.get(id).is_some() { self.idle.insert(id, true) }
             } else if kind == SIGNAL {
-                let set = if number == 1 { signal.watch(id as i32) } else { signal.reset(id as i32) }
+                let n = system.signal_known(id as i32)
+                let set = if number == 1 { signal.watch(n) } else { signal.reset(n) }
                 if number == 1 { self.pass_signals() }
             } else if kind == WORKER {
                 let events = self.events
@@ -722,7 +724,7 @@ impl Loop {
                     Err(_) => { return }
                 }
                 match signal.pending() {
-                    Ok(all) => { for n in all { let sent = events.send(Signal(n as i64), time.never()) } }
+                    Ok(all) => { for n in all { let sent = events.send(Signal(system.signal_own(n) as i64), time.never()) } }
                     Err(_) => { return }
                 }
             }

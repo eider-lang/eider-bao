@@ -11,6 +11,9 @@ pub fn system() -> platform.System {
         true, // counts_addresses
         true, // source_first
         0, // gap: addresses begin at every 4 bytes
+        true, // shares_as_port
         -47 // disconnected: there is no such family, it says, and has done it
     )
 }
+
+pub fn signals() -> List[(i32, i32)] { List[(10, 30), (12, 31), (17, 20), (18, 19), (19, 17), (20, 18)] }

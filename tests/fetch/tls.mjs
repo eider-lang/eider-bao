@@ -26,7 +26,8 @@ const make = (name, kind, names, ...more) => {
 };
 const RSA = ['rsa:2048'], EC = ['ec', '-pkeyopt', 'ec_paramgen_curve:P-256'];
 const good = make('good', RSA, 'DNS:localhost,IP:127.0.0.1'), curve = make('curve', EC, 'DNS:localhost'), other = make('other', EC, 'DNS:other.test'), old = make('old', RSA, 'DNS:localhost', '-days', '0'); // over at once
-openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '3', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-addext', 'basicConstraints=critical,CA:FALSE', '-keyout', file('own.key'), '-out', file('own.crt'));
+writeFileSync(file('own.cnf'), '[req]\ndistinguished_name = name\n[name]\n'); // the usual one has extensions, which would be there twice
+openssl('req', '-x509', '-config', file('own.cnf'), '-newkey', 'rsa:2048', '-nodes', '-days', '3', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-addext', 'basicConstraints=critical,CA:FALSE', '-keyout', file('own.key'), '-out', file('own.crt'));
 const own = { key: read('own.key'), cert: read('own.crt') }, ca = read('ca.crt');
 const only = (version) => ({ minVersion: version, maxVersion: version });
 

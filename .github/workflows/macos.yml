@@ -67,31 +67,35 @@ jobs:
           name: bao-macos
           path: build/bao
           retention-days: 3
-  test: # on the oldest macOS that bao runs on
+  test: # on the oldest macOS that bao runs on, in one job: Macs can take long to get
     needs: build
     runs-on: macos-15
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [own, 0, 1, 2, 3]
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with: { name: bao-macos, path: build }
-      - run: chmod +x build/bao; brew install -q bash coreutils findutils gnu-sed gawk grep
+      - run: |
+          chmod +x build/bao; brew install -q bash coreutils findutils gnu-sed gnu-tar gawk grep
+          sudo ifconfig lo0 alias 127.0.0.2
       - name: bao's own tests
-        if: matrix.part == 'own'
-        run: . scripts/macos/setup.sh; timeout -s KILL 1500 tests/test.sh
-      - name: A quarter of Node's tests
-        if: matrix.part != 'own'
+        run: . scripts/macos/setup.sh; timeout -s KILL 900 tests/test.sh
+      - name: Node's tests
+        if: ${{ !cancelled() }}
         run: |
-          . scripts/macos/setup.sh
-          awk 'NR % 4 == ${{ matrix.part }}' tests/nodejs/passing > part; tests/nodejs/run.sh --fetch
+          . scripts/macos/setup.sh; tests/nodejs/run.sh --fetch
           export TMPDIR=$RUNNER_TEMP/tests; mkdir -p "$TMPDIR"
           while sleep 60; do cat "$TMPDIR"/*/results | awk '{ n++ } !/^0 / { bad = bad " " $0 "," } END { print n, "done; not passed:", bad }'; done 2>/dev/null & p=$!
-          code=0; LIST=$PWD/part LIMIT=10 JOBS=4 tests/nodejs/run.sh || code=$?
+          code=0; JOBS=5 tests/nodejs/run.sh || code=$?
           kill $p; exit $code
+      - name: Where it crashed
+        if: failure()
+        run: |
+          sleep 5
+          for f in ~/Library/Logs/DiagnosticReports/bao*.ips; do
+            echo "== $f"
+            tail -n +2 "$f" | python3 -c 'import json, sys; r = json.load(sys.stdin); print(r["exception"], r.get("termination")); [print(" ", x.get("symbol") or hex(x["imageOffset"])) for x in r["threads"][r["faultingThread"]]["frames"][:25]]'
+          done | head -200
   # For engine/fetch.sh, once per stamp, as portable.yml does it for Linux. The checksum that it prints goes into engine/prebuilt by hand.
   publish-engine:
     needs: build

@@ -88,7 +88,10 @@ if [ -n "$all" ]; then
 fi
 # These skip themselves where the machine lacks something, as CI's do: an interface with a link-local
 # address, and h2load.
-for name in test-dgram-udp6-link-local-address.js test-http2-tls-disconnect.js; do
+# On macOS also those that are about Linux.
+skipping="test-dgram-udp6-link-local-address.js test-http2-tls-disconnect.js"
+[ "$(uname)" = Darwin ] && skipping=$(sed -n 's/^skip //p' "$out/results")
+for name in $skipping; do
   grep -qxF "skip $name" "$out/results" || continue
   echo "$name skips itself on this machine"
   sed -i "/^skip $name\$/d" "$out/results"

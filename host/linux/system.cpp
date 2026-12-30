@@ -77,6 +77,12 @@ int openPair(int pair[2]) { return socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXE
 int openPipe(int pipe[2]) { return pipe2(pipe, O_CLOEXEC); }
 int openSocket(int family, int type, bool wait) { return socket(family, type | SOCK_CLOEXEC | (wait ? 0 : SOCK_NONBLOCK), 0); }
 void quiet(int) { }
+void breakConnection(int fd)
+{
+    sockaddr none { };
+    none.sa_family = AF_UNSPEC;
+    connect(fd, &none, sizeof none);
+}
 
 int familyOfSocket(int fd)
 {

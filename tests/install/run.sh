@@ -116,7 +116,7 @@ refuses "no such package" '"nothere": "1"' "nothere: not found in the registry"
 refuses "no such version" '"leaf": "^9"' "leaf: no version fits ^9"
 refuses "a name with .." '"../x": "1"' "is not a package name"
 refuses "a place that is unknown" '"leaf": "ftp://x/y"' "bao does not know where to find this"
-refuses "another system" '"choosy": "1"' "does not run on Linux"
+refuses "another system" '"choosy": "1"' "does not run on $([ "$(uname)" = Darwin ] && echo macOS || echo Linux)"
 project '{'; has "package.json that is not JSON" "package.json is not valid" "$(install)"
 
 # Workspaces

@@ -146,7 +146,7 @@ fn membership(s: i32, group: List[u8], source: List[u8], interface: List[u8], jo
 }
 
 fn bind(s: i32, a: net.Addr, how: i64) -> i64 uses net, ffi {
-    if (how & REUSE_ADDRESS) != 0 { let done = os.sock_setopt(s, net.REUSE_ADDR, 1) }
+    if (how & REUSE_ADDRESS) != 0 { let done = os.sock_setopt(s, if system.here().shares_as_port { net.REUSE_PORT } else { net.REUSE_ADDR }, 1) }
     if (how & REUSE_PORT) != 0 {
         let n = os.sock_setopt(s, net.REUSE_PORT, 1)
         if n < 0 { return n }

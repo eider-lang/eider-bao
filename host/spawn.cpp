@@ -425,10 +425,11 @@ int64_t givenPort(int fd)
 {
     int on = 0;
     socklen_t size = sizeof on;
-    if (getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &on, &size))
+    // Not every system says whether it listens already; doing so again changes nothing then.
+    if (getsockopt(fd, SOL_SOCKET, SO_ACCEPTCONN, &on, &size) && errno != ENOPROTOOPT && errno != EINVAL)
         return -EINVAL;
     if (!on && listen(fd, 1024))
-        return -errno;
+        return errno == ENOTSOCK ? -EINVAL : -errno;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     fcntl(fd, F_SETFD, FD_CLOEXEC);
     sockaddr_storage at { };

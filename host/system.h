@@ -31,6 +31,7 @@ int openPair(int pair[2]); // two sockets of this machine
 int openPipe(int pipe[2]);
 int openSocket(int family, int type, bool wait); // for a network
 void quiet(int fd); // writing to a socket whose other side has gone is an error, and no signal
+void breakConnection(int fd); // the other side hears of a reset, not of an end
 int familyOfSocket(int fd); // -1 if it is not one
 
 // A descriptor that can be read from when another thread has said so, until it is cleared.

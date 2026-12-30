@@ -470,9 +470,7 @@ void bao_tune(int32_t fd, const uint8_t* p, uint64_t n)
             set(IPPROTO_TCP, TCP_KEEPCNT, values[3] ? values[3] : 10);
         }
     } else if (how[0] == 'r') {
-        sockaddr none {};
-        none.sa_family = AF_UNSPEC;
-        connect(fd, &none, sizeof none);
+        bao::breakConnection(fd);
     } else if (how[0] == 'x') {
         // The end is not said here if nobody is stuck in a write: when bytes are left that nobody read,
         // closing resets the connection, and the other side is to learn that first.

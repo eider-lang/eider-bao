@@ -39,7 +39,7 @@ Linux on x86-64 or ARM (aarch64), tested on Fedora and AlmaLinux, or a Mac with 
 toolchain of the 0.11 series (0.11.3 or newer), clang, CMake, Ninja, Ruby, Python 3, Perl, make and curl.
 
 On a Mac that is Xcode 26.4 or newer, and `brew install bash coreutils cmake ninja`; for the tests also
-`findutils gnu-sed gawk grep`.
+`findutils gnu-sed gnu-tar gawk grep`, and `sudo ifconfig lo0 alias 127.0.0.2`: only Linux has all addresses of 127.0.0.0/8 from the start.
 
 ```console
 $ scripts/build.sh      # build/bao

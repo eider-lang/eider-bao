@@ -3,6 +3,8 @@
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 bao=$root/build/bao
+# Without links in it, as bao shows paths: on macOS /tmp is one.
+TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd -P); export TMPDIR
 tmp=$(mktemp -d)
 server=
 running=()

@@ -282,6 +282,12 @@ void quiet(int fd)
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
     errno = before;
 }
+void breakConnection(int fd)
+{
+    linger none { 1, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_LINGER, &none, sizeof none);
+    disconnectx(fd, SAE_ASSOCID_ANY, SAE_CONNID_ANY);
+}
 int familyOfSocket(int fd)
 {
     sockaddr_storage at { };
