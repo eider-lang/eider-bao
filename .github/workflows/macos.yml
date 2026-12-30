@@ -12,7 +12,8 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
 jobs:
   engine:
-    runs-on: macos-15
+    runs-on: macos-26 # WebKit needs the compiler of Xcode 26.4 or newer
+    concurrency: engine-macos # a second one waits, and finds the first one's in the cache
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,7 +31,7 @@ jobs:
           engine/build.sh || { tail -80 engine/work/build/CMakeFiles/CMakeConfigureLog.yaml; exit 1; }
           ls -la engine/out/lib
   libraries:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
