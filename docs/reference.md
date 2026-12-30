@@ -113,8 +113,16 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
 - **Permissions.** With `--permission` a program may only read its own file, and use what is allowed: `--allow-fs-read=<path>` and
   `--allow-fs-write=<path>` (once for each path; a folder with all in it, or `*`), `--allow-net`, `--allow-child-process` and
   `--allow-worker`. All else throws `ERR_ACCESS_DENIED`, in Node's functions and bao's. `process.permission.has()` asks,
-  `process.permission.drop()` gives one back for good, and `--permission-audit` only tells `node:diagnostics_channel`. As in Node,
-  this guards against mistakes of code that is trusted, not against hostile code.
+  `process.permission.drop()` gives one back for good, and `--permission-audit` only tells `node:diagnostics_channel`. In the runtime alone,
+  this guards against mistakes of code that is trusted, not against hostile code: see the next point.
+- **Permissions that the kernel holds.** On Linux with Landlock (5.13 or newer, where it is turned on; TCP ports from 6.7), the kernel holds a program with `--permission` to them as well,
+  so that a mistake in the engine or in bao is not a way out. `process.permission.kernel` says which it `holds`, or the `reason` why none; with `--permission-kernel=require`, or `"kernel": "require"`
+  beside the others in `package.json`, the program does not start without. `--permission-kernel=off` turns it off. It covers reading and writing files, starting programs, and TCP by port.
+  What it cannot do, and only the runtime does: tell one host from another (`--allow-net=example.com:443` lets port 443 through, and without a port it does not limit TCP at all), UDP, Unix sockets, names and sizes of files, signals to other
+  programs, and `process.permission.drop()`. bao's own needs stay readable: the system's libraries, certificates, time zones, `/etc/passwd`, `.env`, and each `package.json` and `tsconfig` above the program.
+  It is stricter in two ways: a link that leads out of what is allowed is refused with `EACCES`, and an allowed folder can be emptied, but not itself removed. Allow folders for writing where you can: for a
+  single file, the kernel must let the program remove files anywhere in that file's folder and, if the file is not there yet, write there, too. With `--allow-child-process` the kernel holds nothing, since the programs that are started would be held to the
+  same. It is not for `bao test` and other commands of bao.
 - **Permissions for a part of the network.** `--allow-net` alone allows all of it, and `--allow-net=<host>` (once for each) only that: a name,
   `*.example.com`, an address, a range such as `10.0.0.0/8`, `*` for the whole internet, each with `:port` or for every port, or
   `unix:/path`. It holds for connections, redirects, datagrams, names that are looked up, and the address that a server listens at. A name

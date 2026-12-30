@@ -130,6 +130,8 @@ check "--allow-net=range" "address,unix,udp,serve" "$(nets --allow-net=127.0.0.0
 check "--allow-net=*" "" "$(nets '--allow-net=*')"
 check "--allow-net=mistake" "9" "$("$bao" --permission --allow-net=a,b -e 1 2>/dev/null; echo $?)"
 kill "$server"; exec 8<&-
+# Below the runtime. CI has a kernel for it (and sets CI); elsewhere it may be skipped.
+kernel=$("$bao" "$here/kernel.mjs" 2>&1); [[ $kernel == ok || (-z ${CI:-} && $kernel == skipped:*) ]] || check "--permission-kernel" ok "$kernel"
 # The same from package.json, also for a program that this one starts; options add to it, and it adds nothing to --permission.
 mkdir -p "$tmp/granted/part" "$tmp/granted/node_modules/p"
 cat > "$tmp/granted/package.json" <<'END'

@@ -410,7 +410,10 @@ const permission = permissionMode ? (() => {
     return checks.string(reference, 'reference');
   };
   const read = (scope, reference) => { checks.string(scope, 'scope'); const scopes = SCOPES[scope]; return [scopes, place(scopes, reference)]; };
+  const [held, why] = __bao_permission(9).split(':');
   const permission = {
+    // bao's own: which of them the Linux kernel holds as well, and why not, if it holds none.
+    kernel: Object.freeze({ holds: Object.freeze(held ? held.split(',') : []), ...(why && { reason: why }) }),
     has(scope, reference) { const [scopes, at] = read(scope, reference); return !!scopes?.every((one) => __bao_permission(1, one, at) || tell(one, at === undefined ? '' : typeof at === 'string' ? at : internal.toText(at))); },
     drop(scope, reference) {
       const [scopes, at] = read(scope, reference);

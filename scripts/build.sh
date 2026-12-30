@@ -42,8 +42,10 @@ flags=(-std=c++23 -O2 -DNDEBUG -fno-exceptions -fno-rtti -fno-strict-aliasing
   -DSTATICALLY_LINKED_WITH_bmalloc -DPAS_BMALLOC=1
   -isystem "$engine/include" -isystem "$engine/include/JavaScriptCore" -isystem "$root/codecs/out/include" -isystem "$root/tls/out/include" -I "$root/host" -I "$out")
 objects=(); jobs=()
+most=${BAO_JOBS:-$(nproc)} # compilers at a time: each needs up to 1 GB
 for src in "$root"/host/*.cpp; do
   obj=$out/obj/$(basename "${src%.cpp}").o
+  while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do wait -n || exit 1; done
   clang++ "${flags[@]}" -c "$src" -o "$obj" & jobs+=($!)
   objects+=("$obj")
 done

@@ -2,6 +2,7 @@
 // The host functions ask here before they do something, so that no way around js/ is a way around this.
 #include "config.h"
 #include "host.h"
+#include "landlock.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -55,6 +56,7 @@ std::atomic<bool> begun { false };
 std::mutex lock; // for what follows, which `drop` changes for all threads
 bool whole[kCount];
 std::vector<Rule> rules[2]; // for reading and for writing
+Confined confined; // what the kernel holds of it
 
 // The absolute path without `.`, `..`, and slashes that are too many. Links stay: as in Node, one that is there
 // already is followed wherever it leads.
@@ -611,6 +613,84 @@ void allowReading(const std::string& path)
         rules[FileRead].push_back({ real, false });
 }
 
+// Has the kernel hold it as well, before there is a second thread. It gets no less than what the rules allow, or the
+// nearest that it can hold. `--permission-kernel=` is `auto`, `require` (or the program does not start), `off`, or for tests
+// `only`: then nothing else holds.
+std::string confinePermissions(const std::string& program, const std::string& envFiles)
+{
+    std::string how = "auto";
+    Wish wish;
+    auto value = [](std::string_view option, std::string_view name) { return option.starts_with(name) ? std::string(option.substr(name.size())) : ""; };
+    for (auto& option : nodeOptions) {
+        if (auto given = value(option, "--permission-kernel="); !given.empty())
+            how = given;
+        for (auto* name : { "--redirect-warnings=", "--tls-keylog=" })
+            if (auto file = value(option, name); !file.empty())
+                wish.writes.push_back(plain(file));
+    }
+    if (mode != Enforce || how == "off")
+        return "";
+    if (whole[ChildProcess])
+        confined.why = "programs that are started would be held to the same, so not with --allow-child-process";
+    else if (program.starts_with("node:bao:"))
+        confined.why = "only for a program, not for this command";
+    else {
+        wish.readAll = whole[FileRead] || whole[OpenSSLStore]; // that reads any file
+        wish.writeAll = whole[FileWrite];
+        wish.netAll = whole[Net];
+        for (int i : { FileRead, FileWrite })
+            for (auto& [path, open] : rules[i]) {
+                // What starts so can only be given with the folder.
+                std::string at = open ? path.substr(0, path.rfind('/') + 1) : path;
+                (i == FileRead ? wish.reads : wish.writes).push_back(at);
+            }
+        for (auto& rule : netRules) {
+            if (rule.kind == NetRule::Unix)
+                continue;
+            wish.names = true;
+            if (rule.port == kAnyPort)
+                wish.netAll = true;
+            else
+                wish.ports.push_back(rule.port);
+        }
+        auto& reads = wish.runtimeReads;
+        reads.push_back("/proc/self/exe");
+        for (auto* name : { "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR" })
+            if (const char* path = getenv(name); path && *path)
+                reads.push_back(path);
+        const char* set = getenv("NODE_ENV");
+        std::string kind = set && *set ? set : "development";
+        for (auto& name : { std::string(".env"), std::string(".env.local"), ".env." + kind, ".env." + kind + ".local" })
+            reads.push_back(name);
+        for (size_t from = 0, to; (to = envFiles.find('\0', from)) != envFiles.npos; from = to + 1)
+            reads.push_back(envFiles.substr(envFiles[from] == '?' ? from + 1 : from, to - from - (envFiles[from] == '?')));
+        // What says how modules are found and compiled, in the folders above what is loaded.
+        std::set<std::string> folders;
+        std::vector<std::string> starts { plain("_") };
+        for (auto& rule : rules[FileRead])
+            starts.push_back(rule.path);
+        for (auto& start : starts)
+            for (std::string at = start; at.rfind('/') != at.npos && !at.empty();) {
+                at.resize(at.rfind('/'));
+                folders.insert(at);
+            }
+        for (auto& folder : folders) {
+            reads.push_back(folder + "/package.json");
+            reads.push_back(folder + "/node_modules/@tsconfig");
+            std::error_code failed;
+            if (access((folder + "/tsconfig.json").c_str(), F_OK))
+                continue;
+            for (auto& one : std::filesystem::directory_iterator(folder + "/", failed))
+                if (std::string name = one.path().filename(); name.starts_with("tsconfig") && name.ends_with(".json"))
+                    reads.push_back(one.path());
+        }
+        confined = confine(wish);
+        if (how == "only")
+            mode = Off;
+    }
+    return how == "auto" || confined.why.empty() ? "" : confined.why;
+}
+
 // The prelude has read what it needs, `.env` for one: what follows is the program's.
 void beginPermissions() { begun = true; }
 
@@ -622,6 +702,7 @@ void beginPermissions() { begun = true; }
 // __bao_permission(5): from now on it holds
 // __bao_permission(7, target): the error, if a connection was refused for the address that a name led to
 // __bao_permission(8, rule): whether `--allow-net=rule` still holds
+// __bao_permission(9): what the kernel holds, by the names of the options with commas between; why it does not, after a colon
 // __bao_permission(6, path): the bytes of a file, for who may use OpenSSL's stores; undefined if there is none
 JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -633,6 +714,12 @@ JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* c
     if (what == 4) {
         state().onRefused.set(vm, asObject(callFrame->argument(1)));
         return JSValue::encode(jsUndefined());
+    }
+    if (what == 9) {
+        std::string text;
+        for (auto& one : confined.what)
+            text += (text.empty() ? "" : ",") + one;
+        return JSValue::encode(jsString(vm, textOf(text + ":" + confined.why)));
     }
     if (what == 5) {
         beginPermissions();

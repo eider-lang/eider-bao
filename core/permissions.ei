@@ -50,6 +50,15 @@ fn read(d: json.Doc, wanted: u32, dir: List[u8]) -> Result[List[u8], List[u8]] {
         let net = bytes.eq(name, "net".bytes())
         let mut known = files || net
         for other in ["child-process", "worker", "addons", "wasi", "inspector", "openssl-store", "ffi"] { known = known || bytes.eq(name, other.bytes()) }
+        // Not a permission, but who holds them.
+        if bytes.eq(name, "kernel".bytes()) {
+            let how = json.as_str(d, value).unwrap_or(List.new())
+            if !bytes.eq(how, "require".bytes()) && !bytes.eq(how, "auto".bytes()) && !bytes.eq(how, "off".bytes()) { return Err(".kernel must be \"auto\", \"require\" or \"off\"".bytes()) }
+            bytes.append(inout out, "--permission-kernel=".bytes())
+            bytes.append(inout out, how)
+            out.push(0)
+            continue
+        }
         let label = bytes.concat(".".bytes(), name)
         if !known { return Err(bytes.concat(label, " is not a permission".bytes())) }
         if let Some(yes) = json.as_bool(d, value) {
