@@ -8,7 +8,7 @@
 > [!WARNING]
 > **Early: it runs small programs and services, but it is not ready for real work.** The
 > [open issues](https://github.com/eider-lang/eider-bao/issues) are the roadmap. Like Eider it is alpha, and it can change with each release.
-> It runs on Linux only.
+> It runs on Linux, and on Macs with Apple silicon.
 
 - **TypeScript and JSX without a build step.** `bao main.ts` runs the file. Types are removed, not checked.
 - **One program for the whole job.** It runs code, installs npm packages, runs tests, bundles, and makes executables.
@@ -22,7 +22,10 @@
 
 ## Get started
 
-For Linux on x86-64 or ARM (aarch64), with glibc 2.34 or newer: Debian 12, Ubuntu 22.04, Fedora 35, RHEL 9, and later ones.
+For:
+
+- **Macs with Apple silicon** (M1 or newer), with macOS 13.3 or newer. Intel Macs are not supported.
+- **Linux** on x86-64 or ARM (aarch64), with glibc 2.34 or newer: Debian 12, Ubuntu 22.04, Fedora 35, RHEL 9, and later ones.
 
 With [mise](https://mise.jdx.dev):
 
@@ -41,8 +44,8 @@ curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.s
 This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. `| sh -s -- --version 0.0.11` installs a certain version, and
 `--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
 
-Or by hand: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-linux-x86_64.tar.gz` and
-`bao-linux-aarch64.tar.gz`. Unpack one and put its `bao` where you like; it needs no other file.
+Or by hand: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-macos-aarch64.tar.gz`,
+`bao-linux-x86_64.tar.gz` and `bao-linux-aarch64.tar.gz`. Unpack one and put its `bao` where you like; it needs no other file.
 
 Later, `bao upgrade` replaces bao with the newest release, and `bao upgrade <version>` with a certain one, if you installed it with the
 script or by hand. It checks the download, and that the new version starts, before it replaces anything. With mise, use `mise upgrade`.
@@ -111,7 +114,9 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 
 ## Limits
 
-- **Linux only**, with glibc. Alpine and other systems with musl do not work.
+- **Linux and macOS only.** On Linux it needs glibc, so Alpine and other systems with musl do not work. Intel Macs and Windows are not supported.
+- **On macOS**, the kernel does not enforce permissions; bao itself does. `fs.watch` looks for changes ten times a second instead of being
+  told, which costs more in large folders.
 - **Types are not checked**, only removed.
 - **Native addons** (`.node`) do not load.
 - **`bao build` has no CSS** yet.

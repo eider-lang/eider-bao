@@ -35,8 +35,11 @@ Two rules shape bao:
 
 ## Building
 
-Linux on x86-64 or ARM (aarch64), tested on Fedora and AlmaLinux. Needs an [Eider](https://github.com/eider-lang/eider-lang)
+Linux on x86-64 or ARM (aarch64), tested on Fedora and AlmaLinux, or a Mac with Apple silicon. Needs an [Eider](https://github.com/eider-lang/eider-lang)
 toolchain of the 0.11 series (0.11.3 or newer), clang, CMake, Ninja, Ruby, Python 3, Perl, make and curl.
+
+On a Mac that is Xcode 26.4 or newer, and `brew install bash coreutils cmake ninja`; for the tests also
+`findutils gnu-sed gawk grep`.
 
 ```console
 $ scripts/build.sh      # build/bao
@@ -51,6 +54,6 @@ check goes into the script that already covers its area; a new file is for an ar
 CI also runs only the tests of what a push changed. Every night after a day with changes it runs all of
 them: bao's own, Node's (`tests/nodejs/run.sh`), the web platform tests, and packages from npm.
 
-The first build downloads the engine, which is published for both, for Linux with glibc 2.34 or newer.
+The first build downloads the engine, which is published for Linux with glibc 2.34 or newer, and for macOS.
 Where there is none, or with `BAO_ENGINE=source`, it fetches part of WebKit and compiles
 JavaScriptCore, which takes several minutes and 1 GB of disk. Later builds reuse `engine/out`.
