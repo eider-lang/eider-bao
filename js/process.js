@@ -484,12 +484,6 @@ const hrtime = (before) => {
 };
 hrtime.bigint = () => BigInt(Math.round(__bao_now() * 1e6));
 
-const SIGNALS = {
-  __proto__: null, // names from programs are looked up here
-  SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGTRAP: 5, SIGABRT: 6, SIGIOT: 6, SIGBUS: 7, SIGFPE: 8, SIGKILL: 9, SIGUSR1: 10, SIGSEGV: 11, SIGUSR2: 12, SIGPIPE: 13,
-  SIGALRM: 14, SIGTERM: 15, SIGCHLD: 17, SIGSTKFLT: 16, SIGCONT: 18, SIGSTOP: 19, SIGTSTP: 20, SIGTTIN: 21, SIGTTOU: 22, SIGURG: 23, SIGXCPU: 24, SIGXFSZ: 25,
-  SIGVTALRM: 26, SIGPROF: 27, SIGWINCH: 28, SIGIO: 29, SIGPOLL: 29, SIGPWR: 30, SIGSYS: 31,
-};
 const setListeners = (name, list) => {
   const before = listeners.get(name)?.length ?? 0, number = typeof name === 'string' ? SIGNALS[name] : undefined;
   if (list.length) listeners.set(name, list); else listeners.delete(name);
@@ -580,7 +574,7 @@ if (nodeOptions.includes('--insecure-http-parser')) internal.insecureHttp = true
 if (Number(optionOf(nodeOptions, '--max-http-header-size')) > 0) internal.http1Limit = Math.floor(Number(optionOf(nodeOptions, '--max-http-header-size')));
 // An error of the system, as Node writes it.
 const systemError = (number, syscall, path) => {
-  const [code, why] = { 1: ['EPERM', 'operation not permitted'], 2: ['ENOENT', 'no such file or directory'], 3: ['ESRCH', 'no such process'], 7: ['E2BIG', 'argument list too long'], 8: ['ENOEXEC', 'exec format error'], 13: ['EACCES', 'permission denied'], 20: ['ENOTDIR', 'not a directory'], 22: ['EINVAL', 'invalid argument'], 36: ['ENAMETOOLONG', 'name too long'] }[number] ?? [`E${number}`, 'failed'];
+  const [code, why] = { 1: ['EPERM', 'operation not permitted'], 2: ['ENOENT', 'no such file or directory'], 3: ['ESRCH', 'no such process'], 7: ['E2BIG', 'argument list too long'], 8: ['ENOEXEC', 'exec format error'], 13: ['EACCES', 'permission denied'], 20: ['ENOTDIR', 'not a directory'], 22: ['EINVAL', 'invalid argument'], [errorNumber('ENAMETOOLONG', 36)]: ['ENAMETOOLONG', 'name too long'] }[number] ?? [`E${number}`, 'failed'];
   const text = syscall === 'kill' ? `kill ${code}` : `${code}: ${why}, ${syscall}${path === undefined ? '' : ` '${path}'`}`;
   return Object.assign(new Error(text), { errno: -number, code, syscall, ...(path !== undefined && { path }) });
 };
@@ -595,7 +589,7 @@ const usageOf = (which) => (before) => {
   }
   return { user: user - before.user, system: system - before.system };
 };
-const textAt = (path) => { try { return internal.toText(__bao_file(1, path)); } catch { return ''; } };
+const textAt = system.text;
 // What the control group of the process may use, if there is a limit.
 const memoryLimit = () => {
   const group = /^0::(.*)$/m.exec(textAt('/proc/self/cgroup'))?.[1] ?? '/', at = (...names) => names.map(textAt).find(Boolean) ?? '';
@@ -684,7 +678,7 @@ const makeFinalization = () => {
 };
 const process = {
   title: 'bao', argv: [execPath, ...programArguments], get argv0() { return textAt('/proc/self/cmdline').split('\0', 1)[0] || 'bao'; }, execPath, execArgv: nodeOptions, env: environment,
-  pid: __bao_system('pid'), get ppid() { return __bao_system('ppid'); }, debugPort: 9229, domain: null, platform: 'linux', arch: __bao_system('arch'), version: `v${VERSIONS.node}`, versions: VERSIONS, release: { name: 'node' },
+  pid: __bao_system('pid'), get ppid() { return __bao_system('ppid'); }, debugPort: 9229, domain: null, platform: __bao_system('platform'), arch: __bao_system('arch'), version: `v${VERSIONS.node}`, versions: VERSIONS, release: { name: 'node' },
   ...(permission && { permission }),
   get stdin() { return standard.stdin(); },
   _linkedBinding(name) { __bao_permission(3, 5, `${name}`); throw checks.make(Error, 'ERR_INVALID_MODULE', `No such binding: ${name}`); },
@@ -710,7 +704,7 @@ const process = {
     if (internal.worker) throw checks.make(TypeError, 'ERR_WORKER_UNSUPPORTED_OPERATION', 'process.chdir() is not supported in workers');
     try { __bao_file(50, directory); } catch (error) {
       if (isRefusal(error)) throw error;
-      const number = Number(/^errno (\d+)$/.exec(error.message)?.[1]), [code, why] = { 2: ['ENOENT', 'no such file or directory'], 13: ['EACCES', 'permission denied'], 20: ['ENOTDIR', 'not a directory'], 36: ['ENAMETOOLONG', 'name too long'] }[number] ?? [`E${number}`, 'cannot change the directory'];
+      const number = Number(/^errno (\d+)$/.exec(error.message)?.[1]), [code, why] = { 2: ['ENOENT', 'no such file or directory'], 13: ['EACCES', 'permission denied'], 20: ['ENOTDIR', 'not a directory'], [errorNumber('ENAMETOOLONG', 36)]: ['ENAMETOOLONG', 'name too long'] }[number] ?? [`E${number}`, 'cannot change the directory'];
       throw Object.assign(new Error(`${code}: ${why}, chdir ${currentFolder()} -> '${directory}'`), { errno: -number, code, syscall: 'chdir', path: currentFolder(), dest: directory });
     }
   },
@@ -989,7 +983,7 @@ class Navigator {
   get hardwareConcurrency() { return requireBuiltin('os').availableParallelism(); }
   get language() { return this.languages[0]; }
   get languages() { return Object.freeze([Intl.DateTimeFormat().resolvedOptions().locale || 'en-US']); }
-  get platform() { return `Linux ${process.arch === 'x64' ? 'x86_64' : process.arch}`; }
+  get platform() { return system.browser(process.arch); }
   get locks() { return internal.locks; }
   get userAgent() { return `Bao/${VERSIONS.bao}`; }
 }
@@ -1007,7 +1001,7 @@ internal.printed = (value) => {
   value.then(show, (error) => { show(); throw error; });
   process.on('exit', show);
 };
-Object.assign(internal, { SIGNALS, parseEnvFile });
+Object.assign(internal, { SIGNALS, OPENING, system, errorNumber, parseEnvFile });
 
 // What packages that look at their callers use: V8's CallSite objects, from the engine's text.
 const captureStackTrace = Error.captureStackTrace;

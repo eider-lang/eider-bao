@@ -26,7 +26,7 @@ jobs:
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
           brew install -q bash coreutils ninja
-          . scripts/macos.sh
+          . scripts/macos/setup.sh
           clang --version
           engine/build.sh || { tail -80 engine/work/build/CMakeFiles/CMakeConfigureLog.yaml; exit 1; }
           ls -la engine/out/lib
@@ -44,8 +44,49 @@ jobs:
       - name: Build the codecs and the TLS library
         run: |
           brew install -q bash coreutils
-          . scripts/macos.sh
+          . scripts/macos/setup.sh
           codecs/build.sh & c=$!
           tls/build.sh & t=$!
           wait $c && wait $t
+          for one in host/macos/*.cpp; do clang++ -std=c++23 -fno-exceptions -fno-rtti -Wall -Ihost -Ihost/macos -fsyntax-only "$one"; done
           ls -la codecs/out/lib tls/out/lib
+  test:
+    needs: [engine, libraries]
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      EIDER_VERSION: 0.11.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: engine/out
+          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            codecs/out
+            tls/out
+          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh') }}
+          fail-on-cache-miss: true
+      - name: Install Eider and tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          brew install -q bash coreutils findutils gnu-sed gawk grep ninja
+          curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
+          sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
+          echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: scripts/build.sh
+      - name: What it needs of the system
+        run: |
+          otool -L build/bao; vtool -show-build build/bao; ls -la build/bao
+          build/bao -p '[process.platform, process.arch, process.version]'
+      - name: bao's own tests
+        if: ${{ !cancelled() }}
+        run: . scripts/macos/setup.sh; tests/test.sh
+      - name: Node's tests
+        if: ${{ !cancelled() }}
+        run: . scripts/macos/setup.sh; tests/nodejs/run.sh

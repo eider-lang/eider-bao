@@ -2,7 +2,7 @@
 // a callback, over the same operations.
 const { join, resolve, basename, dirname, isAbsolute, sep } = require('path');
 const { fileURLToPath } = require('url');
-const internal = globalThis.__bao_internal, { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running, isRefusal } = internal;
+const internal = globalThis.__bao_internal, { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running, isRefusal, OPENING, errorNumber } = internal;
 // core/files.ei has the same list.
 const READ = 15, REMOVE = 8, RENAME = 9, REALPATH = 11, SYMLINK = 12, CHMOD = 13;
 // And host/files.cpp these.
@@ -20,8 +20,8 @@ const ERRORS = {
   ENAMETOOLONG: [36, 'name too long'], ENOTEMPTY: [39, 'directory not empty'], ELOOP: [40, 'too many symbolic links encountered'], ENOTSUP: [95, 'operation not supported on socket'],
 };
 const DESCRIPTION = Object.fromEntries(Object.entries(ERRORS).map(([code, [, text]]) => [code, text]));
-const ERRNO = Object.fromEntries(Object.entries(ERRORS).map(([code, [number]]) => [code, -number]));
-const CODE = Object.fromEntries(Object.entries(ERRORS).map(([code, [number]]) => [number, code]));
+const ERRNO = Object.fromEntries(Object.entries(ERRORS).map(([code, [number]]) => [code, -errorNumber(code, number)]));
+const CODE = Object.fromEntries(Object.entries(ERRNO).map(([code, number]) => [-number, code]));
 const make = (code, syscall, path, message = DESCRIPTION[code], dest) =>
   Object.assign(new Error(`${code}: ${message}, ${syscall}${path === undefined ? '' : ` '${path}'`}${dest === undefined ? '' : ` -> '${dest}'`}`), { errno: ERRNO[code], code, syscall, ...(path !== undefined && { path }), ...(dest !== undefined && { dest }) });
 const translate = (error, syscall, path, dest) => {
@@ -582,8 +582,9 @@ const timeOf = (time, name = 'time') => {
   throw check.invalidType(name, ['Date', 'Time in seconds'], time);
 };
 const secondsOf = timeOf;
-const FLAGS = { __proto__: null, r: 0, rs: 1052672, sr: 1052672, 'r+': 2, 'rs+': 1052674, 'sr+': 1052674, w: 577, wx: 705, xw: 705, 'w+': 578, 'wx+': 706, 'xw+': 706, a: 1089, ax: 1217, xa: 1217, as: 1053761, sa: 1053761,
-  'a+': 1090, 'ax+': 1218, 'xa+': 1218, 'as+': 1053762, 'sa+': 1053762 };
+const { O_CREAT, O_EXCL, O_TRUNC, O_APPEND, O_SYNC } = OPENING, WRITE = O_CREAT | O_TRUNC, ADD = O_CREAT | O_APPEND;
+const FLAGS = { __proto__: null, r: 0, rs: O_SYNC, sr: O_SYNC, 'r+': 2, 'rs+': O_SYNC | 2, 'sr+': O_SYNC | 2, w: WRITE | 1, wx: WRITE | O_EXCL | 1, xw: WRITE | O_EXCL | 1, 'w+': WRITE | 2, 'wx+': WRITE | O_EXCL | 2, 'xw+': WRITE | O_EXCL | 2,
+  a: ADD | 1, ax: ADD | O_EXCL | 1, xa: ADD | O_EXCL | 1, as: ADD | O_SYNC | 1, sa: ADD | O_SYNC | 1, 'a+': ADD | 2, 'ax+': ADD | O_EXCL | 2, 'xa+': ADD | O_EXCL | 2, 'as+': ADD | O_SYNC | 2, 'sa+': ADD | O_SYNC | 2 };
 const flagsOf = (flags) => {
   if (typeof flags === 'number') return check.int32(flags, 'flags');
   if (flags === undefined || flags === null) return 0;
@@ -663,9 +664,9 @@ const named = (wrap, form, suffix = '') => Object.fromEntries(Object.keys(functi
 
 const constants = {
   __proto__: null, UV_FS_SYMLINK_DIR: 1, UV_FS_SYMLINK_JUNCTION: 2, O_RDONLY: 0, O_WRONLY: 1, O_RDWR: 2, UV_DIRENT_UNKNOWN: 0, UV_DIRENT_FILE: 1, UV_DIRENT_DIR: 2, UV_DIRENT_LINK: 3, UV_DIRENT_FIFO: 4,
-  UV_DIRENT_SOCKET: 5, UV_DIRENT_CHAR: 6, UV_DIRENT_BLOCK: 7, S_IFMT: 61440, S_IFREG: 32768, S_IFDIR: 16384, S_IFCHR: 8192, S_IFBLK: 24576, S_IFIFO: 4096, S_IFLNK: 40960, S_IFSOCK: 49152, O_CREAT: 64, O_EXCL: 128,
+  UV_DIRENT_SOCKET: 5, UV_DIRENT_CHAR: 6, UV_DIRENT_BLOCK: 7, S_IFMT: 61440, S_IFREG: 32768, S_IFDIR: 16384, S_IFCHR: 8192, S_IFBLK: 24576, S_IFIFO: 4096, S_IFLNK: 40960, S_IFSOCK: 49152,
   UV_FS_O_FILEMAP: 0, UV_FS_O_TEMPORARY: 0, UV_FS_O_SHORT_LIVED: 0, UV_FS_O_SEQUENTIAL: 0, UV_FS_O_RANDOM: 0,
-  O_NOCTTY: 256, O_TRUNC: 512, O_APPEND: 1024, O_DIRECTORY: 65536, O_NOATIME: 262144, O_NOFOLLOW: 131072, O_SYNC: 1052672, O_DSYNC: 4096, O_DIRECT: 16384, O_NONBLOCK: 2048, S_IRWXU: 448, S_IRUSR: 256, S_IWUSR: 128,
+  ...OPENING, S_IRWXU: 448, S_IRUSR: 256, S_IWUSR: 128,
   S_IXUSR: 64, S_IRWXG: 56, S_IRGRP: 32, S_IWGRP: 16, S_IXGRP: 8, S_IRWXO: 7, S_IROTH: 4, S_IWOTH: 2, S_IXOTH: 1, F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1, UV_FS_COPYFILE_EXCL: 1, COPYFILE_EXCL: 1,
   UV_FS_COPYFILE_FICLONE: 2, COPYFILE_FICLONE: 2, UV_FS_COPYFILE_FICLONE_FORCE: 4, COPYFILE_FICLONE_FORCE: 4,
 };

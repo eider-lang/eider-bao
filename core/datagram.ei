@@ -6,6 +6,8 @@ import std.bytes
 import std.fd
 import std.net
 import bao_core.address
+import bao_core.platform
+import bao_core.system
 
 // The options that std.net does not have (eider-lang#337).
 extern "c" fn setsockopt(fd: i32, level: i32, name: i32, value: List[u8]) -> i32
@@ -38,12 +40,15 @@ const MULTICAST_TTL: i64 = 3
 const MULTICAST_LOOP: i64 = 4
 const RECEIVE_BUFFER: i64 = 5
 
-// Linux's numbers
 const EBADF: i64 = -9
 const EINVAL: i64 = -22
-const ENOSYS: i64 = -38
 const LEVEL_IP: i32 = 0
 const LEVEL_IPV6: i32 = 41
+
+fn options_of(six: bool) -> platform.Multicast {
+    let all = system.here()
+    if six { all.ipv6 } else { all.ipv4 }
+}
 
 const MOST: i64 = 65536
 
@@ -83,7 +88,8 @@ fn set_option(s: i32, which: i64, value: i64) -> i64 uses net, ffi {
         return if value == 0 { os.sock_getopt(s, size) } else { os.sock_setopt(s, size, value) }
     }
     let six = family_of(s) == net.IPV6
-    let name = if which == TTL { if six { 16 } else { 2 } } else if which == MULTICAST_TTL { if six { 18 } else { 33 } } else if six { 19 } else { 34 }
+    let names = options_of(six)
+    let name = if which == TTL { names.ttl } else if which == MULTICAST_TTL { names.hops } else { names.loops }
     let mut n: List[u8] = List.new()
     word(inout n, (value & 4294967295) as u32)
     set(s, if six { LEVEL_IPV6 } else { LEVEL_IP }, name, n)
@@ -92,8 +98,9 @@ fn set_option(s: i32, which: i64, value: i64) -> i64 uses net, ffi {
 // A sockaddr_storage with an IPv6 address
 fn stored(inout out: List[u8], a: net.Addr) {
     let end = out.len() + 128
-    out.push(10) // AF_INET6
-    for i in 0..7 { out.push(0) }
+    if system.here().counts_addresses { out.push(28) }
+    out.push(system.here().family_ipv6)
+    while out.len() < end - 120 { out.push(0) }
     bytes.append(inout out, a.ip)
     word(inout out, a.scope)
     while out.len() < end { out.push(0) }
@@ -103,31 +110,37 @@ fn membership(s: i32, group: List[u8], source: List[u8], interface: List[u8], jo
     let family = family_of(s)
     let at = address.parse(family, group, 0)?
     let from = if source.len() > 0 { Some(address.parse(family, source, 0)?) } else { None }
+    let names = options_of(family == net.IPV6)
     let mut n: List[u8] = List.new()
     if family != net.IPV6 {
         bytes.append(inout n, at.ip)
-        bytes.append(inout n, if interface.len() > 0 { address.parse(family, interface, 0)?.ip } else { List[0, 0, 0, 0] })
+        let on: List[u8] = if interface.len() > 0 { address.parse(family, interface, 0)?.ip } else { List[0, 0, 0, 0] }
         return Some(match from {
             Some(a) => {
-                bytes.append(inout n, a.ip)
-                set(s, LEVEL_IP, if join { 39 } else { 40 }, n)
+                let source_first = system.here().source_first
+                bytes.append(inout n, if source_first { a.ip } else { on })
+                bytes.append(inout n, if source_first { on } else { a.ip })
+                set(s, LEVEL_IP, if join { names.join_source } else { names.leave_source }, n)
             }
-            None => set(s, LEVEL_IP, if join { 35 } else { 36 }, n)
+            None => {
+                bytes.append(inout n, on)
+                set(s, LEVEL_IP, if join { names.join } else { names.leave }, n)
+            }
         })
     }
     let index = if interface.len() > 0 { address.parse(family, interface, 0)?.scope } else { 0 }
     Some(match from {
         Some(a) => { // a group_source_req
             word(inout n, index)
-            word(inout n, 0)
+            for i in 0..system.here().gap { n.push(0) }
             stored(inout n, at)
             stored(inout n, a)
-            set(s, LEVEL_IPV6, if join { 46 } else { 47 }, n)
+            set(s, LEVEL_IPV6, if join { names.join_source } else { names.leave_source }, n)
         }
         None => {
             bytes.append(inout n, at.ip)
             word(inout n, index)
-            set(s, LEVEL_IPV6, if join { 20 } else { 21 }, n)
+            set(s, LEVEL_IPV6, if join { names.join } else { names.leave }, n)
         }
     })
 }
@@ -182,7 +195,8 @@ pub fn run(call: i32, s: i32, first: List[u8], second: List[u8], a: i64, b: i64)
     if call == DISCONNECT { // from an address of no family
         let mut none: List[u8] = List.new()
         for i in 0..16 { none.push(0) }
-        return number(ended(unsafe { connect(s, none) }))
+        let n = ended(unsafe { connect(s, none) })
+        return number(if n == system.here().disconnected { 0 } else { n })
     }
     if call == NAME { // a: 1 for the other end
         let n = os.sock_name(s, a == 1)
@@ -201,12 +215,12 @@ pub fn run(call: i32, s: i32, first: List[u8], second: List[u8], a: i64, b: i64)
             Some(at) => at
             None => { return number(EINVAL) }
         }
-        if at.family == net.IPV4 { return number(set(s, LEVEL_IP, 32, at.ip)) }
+        if at.family == net.IPV4 { return number(set(s, LEVEL_IP, options_of(false).interface, at.ip)) }
         let mut n: List[u8] = List.new()
         word(inout n, at.scope)
-        return number(set(s, LEVEL_IPV6, 17, n))
+        return number(set(s, LEVEL_IPV6, options_of(true).interface, n))
     }
     if call == SHUTDOWN { return number(os.sock_shutdown(s, net.SHUT_BOTH)) } // wakes who waits for it, also when it says that there is no connection
     if call == CLOSE { return number(if fd.close(s).is_ok() { 0 } else { EBADF }) }
-    number(ENOSYS)
+    number(EINVAL)
 }

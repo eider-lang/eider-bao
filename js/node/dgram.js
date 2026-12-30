@@ -5,12 +5,12 @@ const dns = require('dns');
 const made = require('diagnostics_channel').channel('udp.socket');
 const { BlockList, isIP } = require('net');
 const { nameOf } = require('bao:errno');
-const { nextId, check, callable } = globalThis.__bao_internal;
+const { nextId, check, callable, errorNumber } = globalThis.__bao_internal;
 
 const [OPEN, BIND, CONNECT, DISCONNECT, SEND, RECEIVE, NAME, OPTION, MEMBER, SOURCE, INTERFACE, SHUTDOWN, CLOSE, ADOPT] = Array.from({ length: 14 }, (_, i) => i + 1);
 const REUSE_ADDRESS = 1, ONLY_IPV6 = 2, REUSE_PORT = 4;
 const BROADCAST = 1, TTL = 2, MULTICAST_TTL = 3, MULTICAST_LOOP = 4, RECEIVE_BUFFER = 5, SEND_BUFFER = 6;
-const EAGAIN = -11, EBADF = -9;
+const EAGAIN = -errorNumber('EAGAIN', 11), EBADF = -9;
 const WAIT = 12; // Read in host/host.h
 const MANY = 64; // how many messages are taken before others get their turn
 

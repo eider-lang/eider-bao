@@ -5,6 +5,7 @@
 // Everything here belongs to one event loop and runs on its thread.
 #include "streams.h"
 #include "host.h"
+#include "system.h"
 
 #include <JavaScriptCore/CallFrame.h>
 #include <JavaScriptCore/JSArrayBufferView.h>
@@ -13,7 +14,6 @@
 #include <deque>
 #include <fcntl.h>
 #include <memory>
-#include <sys/epoll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -51,7 +51,7 @@ struct Stream {
 };
 
 struct Streams {
-    int epoll;
+    int poller;
     std::unordered_map<int64_t, std::unique_ptr<Stream>> all;
     std::deque<int64_t> ready;
     int64_t gone = 0;
@@ -156,8 +156,8 @@ bool add(int64_t id, int fd, std::string&& greeting)
     if (!streams)
         return false;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    epoll_event event { .events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, .data = { .u64 = kStream | (static_cast<uint64_t>(id) & (kStream - 1)) } };
-    if (epoll_ctl(streams->epoll, EPOLL_CTL_ADD, fd, &event))
+    quiet(fd);
+    if (!watchSocket(streams->poller, fd, kStream | (static_cast<uint64_t>(id) & (kStream - 1)), true))
         return false;
     auto s = std::make_unique<Stream>();
     s->fd = fd;
@@ -294,7 +294,7 @@ JSC_DEFINE_HOST_FUNCTION(askStream, (JSGlobalObject* globalObject, CallFrame* ca
             bao_tune(s->fd, bytes(how), how.size());
         // Another program may have the socket, too: this one is not to hear of it any more.
         if (s->fd >= 0 && how == "d")
-            epoll_ctl(streams->epoll, EPOLL_CTL_DEL, s->fd, nullptr);
+            forgetSocket(streams->poller, s->fd);
         if (what == kKill)
             drop(*s);
     } else
@@ -304,21 +304,21 @@ JSC_DEFINE_HOST_FUNCTION(askStream, (JSGlobalObject* globalObject, CallFrame* ca
 
 } // namespace
 
-void openStreams(int epoll)
+void openStreams(int poller)
 {
     streams = std::make_unique<Streams>();
-    streams->epoll = epoll;
+    streams->poller = poller;
 }
 void closeStreams() { streams = nullptr; }
 bool streamsReady() { return streams && !streams->ready.empty(); }
 
-void streamHappened(uint64_t which, uint32_t events)
+void streamHappened(uint64_t which, bool readable, bool hung)
 {
     Stream* s = find(static_cast<int64_t>(which << 2) >> 2);
     if (!s)
         return;
-    s->hung |= !!(events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR));
-    s->readable |= s->hung || (events & EPOLLIN);
+    s->hung |= hung;
+    s->readable |= s->hung || readable;
     if ((s->asked && s->readable) || !s->out.empty())
         queue(*s);
 }

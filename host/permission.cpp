@@ -2,7 +2,8 @@
 // The host functions ask here before they do something, so that no way around js/ is a way around this.
 #include "config.h"
 #include "host.h"
-#include "landlock.h"
+#include "confine.h"
+#include "system.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -567,9 +568,8 @@ JSObject* refusedOperation(JSGlobalObject* globalObject, int kind, int64_t numbe
         return check(globalObject, { Net, on });
     }
     if (kind == kAdopt && number / 4 > 2) { // pipes, and what connects a program with its parent, are none of these
-        int family = 0;
-        socklen_t size = sizeof family;
-        if (!getsockopt(static_cast<int>(number / 4), SOL_SOCKET, SO_DOMAIN, &family, &size) && (family == AF_INET || family == AF_INET6))
+        int family = familyOfSocket(static_cast<int>(number / 4));
+        if (family == AF_INET || family == AF_INET6)
             return check(globalObject, { Net, "" });
     }
     return nullptr;
@@ -654,7 +654,7 @@ std::string confinePermissions(const std::string& program, const std::string& en
                 wish.ports.push_back(rule.port);
         }
         auto& reads = wish.runtimeReads;
-        reads.push_back("/proc/self/exe");
+        reads.push_back(ownPath());
         for (auto* name : { "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR" })
             if (const char* path = getenv(name); path && *path)
                 reads.push_back(path);
@@ -800,38 +800,35 @@ static bool limited()
     return !whole[Net];
 }
 
-extern "C" int __real_connect(int, const sockaddr*, socklen_t);
-extern "C" int __wrap_connect(int fd, const sockaddr* at, socklen_t size)
+bool bao::mayConnect(const sockaddr* at)
 {
-    if (limited()) {
-        if (auto to = addressOf(at)) {
-            std::unique_lock guard(lock);
-            if (!addressAllowed(to->first, to->second, Reach)) {
-                guard.unlock();
-                refusedAddresses++;
-                errno = EACCES;
-                return -1;
-            }
-        }
+    if (!limited())
+        return true;
+    auto to = addressOf(at);
+    if (!to)
+        return true;
+    {
+        std::lock_guard guard(lock);
+        if (addressAllowed(to->first, to->second, Reach))
+            return true;
     }
-    return __real_connect(fd, at, size);
+    refusedAddresses++;
+    return false;
 }
 
-extern "C" int __real_getaddrinfo(const char*, const char*, const addrinfo*, addrinfo**);
-extern "C" int __wrap_getaddrinfo(const char* name, const char* service, const addrinfo* hints, addrinfo** found)
+// Connections go to addresses, and rules name hosts: so what a name led to is remembered.
+void bao::nameResolved(const char* name, const addrinfo* found)
 {
-    int error = __real_getaddrinfo(name, service, hints, found);
-    if (error || !name || !limited() || addressOf(std::string(name)))
-        return error;
+    if (!name || !limited() || addressOf(std::string(name)))
+        return;
     std::string wanted = nameOf(name);
     std::lock_guard guard(lock);
     for (auto& rule : netRules) {
         bool below = rule.kind == NetRule::Below && !isLocalName(wanted) && wanted.size() > rule.name.size() && wanted.ends_with(rule.name);
         if (!below && !(rule.kind == NetRule::Name && rule.name == wanted))
             continue;
-        for (addrinfo* one = *found; one; one = one->ai_next)
+        for (const addrinfo* one = found; one; one = one->ai_next)
             if (auto at = addressOf(one->ai_addr); at && (!below || isPublic(at->first)))
                 resolved.insert({ at->first, rule.port });
     }
-    return 0;
 }

@@ -25,6 +25,7 @@ loading() { # the tests that load a module
 tests/nodejs/run.sh --fetch || exit 1
 while read -r file; do
   case $file in
+    */macos/*|scripts/linux/*) suite test.sh ;; # the Mac's own tests are in .github/workflows/macos.yml
     js/node/*|js/bao/*)
       module=${file#js/*/}; module=${module%.js}; kind=${file#js/}; kind=${kind%%/*}
       suite test.sh

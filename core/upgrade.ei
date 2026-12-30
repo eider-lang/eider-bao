@@ -11,10 +11,12 @@ import crypto
 import http.pool
 import bao_core.engines
 import bao_core.fetch
+import bao_core.files
 import bao_core.install
 import bao_core.manifest
 import bao_core.semver
 import bao_core.sources
+import bao_core.system
 import bao_core.tar
 
 const RELEASES: str = "https://github.com/eider-lang/eider-bao/releases"
@@ -112,10 +114,7 @@ fn upgrade(arguments: List[List[u8]]) -> Result[(), manifest.Failure] uses net, 
         if asked.is_some() || semver.parse(version).is_none() { return Err(say(List[b("bao upgrade replaces bao itself, and "), a, b(" is not a version of it; for packages there is bao update")])) }
         asked = Some(version)
     }
-    let own = match fs.canonical(b("/proc/self/exe")) {
-        Ok(p) => p
-        Err(e) => { return Err(e.bytes()) }
-    }
+    let own = files.own_path()
     // mise has a folder for each version, with its name.
     for part in bytes.split(own, 47) {
         if bytes.eq(part, b("github-eider-lang-eider-bao")) { return Err(b("this bao is mise's; upgrade it with: mise upgrade github:eider-lang/eider-bao")) }
@@ -139,7 +138,7 @@ fn upgrade(arguments: List[List[u8]]) -> Result[(), manifest.Failure] uses net, 
         return Ok(())
     }
     stdio.outln(say(List[b("Downloading bao "), version]))
-    let files = obtain(client, releases, version, b(if bytes.eq(b(install.arch()), b("arm64")) { "bao-linux-aarch64" } else { "bao-linux-x86_64" }))?
+    let files = obtain(client, releases, version, say(List[b("bao-"), b(system.here().release), b(if bytes.eq(b(install.arch()), b("arm64")) { "-aarch64" } else { "-x86_64" })]))?
     replace(own, files, version)?
     stdio.outln(say(List[b("Upgraded "), own, b(" from bao "), now, b(" to "), version]))
     Ok(())

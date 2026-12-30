@@ -1,6 +1,6 @@
 // node:tty. The standard streams are these too when they are files or pipes, without isTTY.
 const { Readable, Writable } = require('stream');
-const { operation } = globalThis.__bao_internal;
+const { operation, errorNumber } = globalThis.__bao_internal;
 const READ = 12; // host/host.h
 const isatty = (fd) => Number.isInteger(fd) && fd >= 0 && __bao_system(`tty${fd}`) === true;
 
@@ -71,7 +71,7 @@ class WriteStream extends Writable {
     super({ decodeStrings: false, write: (chunk, encoding, callback) => {
       const error = __bao_write(fd, typeof chunk === 'string' && !/^utf-?8$/i.test(encoding) ? Buffer.from(chunk, encoding) : chunk);
       if (!error) return callback();
-      const code = { 5: 'EIO', 9: 'EBADF', 11: 'EAGAIN', 28: 'ENOSPC', 32: 'EPIPE' }[error] ?? `E${error}`;
+      const code = { 5: 'EIO', 9: 'EBADF', [errorNumber('EAGAIN', 11)]: 'EAGAIN', 28: 'ENOSPC', 32: 'EPIPE' }[error] ?? `E${error}`;
       callback(Object.assign(new Error(`write ${code}`), { errno: -error, code, syscall: 'write' }));
     } });
     this.fd = fd;

@@ -3,7 +3,7 @@ const EventEmitter = require('events');
 const { Duplex, addAbortSignal } = require('stream');
 const { channel, tracingChannel } = require('diagnostics_channel');
 const told = { client: channel('net.client.socket'), server: channel('net.server.socket'), listen: tracingChannel('net.server.listen') };
-const { connections, sendPiece, askMore, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, codeOf, nextId, splitAddress, http: host, check, timed, callable, context, isRefusal } = globalThis.__bao_internal;
+const { connections, sendPiece, askMore, dropConnection, tuneConnection, PIECE, TOLD, CONNECT, UNLISTEN, codeOf, system, nextId, splitAddress, http: host, check, timed, callable, context, isRefusal } = globalThis.__bao_internal;
 
 const optionOf = (name) => process.execArgv.findLast((option) => option.startsWith(`--${name}`))?.slice(name.length + 3);
 let selects = !process.execArgv.includes('--no-network-family-autoselection'), attempt = Math.max(Number(optionOf('network-family-autoselection-attempt-timeout')) || 500, 10); // whether to try all addresses of a name, and how long each has
@@ -37,11 +37,13 @@ const systemError = (message, syscall, fields) => {
 };
 // The path of a Unix socket as the system gets it. One that is too long for a socket only
 // because of the directory is given by way of that directory.
+const { longest: LONGEST, abstract, fromHere } = system.sockets;
 const socketPath = (path) => {
-  if (path[0] === '\0') { if (Buffer.byteLength(path) > 108) throw new Error('invalid argument'); return `\x01${path.slice(1)}`; } // one without a file
-  if (path.startsWith('/')) { if (Buffer.byteLength(path) > 107) throw new Error('invalid argument'); return path; }
+  if (path[0] === '\0') { if (!abstract || Buffer.byteLength(path) > 108) throw new Error('invalid argument'); return `\x01${path.slice(1)}`; } // one without a file
+  if (path.startsWith('/')) { if (Buffer.byteLength(path) > LONGEST) throw new Error('invalid argument'); return path; }
   const full = require('path').resolve(path);
-  return Buffer.byteLength(full) > 107 ? `/proc/self/cwd/${path}` : full;
+  if (Buffer.byteLength(full) <= LONGEST) return full;
+  return fromHere(path);
 };
 const blocked = (address) => check.make(Error, 'ERR_IP_BLOCKED', `IP(${address}) is blocked by net.BlockList`);
 // (port, host, callback), (path, callback) or (options, callback)

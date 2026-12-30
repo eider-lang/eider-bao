@@ -1,5 +1,6 @@
 // Running other programs: package.json's scripts, and this one again when its files change.
 #include "host.h"
+#include "system.h"
 
 #include <cinttypes>
 #include <cerrno>
@@ -9,7 +10,6 @@
 #include <cstring>
 #include <map>
 #include <fcntl.h>
-#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -17,13 +17,6 @@
 #include "baocore.h"
 
 namespace bao {
-
-static std::string ownPath()
-{
-    char path[4096];
-    ssize_t n = readlink("/proc/self/exe", path, sizeof path);
-    return n > 0 ? std::string(path, static_cast<size_t>(n)) : "bao";
-}
 
 static std::string environment(const char* name)
 {
@@ -303,7 +296,7 @@ static int watchSignal = SIGTERM; // what tells a program to end when a file has
 bool setWatchSignal(const std::string& name)
 {
     for (int number = 1; number < NSIG; number++)
-        if (const char* known = sigabbrev_np(number); known && name == std::string("SIG") + known) {
+        if (std::string known = signalName(number); !known.empty() && name == "SIG" + known) {
             watchSignal = number;
             return true;
         }
@@ -331,7 +324,7 @@ void watch(std::vector<std::string> arguments, bool building)
             perror("bao: --watch");
         pid_t child = fork();
         if (!child) {
-            prctl(PR_SET_PDEATHSIG, SIGTERM);
+            endWithParent();
             execute(exe, arguments);
         }
         bool running = child > 0;

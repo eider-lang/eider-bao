@@ -3,7 +3,7 @@
 const net = require('net');
 const { Duplex } = require('stream');
 const { X509Certificate, chained, checkServerIdentity } = require('bao:certificates');
-const { http: host, callable, check } = globalThis.__bao_internal;
+const { http: host, callable, check, errorNumber } = globalThis.__bao_internal;
 const { __bao_tls_problem: problem, __bao_tls_context: newContext, __bao_tls_configure: configure, __bao_tls_of: ofContext, __bao_tls_open: open, __bao_tls_set: set, __bao_tls_get: get, __bao_tls_step: step, __bao_tls_close: close } = globalThis;
 
 // The lists of host/tls.cpp: parts of a context and of a connection, what is known of one, and what happens.
@@ -728,7 +728,7 @@ class TLSSocket extends net.Socket {
     const waiting = this.#waiting;
     this.#waiting = [];
     super._destroy(error, (problem) => {
-      for (const { callback: tell } of waiting) tell(this.#reached ? Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED', syscall: 'write', errno: -125 }) : error ?? check.make(Error, 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION', 'Socket closed before the connection was established'));
+      for (const { callback: tell } of waiting) tell(this.#reached ? Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED', syscall: 'write', errno: -errorNumber('ECANCELED', 125) }) : error ?? check.make(Error, 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION', 'Socket closed before the connection was established'));
       const below = this.#parent;
       if (!below || below.destroyed) return callback(problem);
       if (below.closed === undefined) { below.destroy?.(); return callback(problem); }

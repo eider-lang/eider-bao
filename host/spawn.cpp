@@ -1,6 +1,8 @@
 // Starting programs with any number of streams, the channel between a program and one it forked,
 // and ports that several programs share. js/node/child_process.js and js/bao/channel.js use these
 // through host/files.cpp.
+#include "system.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -16,7 +18,6 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <spawn.h>
-#include <sys/syscall.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -39,7 +40,7 @@ static std::vector<std::string> partsOf(const std::string& text)
 static int startAs(pid_t& pid, const char* file, char** arguments, char** variables, const std::vector<int>& theirs, const std::string& directory, bool detached, const std::string& user, const std::string& group)
 {
     int report[2];
-    if (pipe2(report, O_CLOEXEC))
+    if (openPipe(report))
         return errno;
     // Out of the way of the numbers that the child fills.
     int out = fcntl(report[1], F_DUPFD_CLOEXEC, static_cast<int>(theirs.size()));
@@ -126,13 +127,15 @@ int64_t spawnProgram(const std::string& what, std::string& answer)
         if (error || kind == "inherit")
             continue;
         if (kind == "pipe" || kind == "duplex") {
-            if (kind == "duplex" ? socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) : pipe2(pair, O_CLOEXEC)) {
+            if (kind == "duplex" ? openPair(pair) : openPipe(pair)) {
                 error = errno;
                 continue;
             }
             // Room for as much as in the sockets that Node uses: some programs wait for others to read.
+#ifdef F_SETPIPE_SZ
             if (kind == "pipe")
                 fcntl(pair[0], F_SETPIPE_SZ, 262144);
+#endif
             bool input = i == 0 && kind == "pipe";
             ours[i] = pair[input ? 1 : 0];
             theirs[i] = lift(pair[input ? 0 : 1]);
@@ -172,20 +175,21 @@ int64_t spawnProgram(const std::string& what, std::string& answer)
         posix_spawnattr_init(&attributes);
         for (int i = 0; i < count; i++) {
             // One that is inherited is kept open under its own number.
-            if (theirs[i] >= 0 || (i > 2 && fcntl(i, F_GETFD) >= 0))
-                posix_spawn_file_actions_adddup2(&actions, theirs[i] >= 0 ? theirs[i] : i, i);
+            if (theirs[i] >= 0)
+                posix_spawn_file_actions_adddup2(&actions, theirs[i], i);
+            else
+                keepDescriptor(&actions, i);
         }
         if (!directory.empty())
             posix_spawn_file_actions_addchdir_np(&actions, directory.c_str());
         sigset_t none, all;
         sigemptyset(&none);
         sigfillset(&all);
-        sched_param usual { }; // this process may have another class (suitOneCPU in host/main.cpp)
-        posix_spawnattr_setschedpolicy(&attributes, SCHED_OTHER);
-        posix_spawnattr_setschedparam(&attributes, &usual);
+        int how = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | (detached ? POSIX_SPAWN_SETSID : 0);
+        how |= spawnAttributes(&attributes);
         posix_spawnattr_setsigmask(&attributes, &none);
         posix_spawnattr_setsigdefault(&attributes, &all);
-        posix_spawnattr_setflags(&attributes, static_cast<short>(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSCHEDULER | (detached ? POSIX_SPAWN_SETSID : 0)));
+        posix_spawnattr_setflags(&attributes, static_cast<short>(how));
         auto launch = [&](const char* file, char** list) {
             if (!user.empty() || !group.empty())
                 return startAs(pid, file, list, variables.data(), theirs, directory, detached, user, group);
@@ -278,8 +282,7 @@ int64_t runProgram(const std::string& what, const std::string& input, std::strin
             close(s.fd);
         s.fd = -1;
     };
-    // glibc has pidfd_open from 2.36 on; releases are built with 2.34.
-    int watch = static_cast<int>(syscall(SYS_pidfd_open, pid, 0)), status = 0, error = 0;
+    int watch = watchProcess(pid), status = 0, error = 0;
     bool ended = false;
     long long total = 0;
     size_t sent = 0;
@@ -406,6 +409,7 @@ int64_t receiveOn(int fd, std::string& answer)
             for (size_t i = 0; i < (head->cmsg_len - CMSG_LEN(0)) / sizeof(int); i++) {
                 int got;
                 memcpy(&got, CMSG_DATA(head) + i * sizeof got, sizeof got);
+                fcntl(got, F_SETFD, FD_CLOEXEC); // where recvmsg cannot do it
                 answer += (answer.empty() ? "" : " ") + std::to_string(got);
             }
         }
@@ -454,7 +458,7 @@ int64_t sharedPort(const std::string& host, int port, bool listening)
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &found))
         return -EINVAL;
-    int fd = socket(found->ai_family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0), on = 1, off = 0, error = 0;
+    int fd = openSocket(found->ai_family, SOCK_STREAM, false), on = 1, off = 0, error = 0;
     sockaddr_storage at { };
     socklen_t size = sizeof at;
     if (fd < 0)

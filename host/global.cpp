@@ -1,6 +1,7 @@
 // The global object: the ES module loader (files are found and read by the Eider core) and
 // the few native functions the prelude is built on.
 #include "host.h"
+#include "system.h"
 
 #include <JavaScriptCore/ControlFlowProfiler.h>
 #include <JavaScriptCore/FunctionHasExecutedCache.h>
@@ -51,11 +52,7 @@
 #include <fstream>
 #include <iterator>
 #include <sys/ioctl.h>
-#ifdef __linux__
-#include <sys/inotify.h>
-#endif
 #include <termios.h>
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #include <unordered_set>
@@ -623,7 +620,7 @@ void GlobalObject::uncaughtException(JSGlobalObject* globalObject, Exception* ex
 {
     struct rlimit limit { };
     if (!getrlimit(RLIMIT_CORE, &limit) && !limit.rlim_cur)
-        prctl(PR_SET_DUMPABLE, 0);
+        leaveNoCore();
     abort();
 }
 
@@ -1806,8 +1803,8 @@ JSC_DEFINE_HOST_FUNCTION(arguments, (JSGlobalObject* globalObject, CallFrame*))
 {
     std::vector<String> texts;
     char path[4096];
-    ssize_t n = readlink("/proc/self/exe", path, sizeof path);
-    texts.push_back(n > 0 ? fromUTF8(std::string(path, n)) : "bao"_str);
+    std::string own = ownPath();
+    texts.push_back(own.empty() ? "bao"_str : fromUTF8(own));
     std::string file = state().file;
     if (!file.starts_with('/') && getcwd(path, sizeof path))
         file = std::string(path) + "/" + file;
@@ -1881,8 +1878,11 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
     }
     if (name == "usage"_s || name == "threadusage"_s) { // in the order of process.resourceUsage
         rusage u;
-        getrusage(name == "usage"_s ? RUSAGE_SELF : RUSAGE_THREAD, &u);
-        auto microseconds = [](timeval t) { return t.tv_sec * 1000000L + t.tv_usec; };
+        if (name == "usage"_s)
+            processUsage(u);
+        else
+            threadUsage(u);
+        auto microseconds = [](timeval t) { return static_cast<long>(t.tv_sec * 1000000L + t.tv_usec); };
         std::string text;
         for (long one : { microseconds(u.ru_utime), microseconds(u.ru_stime), u.ru_maxrss, u.ru_ixrss, u.ru_idrss, u.ru_isrss, u.ru_minflt, u.ru_majflt, u.ru_nswap,
                  u.ru_inblock, u.ru_oublock, u.ru_msgsnd, u.ru_msgrcv, u.ru_nsignals, u.ru_nvcsw, u.ru_nivcsw })
@@ -1905,16 +1905,18 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
     }
     if (name == "rss"_s) {
         // Now, where the system says it; else the most so far.
-        if (FILE* file = fopen("/proc/self/statm", "r")) {
-            long all = 0, resident = 0;
-            int read = fscanf(file, "%ld %ld", &all, &resident);
-            fclose(file);
-            if (read == 2)
-                return JSValue::encode(jsNumber(static_cast<double>(resident) * sysconf(_SC_PAGESIZE)));
-        }
+        double now = residentBytes();
+        if (now)
+            return JSValue::encode(jsNumber(now));
         rusage usage;
-        getrusage(RUSAGE_SELF, &usage);
+        processUsage(usage);
         return JSValue::encode(jsNumber(usage.ru_maxrss * 1024.0));
+    }
+    if (name == "platform"_s)
+        return JSValue::encode(jsString(vm, fromUTF8(systemName)));
+    if (name.startsWith("/proc/"_s)) { // what node:os reads there on Linux, for other systems
+        auto utf8 = name.utf8();
+        return JSValue::encode(jsString(vm, fromUTF8(systemText({ utf8.data(), utf8.length() }))));
     }
     return JSValue::encode(jsUndefined());
 }
@@ -2024,13 +2026,12 @@ JSC_DEFINE_HOST_FUNCTION(collectGarbage, (JSGlobalObject* globalObject, CallFram
 JSC_DEFINE_HOST_FUNCTION(notify, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     int answer = -1;
-#ifdef __linux__
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     JSValue what = callFrame->argument(1);
     if (!callFrame->argumentCount())
-        answer = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+        answer = openNotifier();
     else if (what.isNumber())
-        answer = inotify_rm_watch(callFrame->argument(0).asInt32(), what.asInt32());
+        answer = unwatchFile(callFrame->argument(0).asInt32(), what.asInt32());
     else {
         std::string path = bytesOf(globalObject, what);
         RETURN_IF_EXCEPTION(scope, { });
@@ -2039,11 +2040,8 @@ JSC_DEFINE_HOST_FUNCTION(notify, (JSGlobalObject* globalObject, CallFrame* callF
             return { };
         }
         RETURN_IF_EXCEPTION(scope, { });
-        answer = inotify_add_watch(callFrame->argument(0).asInt32(), path.c_str(), IN_ATTRIB | IN_CREATE | IN_MODIFY | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF | IN_MOVED_FROM | IN_MOVED_TO);
+        answer = watchFile(callFrame->argument(0).asInt32(), path.c_str());
     }
-#else
-    errno = ENOSYS;
-#endif
     return JSValue::encode(jsNumber(answer < 0 ? -errno : answer));
 }
 

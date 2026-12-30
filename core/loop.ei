@@ -53,6 +53,7 @@ extern "c" fn bao_engine_ready() -> bool
 extern "c" fn bao_engine_pending() -> bool
 /// A descriptor that becomes readable when another thread gives the engine work.
 extern "c" fn bao_engine_fd() -> i32
+extern "c" fn bao_waker_clear(waker: i32)
 
 extern "c" fn bao_failed() -> bool
 /// Reports an error that ends the program.
@@ -746,10 +747,7 @@ impl Loop {
                     Ok(ready) => {}
                     Err(e) => { return }
                 }
-                match fd.read(f, 8) {
-                    Ok(b) => {}
-                    Err(e) => { return }
-                }
+                unsafe { bao_waker_clear(f) }
                 match events.send(Engine, time.never()) {
                     chan.Rejected(e) => { return }
                     _ => {}

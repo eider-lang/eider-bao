@@ -1,0 +1,8 @@
+//! What differs between the systems. core/linux/system.ei and core/macos/system.ei each say it for one;
+//! no other file asks which system it is.
+import core.sys
+import bao_core.platform
+import bao_core.linux.system as linux
+import bao_core.macos.system as macos
+
+pub fn here() -> platform.System { if sys.OS == "macos" { macos.system() } else { linux.system() } }

@@ -1,6 +1,7 @@
 // The functions the Eider core declares `extern "c"`. Eider calls them on the thread of the event
 // loop, which is the main one or a worker's (host/workers.cpp).
 #include "host.h"
+#include "system.h"
 
 #include <JavaScriptCore/VMEntryScopeInlines.h>
 #include <JavaScriptCore/CallData.h>
@@ -22,7 +23,6 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
-#include <sys/eventfd.h>
 #include <unistd.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -198,16 +198,14 @@ void lastTurn()
 bool watchEngine()
 {
     State* s = &state();
-    s->engineFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    s->engineFd = openWaker();
     if (s->engineFd < 0)
         return false;
     // Called on any thread, with the run loop's lock held.
     RunLoop::setWakeUpCallback([s] {
         // This thread looks at the flag before it waits, so only others need to wake it.
-        if (!s->engineWoken.exchange(true) && !pthread_equal(s->thread, pthread_self())) {
-            uint64_t one = 1;
-            [[maybe_unused]] auto n = write(s->engineFd, &one, sizeof one);
-        }
+        if (!s->engineWoken.exchange(true) && !pthread_equal(s->thread, pthread_self()))
+            wake(s->engineFd);
     });
     return true;
 }
@@ -428,6 +426,7 @@ bool bao_engine_pending()
 }
 
 int32_t bao_engine_fd() { return state().engineFd; }
+void bao_waker_clear(int32_t waker) { bao::clearWaker(waker); }
 
 bool bao_failed() { return state().failed || state().stopping; }
 
@@ -466,7 +465,7 @@ void bao_tune(int32_t fd, const uint8_t* p, uint64_t n)
         set(SOL_SOCKET, SO_KEEPALIVE, values[0]);
         if (values[0]) {
             if (values[1])
-                set(IPPROTO_TCP, TCP_KEEPIDLE, values[1]);
+                set(IPPROTO_TCP, bao::kKeepIdle, values[1]);
             set(IPPROTO_TCP, TCP_KEEPINTVL, values[2] ? values[2] : 1);
             set(IPPROTO_TCP, TCP_KEEPCNT, values[3] ? values[3] : 10);
         }

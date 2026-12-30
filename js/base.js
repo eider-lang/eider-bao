@@ -27,12 +27,12 @@ const CODES = {
   'No such file or directory': 'ENOENT', 'File exists': 'EEXIST', 'Not a directory': 'ENOTDIR', 'Is a directory': 'EISDIR',
   'Permission denied': 'EACCES', 'Operation not permitted': 'EPERM', 'Directory not empty': 'ENOTEMPTY',
   'Too many open files': 'EMFILE', 'No space left on device': 'ENOSPC', 'Read-only file system': 'EROFS',
-  'Too many levels of symbolic links': 'ELOOP', 'File name too long': 'ENAMETOOLONG', 'Invalid cross-device link': 'EXDEV',
-  'Connection refused': 'ECONNREFUSED', 'Connection reset by peer': 'ECONNRESET', 'Broken pipe': 'EPIPE', 'Connection timed out': 'ETIMEDOUT', 'Address already in use': 'EADDRINUSE',
+  'Too many levels of symbolic links': 'ELOOP', 'File name too long': 'ENAMETOOLONG', 'cross-device link': 'EXDEV',
+  'Connection refused': 'ECONNREFUSED', 'Connection reset by peer': 'ECONNRESET', 'Broken pipe': 'EPIPE', 'Connection timed out': 'ETIMEDOUT', 'Operation timed out': 'ETIMEDOUT', 'Address already in use': 'EADDRINUSE',
   'self signed certificate in certificate chain': 'SELF_SIGNED_CERT_IN_CHAIN', 'self signed certificate': 'DEPTH_ZERO_SELF_SIGNED_CERT', 'unable to get local issuer certificate': 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
   'unable to verify the first certificate': 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'certificate has expired': 'CERT_HAS_EXPIRED', 'certificate is not yet valid': 'CERT_NOT_YET_VALID',
   'certificate: Hostname mismatch': 'ERR_TLS_CERT_ALTNAME_INVALID', 'certificate: IP address mismatch': 'ERR_TLS_CERT_ALTNAME_INVALID',
-  'Cannot assign requested address': 'EADDRNOTAVAIL', 'Network is unreachable': 'ENETUNREACH', 'No route to host': 'EHOSTUNREACH',
+  'Cannot assign requested address': 'EADDRNOTAVAIL', "Can't assign requested address": 'EADDRNOTAVAIL', 'Network is unreachable': 'ENETUNREACH', 'No route to host': 'EHOSTUNREACH',
 };
 const codeOf = (message) => {
   for (const [text, code] of Object.entries(CODES)) {
@@ -241,3 +241,5 @@ globalThis.queueMicrotask = { queueMicrotask(callback) {
     try { callback(); } catch (error) { uncaught(error); }
   });
 } }.queueMicrotask;
+// The number of an error on this system, of which `linux` is the one there.
+const errorNumber = (code, linux) => system.errors[code] ?? linux;

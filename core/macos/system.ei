@@ -1,0 +1,16 @@
+//! macOS, as core/system.ei tells it. The values are in the order of core/platform.ei.
+import bao_core.platform
+
+pub fn system() -> platform.System {
+    platform.System(
+        "darwin", "macOS", // name, title
+        "macos", "none", // release, libc
+        platform.Multicast(4, 10, 11, 9, 12, 13, 70, 71), // ipv4: ttl, hops, loops, interface, join, leave, join_source, leave_source
+        platform.Multicast(4, 10, 11, 9, 12, 13, 82, 83), // ipv6
+        30, // family_ipv6
+        true, // counts_addresses
+        true, // source_first
+        0, // gap: addresses begin at every 4 bytes
+        -47 // disconnected: there is no such family, it says, and has done it
+    )
+}

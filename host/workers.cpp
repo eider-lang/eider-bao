@@ -3,9 +3,9 @@
 // SharedArrayBuffers. A message is text (js/workers.js writes and reads it) and buffers, which
 // move without being copied.
 #include "host.h"
+#include "system.h"
 
 #include "baocore.h"
-#include <sys/eventfd.h>
 #include <JavaScriptCore/CallData.h>
 #include <JavaScriptCore/Error.h>
 #include <JavaScriptCore/JSArray.h>
@@ -67,10 +67,8 @@ static int64_t lastModule = 0;
 
 static void wake(State& s)
 {
-    if (!s.engineWoken.exchange(true) && !pthread_equal(s.thread, pthread_self())) {
-        uint64_t one = 1;
-        [[maybe_unused]] auto n = write(s.engineFd, &one, sizeof one);
-    }
+    if (!s.engineWoken.exchange(true) && !pthread_equal(s.thread, pthread_self()))
+        wake(s.engineFd);
 }
 
 static void deliver(int64_t to, Message&& message)
@@ -451,7 +449,7 @@ JSC_DEFINE_HOST_FUNCTION(newWorker, (JSGlobalObject* globalObject, CallFrame* ca
         Locker locker { lock };
         id = ++lastWorker;
         workers.emplace(id, WTF::move(worker));
-        if ((outcomes[id].fd = eventfd(0, EFD_CLOEXEC)) < 0) { // no descriptor is free: NOT_STARTED
+        if ((outcomes[id].fd = openWaker()) < 0) { // no descriptor is free: NOT_STARTED
             workers.erase(id);
             return JSValue::encode(jsNumber(id));
         }
@@ -623,8 +621,7 @@ int64_t bao_worker_end()
     for (int fd : s.files)
         close(fd);
     // The task that watches this descriptor sees that nobody listens any more.
-    uint64_t one = 1;
-    [[maybe_unused]] auto n = write(s.engineFd, &one, sizeof one);
+    wake(s.engineFd);
     return code;
 }
 

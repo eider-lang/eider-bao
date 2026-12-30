@@ -1,5 +1,5 @@
 // The system's errors, by number, as Node names them.
-const { check } = globalThis.__bao_internal;
+const { check, errorNumber } = globalThis.__bao_internal;
 const TEXT =
   '7 E2BIG argument list too long|13 EACCES permission denied|98 EADDRINUSE address already in use|99 EADDRNOTAVAIL address not available|97 EAFNOSUPPORT address family not supported|' +
   '11 EAGAIN resource temporarily unavailable|3000 EAI_ADDRFAMILY address family not supported|3001 EAI_AGAIN temporary failure|3002 EAI_BADFLAGS bad ai_flags value|' +
@@ -18,7 +18,7 @@ const TEXT =
   '18 EXDEV cross-device link not permitted|4094 UNKNOWN unknown error|4095 EOF end of file|6 ENXIO no such device or address|31 EMLINK too many links|112 EHOSTDOWN host is down|' +
   '121 EREMOTEIO remote I/O error|25 ENOTTY inappropriate ioctl for device|4028 EFTYPE inappropriate file type or format|84 EILSEQ illegal byte sequence|94 ESOCKTNOSUPPORT socket type not supported|' +
   '61 ENODATA no data available|49 EUNATCH protocol driver not attached|8 ENOEXEC exec format error';
-const names = new Map(TEXT.split('|').map((one) => { const [number, name] = one.split(' ', 2); return [-number, [name, one.slice(number.length + name.length + 2)]]; }));
+const names = new Map(TEXT.split('|').map((one) => { const [number, name] = one.split(' ', 2); return [-errorNumber(name, number), [name, one.slice(number.length + name.length + 2)]]; }));
 const nameOf = (number) => names.get(number)?.[0] ?? `Unknown system error ${number}`;
 // An error that names what failed and why, as in `spawn ENOENT`.
 const failure = (number, syscall, fields) => {

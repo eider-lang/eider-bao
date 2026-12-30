@@ -1,6 +1,7 @@
 // Contexts for node:vm: more global objects in the same engine. The names of one are first those
 // of an object of the program's, its sandbox, and then the language's own.
 #include "host.h"
+#include "system.h"
 
 #include <JavaScriptCore/BuiltinNames.h>
 #include <JavaScriptCore/Completion.h>
@@ -17,7 +18,6 @@
 #include <csignal>
 #include <optional>
 #include <poll.h>
-#include <sys/eventfd.h>
 #include <thread>
 #include <unistd.h>
 
@@ -297,34 +297,36 @@ public:
     Watch(VM& vm, double limit, bool interruptible)
         : m_vm(vm)
         , m_interruptible(interruptible)
-        , m_events(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK))
+        , m_waker(openWaker())
     {
         vm.ensureTerminationException();
         if (interruptible) {
-            m_outer = interruptEvents.exchange(m_events);
+            m_outer = interruptible_.exchange(this);
             struct sigaction action { };
             action.sa_handler = [](int) {
                 int saved = errno;
-                uint64_t signal = Interrupted;
-                if (int events = interruptEvents.load(); events >= 0)
-                    [[maybe_unused]] auto n = write(events, &signal, sizeof signal);
+                if (Watch* watch = interruptible_.load())
+                    watch->tell(Interrupted);
                 errno = saved;
             };
             sigaction(SIGINT, &action, &m_before);
         }
         m_thread = std::thread([this, limit] {
-            pollfd ready { m_events, POLLIN, 0 };
+            pollfd ready { m_waker, POLLIN, 0 };
             double end = monotonic() + limit;
             for (;;) {
                 double left = limit > 0 ? end - monotonic() : 1e9;
                 int n = left <= 0 ? 0 : poll(&ready, 1, static_cast<int>(std::ceil(std::min(left, 1e9))));
                 if (n < 0 || (!n && limit <= 0))
                     continue;
-                uint64_t events = Interrupted;
-                if (n && read(m_events, &events, sizeof events) != sizeof events)
-                    continue;
-                if (events >= Done)
-                    return;
+                if (n) {
+                    clearWaker(m_waker);
+                    int told = m_told.load();
+                    if (told & Done)
+                        return;
+                    if (!told)
+                        continue;
+                }
                 m_why = n ? Why::Interrupt : Why::Time;
                 m_vm.setHasTerminationRequest(); // for a thread in Atomics.wait
                 m_vm.notifyNeedTermination();
@@ -337,25 +339,31 @@ public:
     enum class Why { Not, Time, Interrupt };
     Why finish()
     {
-        uint64_t done = Done;
-        [[maybe_unused]] auto n = write(m_events, &done, sizeof done);
+        tell(Done);
         m_thread.join();
         if (m_interruptible) {
             sigaction(SIGINT, &m_before, nullptr);
-            interruptEvents = m_outer;
+            interruptible_ = m_outer;
         }
-        close(m_events);
+        close(m_waker);
         if (m_why != Why::Not && !state().stopping)
             m_vm.clearHasTerminationRequest();
         return m_why;
     }
 
 private:
-    static constexpr uint64_t Interrupted = 1, Done = uint64_t(1) << 32;
-    static inline std::atomic<int> interruptEvents { -1 };
+    enum Told { Interrupted = 1, Done = 2 };
+    void tell(Told what)
+    {
+        m_told |= what;
+        wake(m_waker);
+    }
+    static inline std::atomic<Watch*> interruptible_ { nullptr }; // the one that Ctrl+C ends
     VM& m_vm;
     bool m_interruptible;
-    int m_events, m_outer { -1 };
+    int m_waker;
+    std::atomic<int> m_told { 0 };
+    Watch* m_outer { nullptr };
     struct sigaction m_before;
     Why m_why { Why::Not };
     std::thread m_thread;

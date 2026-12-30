@@ -12,7 +12,19 @@ How bao is put together, built and tested. What it is for is in the [README](../
 | `core/` | Eider | The TypeScript compiler, module resolution, the package installer, the event loop, HTTP |
 | `js/` | JavaScript | The APIs scripts see |
 
-Two rules shape it:
+What differs between Linux and macOS is in folders of its own, and the other files do not ask which system it is:
+
+| Directories | What each has |
+|---|---|
+| `host/linux`, `host/macos` | The functions of `host/system.h`, and in `native.h` the system's own names |
+| `core/linux`, `core/macos` | The values of `core/platform.ei`; `core/system.ei` picks the right ones |
+| `js/linux`, `js/macos` | Signals, error numbers and the like, as `system.js` |
+| `scripts/linux`, `scripts/macos` | How bao is linked |
+
+To change what bao does on one system, look there first. Something new that only one has goes there too, with
+an answer for the other.
+
+Two rules shape bao:
 
 - **C++ owns the main thread, and JavaScript runs only there.** JavaScriptCore aborts on the
   stacks Eider's runtime manages, so the Eider core is a static library that C++ calls.

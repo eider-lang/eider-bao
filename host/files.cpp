@@ -1,5 +1,7 @@
 // File system calls that Eider's library does not have, for core/files.ei. Eider calls them on
 // any thread; the answer is kept for that thread until it asks for it.
+#include "system.h"
+
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -12,13 +14,9 @@
 #include <vector>
 #include <dirent.h>
 #include <fcntl.h>
-#include <linux/fs.h>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-#include <sys/statfs.h>
-#include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -50,22 +48,7 @@ static int64_t result(int64_t n) { return n < 0 ? -errno : n; }
 
 // dev mode nlink uid gid rdev blksize ino size blocks, then the seconds and nanoseconds of the last
 // access, change of the content, change of anything, and of birth (where unknown, the one before).
-static int64_t described(int at, const char* path, int flags)
-{
-    struct statx s;
-    if (statx(at, path, flags | AT_NO_AUTOMOUNT, STATX_BASIC_STATS | STATX_BTIME, &s) < 0)
-        return -errno;
-    answer.clear();
-    for (unsigned long long n : { static_cast<unsigned long long>(makedev(s.stx_dev_major, s.stx_dev_minor)), static_cast<unsigned long long>(s.stx_mode),
-             static_cast<unsigned long long>(s.stx_nlink), static_cast<unsigned long long>(s.stx_uid), static_cast<unsigned long long>(s.stx_gid),
-             static_cast<unsigned long long>(makedev(s.stx_rdev_major, s.stx_rdev_minor)), static_cast<unsigned long long>(s.stx_blksize),
-             static_cast<unsigned long long>(s.stx_ino), static_cast<unsigned long long>(s.stx_size), static_cast<unsigned long long>(s.stx_blocks) })
-        answer += std::to_string(n) + " ";
-    for (const statx_timestamp& t : { s.stx_atime, s.stx_mtime, s.stx_ctime, s.stx_mask & STATX_BTIME ? s.stx_btime : s.stx_ctime })
-        answer += std::to_string(static_cast<long long>(t.tv_sec)) + " " + std::to_string(t.tv_nsec) + " ";
-    answer.pop_back();
-    return 0;
-}
+static int64_t described(int at, const char* path, bool follow) { return bao::describeFile(at, path, follow, answer); }
 
 // For each entry its kind, as core/files.ei numbers them, its name and a NUL; in order of the names.
 static int64_t listKinds(const std::string& path)
@@ -114,10 +97,10 @@ static int copyFile(const char* from, const char* to)
     if (in < 0 || fstat(in, &s))
         return errno;
     int out = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, s.st_mode & 0777), error = out < 0 ? errno : 0;
-    if (!error && ioctl(out, FICLONE, in)) {
+    if (!error && bao::cloneFile(in, out)) {
         off_t left = s.st_size;
         while (left > 0 && !error) {
-            ssize_t n = copy_file_range(in, nullptr, out, nullptr, static_cast<size_t>(left), 0);
+            ssize_t n = bao::copyPart(in, out, static_cast<size_t>(left));
             if (n > 0)
                 left -= n;
             else if (!n)
@@ -159,7 +142,7 @@ static int copyOver(const char* from, const char* to, bool exclusive)
         error = errno;
     if (!error && !same && ftruncate(out, 0))
         error = errno;
-    if (!error && !same && ioctl(out, FICLONE, in)) {
+    if (!error && !same && bao::cloneFile(in, out)) {
         char buffer[65536];
         for (ssize_t n; !error && (n = read(in, buffer, sizeof buffer)) != 0;) {
             if (n < 0) {
@@ -220,6 +203,10 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
         return bao::cipherCall(path, data, answer);
     if (call == 201) // for core/fetch.ei: host/codec.cpp
         return bao::unpackCall(path, d, dn, answer);
+    if (call == 202) { // for core/files.ei: the path of this executable
+        answer = bao::ownPath();
+        return 0;
+    }
     auto number = [&](int which) {
         const char* at = data.c_str();
         char* end = nullptr;
@@ -271,17 +258,17 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
         return static_cast<int64_t>(done);
     }
     case Stat:
-        return described(AT_FDCWD, path.c_str(), 0);
+        return described(AT_FDCWD, path.c_str(), true);
     case LStat:
-        return described(AT_FDCWD, path.c_str(), AT_SYMLINK_NOFOLLOW);
+        return described(AT_FDCWD, path.c_str(), false);
     case FStat:
-        return described(fd, "", AT_EMPTY_PATH);
+        return described(fd, nullptr, true);
     case FTruncate:
         return result(ftruncate(fd, whole(1)));
     case FSync:
         return result(fsync(fd));
     case FDataSync:
-        return result(fdatasync(fd));
+        return result(bao::syncData(fd));
     case ReadLink: {
         char target[4096];
         ssize_t n = readlink(path.c_str(), target, sizeof target);
@@ -356,7 +343,7 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
         return result(chdir(path.c_str()));
     case SocketPair: { // two numbers
         int pair[2];
-        if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair))
+        if (bao::openPair(pair))
             return -errno;
         answer = std::to_string(pair[0]) + " " + std::to_string(pair[1]);
         return 0;
@@ -377,7 +364,7 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
         struct statfs f;
         if (statfs(path.c_str(), &f) < 0)
             return -errno;
-        for (auto n : { static_cast<unsigned long>(f.f_type), static_cast<unsigned long>(f.f_bsize), static_cast<unsigned long>(f.f_frsize), static_cast<unsigned long>(f.f_blocks),
+        for (auto n : { static_cast<unsigned long>(f.f_type), static_cast<unsigned long>(f.f_bsize), static_cast<unsigned long>(bao::blockOf(f)), static_cast<unsigned long>(f.f_blocks),
                  static_cast<unsigned long>(f.f_bfree), static_cast<unsigned long>(f.f_bavail), static_cast<unsigned long>(f.f_files), static_cast<unsigned long>(f.f_ffree) })
             answer += std::to_string(n) + " ";
         answer.pop_back();

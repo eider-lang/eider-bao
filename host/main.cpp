@@ -1,5 +1,6 @@
 // `bao`: install packages, or evaluate a JavaScript module, then hand the main thread to the event loop.
 #include "host.h"
+#include "system.h"
 
 #include <JavaScriptCore/BytecodeCacheError.h>
 #include <JavaScriptCore/CachedBytecode.h>
@@ -265,73 +266,6 @@ static void readEnvironmentOptions()
     options.insert(options.begin(), known.begin(), known.end());
 }
 
-// Whether a control group lets this process use the time of one CPU at most, as `docker run --cpus=1` does:
-// it sees all CPUs then, but has to stop when its threads have used that up together.
-static bool hasQuotaOfOne()
-{
-    auto text = [](const std::string& path) {
-        std::string s;
-        if (FILE* file = fopen(path.c_str(), "re")) {
-            char piece[4096];
-            while (size_t n = fread(piece, 1, sizeof piece, file)) s.append(piece, n);
-            fclose(file);
-        }
-        return s;
-    };
-    std::string groups = text("/proc/self/cgroup");
-    for (size_t at = 0; at < groups.size();) {
-        // number:controllers:path; version 2 has the number 0 and no controllers.
-        std::string line = groups.substr(at, groups.find('\n', at) - at);
-        at += line.size() + 1;
-        size_t first = line.find(':'), second = line.find(':', first + 1);
-        if (first == line.npos || second == line.npos)
-            continue;
-        std::string controllers = "," + line.substr(first + 1, second - first - 1) + ",", path = line.substr(second + 1);
-        bool two = controllers == ",,";
-        if (!two && controllers.find(",cpu,") == controllers.npos)
-            continue;
-        // The limits of the groups around it hold too. In a container only the last may be there, which is its own.
-        for (;;) {
-            if (path == "/")
-                path.clear();
-            long long quota = -1, period = 0;
-            if (two)
-                sscanf(text("/sys/fs/cgroup" + path + "/cpu.max").c_str(), "%lld %lld", &quota, &period); // or "max"
-            else {
-                sscanf(text("/sys/fs/cgroup/cpu" + path + "/cpu.cfs_quota_us").c_str(), "%lld", &quota);
-                sscanf(text("/sys/fs/cgroup/cpu" + path + "/cpu.cfs_period_us").c_str(), "%lld", &period);
-            }
-            if (quota > 0 && quota <= period)
-                return true;
-            if (path.empty() || path.rfind('/') == path.npos)
-                break;
-            path.resize(path.rfind('/'));
-        }
-    }
-    return false;
-}
-
-// With one CPU, JavaScript and the tasks of the server take turns on it. By default a
-// thread that is woken interrupts the one that woke it, so each request costs two switches;
-// SCHED_BATCH leaves that one its turn, and work is handed over in batches. Eider's four workers
-// would only wake each other: a worker that blocks still gets a replacement.
-static void suitOneCPU()
-{
-    cpu_set_t cpus;
-    bool one = !sched_getaffinity(0, sizeof cpus, &cpus) && CPU_COUNT(&cpus) == 1;
-    bao::oneCPU = one || hasQuotaOfOne();
-    if (!one) // the threads can run at the same time then, and the rest gains nothing
-        return;
-    sched_param none { };
-    if (sched_getscheduler(0) == SCHED_OTHER)
-        sched_setscheduler(0, SCHED_BATCH, &none); // the threads that follow have it too
-    if (getenv("EIDER_WORKERS"))
-        return;
-    setenv("EIDER_WORKERS", "1", 1);
-    eider_start_tasks();
-    unsetenv("EIDER_WORKERS"); // it is not for the programs that this one starts
-}
-
 static bool isFile(const std::string& name);
 static bool hasPermissionModel()
 {
@@ -393,7 +327,7 @@ static void allowPrograms(const std::string& name)
     bao::state().file = name;
     bao::state().arguments = std::move(arguments);
     if (!bao::watchEngine()) {
-        perror("bao: eventfd");
+        perror("bao: the event loop");
         bao::finish(1);
     }
     bao::registerThread();
@@ -401,7 +335,7 @@ static void allowPrograms(const std::string& name)
         bao::finish(1);
     bao::beginPermissions();
     bao::start(name.c_str());
-    suitOneCPU();
+    bao::suitCPUs();
     eider_run_loop(); // ends the process
     bao::finish(1);
 }
@@ -413,14 +347,13 @@ static constexpr std::string_view kCompiled { "\0bao program 1\0\0", 16 };
 
 static bool readProgram()
 {
-    char path[4096];
-    ssize_t n = readlink("/proc/self/exe", path, sizeof path);
-    int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    std::string path = bao::ownPath();
+    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return false;
     char end[24];
     off_t size = lseek(fd, 0, SEEK_END);
-    bool ok = n > 0 && size > 24 && pread(fd, end, 24, size - 24) == 24 && std::string_view(end + 8, 16) == kCompiled;
+    bool ok = size > 24 && pread(fd, end, 24, size - 24) == 24 && std::string_view(end + 8, 16) == kCompiled;
     uint64_t length = 0;
     for (int i = 8; ok && i--;)
         length = length << 8 | static_cast<uint8_t>(end[i]);
@@ -433,7 +366,7 @@ static bool readProgram()
             at += got > 0 ? static_cast<size_t>(got) : 0;
         }
         if (ok)
-            bao::program = { std::string(path, static_cast<size_t>(n)) + ".js", std::move(source) };
+            bao::program = { path + ".js", std::move(source) };
         else
             fputs("error: cannot read the program in this executable\n", stderr);
     }

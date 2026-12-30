@@ -11,6 +11,7 @@
 // Everything here belongs to one event loop and runs on its thread, except bao_direct_wake.
 #include "host.h"
 #include "streams.h"
+#include "system.h"
 
 #include <algorithm>
 #include <array>
@@ -18,8 +19,6 @@
 #include <ctime>
 #include <memory>
 #include <string_view>
-#include <sys/epoll.h>
-#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -75,7 +74,7 @@ struct Request {
 enum class Found { Nothing, Whole, Other };
 
 struct Direct {
-    int epoll = -1, wake = -1;
+    int poller = -1, waker = -1;
     std::unordered_map<int64_t, Server> servers;
     std::unordered_map<int64_t, std::unique_ptr<Connection>> connections; // by slot
     std::unordered_map<int64_t, Connection*> asked; // by the request's number
@@ -90,8 +89,8 @@ struct Direct {
 
     ~Direct()
     {
-        close(epoll);
-        close(wake);
+        close(poller);
+        close(waker);
     }
 };
 thread_local std::unique_ptr<Direct> direct;
@@ -218,7 +217,7 @@ void queue(Direct& d, Connection& c)
 // Gives the connection to its task; it is not here any more after this.
 void release(Direct& d, Connection& c, Over::Kind kind, std::string&& send = { }, std::string&& input = { }, int64_t tag = 0)
 {
-    epoll_ctl(d.epoll, EPOLL_CTL_DEL, c.fd, nullptr);
+    forgetSocket(d.poller, c.fd);
     if (c.id)
         d.asked.erase(c.id);
     d.over.push_back({ c.slot, kind, std::move(send), std::move(input), tag });
@@ -276,17 +275,16 @@ void serve(Direct& d, Connection& c)
 // Takes what has happened to the connections, after `wait` milliseconds at most; -1 is for ever.
 void look(Direct& d, int wait)
 {
-    epoll_event events[64];
-    int n = epoll_wait(d.epoll, events, 64, wait);
+    Happened events[64];
+    int n = waitForSockets(d.poller, events, 64, wait);
     for (int i = 0; i < n; i++) {
-        int64_t slot = events[i].data.u64;
+        int64_t slot = events[i].tag;
         if (slot & kStream) {
-            streamHappened(slot, events[i].events);
+            streamHappened(slot, events[i].readable, events[i].hung);
             continue;
         }
         if (!slot) {
-            uint64_t count;
-            [[maybe_unused]] auto got = read(d.wake, &count, sizeof count);
+            clearWaker(d.waker);
             continue;
         }
         auto found = d.connections.find(slot);
@@ -294,7 +292,7 @@ void look(Direct& d, int wait)
             continue;
         Connection& c = *found->second;
         c.readable = true;
-        if (events[i].events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)) {
+        if (events[i].hung) {
             if (!c.ended && c.id)
                 d.leaving.push_back(c.id);
             c.ended = true;
@@ -451,14 +449,13 @@ bool bao_direct_alone() { return oneCPU; }
 int32_t bao_direct_open()
 {
     auto d = std::make_unique<Direct>();
-    d->epoll = epoll_create1(EPOLL_CLOEXEC);
-    d->wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-    epoll_event event { .events = EPOLLIN, .data = { .u64 = 0 } };
-    if (d->epoll < 0 || d->wake < 0 || epoll_ctl(d->epoll, EPOLL_CTL_ADD, d->wake, &event))
+    d->poller = openPoller();
+    d->waker = openWaker();
+    if (d->poller < 0 || d->waker < 0 || !watchSocket(d->poller, d->waker, 0, false))
         return -1;
     direct = std::move(d);
-    openStreams(direct->epoll);
-    return direct->wake;
+    openStreams(direct->poller);
+    return direct->waker;
 }
 
 void bao_direct_close()
@@ -468,11 +465,7 @@ void bao_direct_close()
 }
 
 // From any thread.
-void bao_direct_wake(int32_t wake)
-{
-    uint64_t one = 1;
-    [[maybe_unused]] auto n = ::write(wake, &one, sizeof one);
-}
+void bao_direct_wake(int32_t waker) { wake(waker); }
 
 void bao_direct_server(int64_t id, int64_t idleSeconds, int64_t mostBody)
 {
@@ -489,8 +482,7 @@ void bao_direct_add(int64_t slot, int64_t server, int32_t fd, const uint8_t* pee
     c.server = server;
     c.peer.assign(reinterpret_cast<const char*>(peer), n);
     c.since = now();
-    epoll_event event { .events = EPOLLIN | EPOLLRDHUP | EPOLLET, .data = { .u64 = static_cast<uint64_t>(slot) } };
-    if (epoll_ctl(d.epoll, EPOLL_CTL_ADD, fd, &event))
+    if (!watchSocket(d.poller, fd, static_cast<uint64_t>(slot), false))
         return release(d, c, Over::GoOn);
     d.sweepAt = std::min(d.sweepAt, c.since + kSecond);
     if (d.servers[server].stopping)

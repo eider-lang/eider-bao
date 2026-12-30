@@ -28,6 +28,16 @@ pub fn unpack(codec: List[u8], piece: List[u8]) -> (i64, List[u8]) uses ffi {
     (n, out)
 }
 
+/// Call 202: the path of the bao that runs, or of the program that `bao build --compile` made.
+pub fn own_path() -> List[u8] uses ffi {
+    let nothing: List[u8] = List.new()
+    let n = unsafe { bao_posix(202, nothing, nothing) }
+    let size = unsafe { bao_posix_size() }
+    let mut out = serve.zeros(size as usize)
+    if size > 0 { unsafe { bao_posix_take(inout out) } }
+    out
+}
+
 const READ: i32 = 1
 const WRITE: i32 = 2 // data: the new content
 const APPEND: i32 = 3

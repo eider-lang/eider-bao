@@ -1,7 +1,7 @@
 // The permission model below the runtime: Landlock, with which a process gives up rights for good. What the kernel
 // refuses stays refused when a mistake in the engine or in bao lets a program past host/permission.cpp.
 // It knows folders, files and TCP ports, not names of hosts; docs/reference.md says what that leaves open.
-#include "landlock.h"
+#include "confine.h"
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>

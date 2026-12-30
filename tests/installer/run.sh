@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 failed=0
 check() { [ "$2" = "$3" ] || { printf 'FAIL installer: %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3"; failed=1; }; }
 has() { [[ $3 == *"$2"* ]] || { printf 'FAIL installer: %s\n  expected: ... %s ...\n  actual:   %s\n' "$1" "$2" "$3"; failed=1; }; }
-name=bao-linux-$(uname -m)
+case $(uname -s) in Darwin) name=bao-macos-aarch64 ;; *) name=bao-linux-$(uname -m) ;; esac
 
 release() { # version directory what the program does
   local dir=$tmp/releases/$2
