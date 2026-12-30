@@ -52,11 +52,12 @@ objects=(); jobs=()
 most=${BAO_JOBS:-$(nproc)} # compilers at a time: each needs up to 1 GB
 for src in "$root"/host/*.cpp "$root/host/$system"/*.cpp; do
   obj=$out/obj/$(basename "${src%.cpp}").o
-  while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do wait -n || exit 1; done
+  while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do wait -n || true; done
   clang++ "${flags[@]}" -c "$src" -o "$obj" & jobs+=($!)
   objects+=("$obj")
 done
-for job in "${jobs[@]}"; do wait "$job"; done
+ok=1; for job in "${jobs[@]}"; do wait "$job" || ok=; done # so that one build shows the mistakes of all files
+[ -n "$ok" ] || exit 1
 
 # The primitives under TLS and the packages' checksums come with the toolchain.
 toolchain=$(cd "$root/core" && "$eider" toolchain show --json | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')

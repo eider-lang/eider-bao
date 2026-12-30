@@ -255,7 +255,7 @@ static Seen look(const std::string& path)
     struct stat s;
     if (stat(path.c_str(), &s))
         return { };
-    return { s.st_mtim.tv_sec * 1000000000 + s.st_mtim.tv_nsec, s.st_size };
+    return { changedAt(s).tv_sec * 1000000000 + changedAt(s).tv_nsec, s.st_size };
 }
 
 void loaded(const std::string& path)

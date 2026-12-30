@@ -56,15 +56,16 @@ jobs:
             codecs/out
             tls/out
           key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
-      - name: Build
+      - id: build
+        name: Build
         run: scripts/build.sh
       - name: What it needs of the system
         run: |
           otool -L build/bao; vtool -show-build build/bao; ls -la build/bao
           build/bao -p '[process.platform, process.arch, process.version]'
       - name: bao's own tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: . scripts/macos/setup.sh; tests/test.sh
       - name: Node's tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: . scripts/macos/setup.sh; tests/nodejs/run.sh

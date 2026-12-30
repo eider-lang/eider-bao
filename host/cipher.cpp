@@ -292,7 +292,7 @@ static bool wrap(bool encrypt, const std::string& key, const std::string& in, st
         return false;
     out.resize(in.size() + 8);
     int n = encrypt ? AES_wrap_key(aes, nullptr, data(out), data(in), in.size()) : AES_unwrap_key(aes, nullptr, data(out), data(in), in.size());
-    explicit_bzero(schedule, sizeof schedule);
+    OPENSSL_cleanse(schedule, sizeof schedule);
     if (n < 0)
         return false;
     out.resize(static_cast<size_t>(n));
@@ -694,7 +694,7 @@ static void openBundle(const std::string& bundle, const char* password, std::str
         }
         addPart(out, der, n);
         if (der)
-            explicit_bzero(der, n);
+            OPENSSL_cleanse(der, n);
         OPENSSL_free(der);
         add(own);
         for (size_t i = 0; others && i < OPENSSL_sk_num(others); i++)

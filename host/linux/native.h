@@ -3,6 +3,7 @@
 #include <netinet/tcp.h>
 #include <netpacket/packet.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/statfs.h>
 
 namespace bao {
@@ -14,6 +15,7 @@ inline const unsigned char* hardwareAddress(const sockaddr* a)
     auto* link = reinterpret_cast<const sockaddr_ll*>(a);
     return link->sll_halen == 6 ? link->sll_addr : nullptr;
 }
+inline timespec changedAt(const struct stat& s) { return s.st_mtim; }
 inline auto blockOf(const struct statfs& f) { return f.f_frsize; }
 
 } // namespace bao
