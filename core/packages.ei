@@ -140,7 +140,7 @@ fn read_json(file: List[u8]) -> Result[Option[json.Doc], List[u8]] uses fs {
     if !is_file(file) { return Ok(None) }
     let text = match fs.read(file) {
         Ok(t) => t
-        Err(e) => { return Err(e.bytes()) }
+        Err(e) => { return Err(e.message.bytes()) }
     }
     match json.parse(text) {
         Ok(d) => Ok(Some(d))
@@ -443,7 +443,7 @@ fn read_config(file: List[u8]) -> Result[json.Doc, List[u8]] uses fs {
                 Err(e) => Err(say("", file, " is not valid: ", json.error_text(e)))
             }
         }
-        Err(e) => Err(e.bytes())
+        Err(e) => Err(e.message.bytes())
     }
 }
 

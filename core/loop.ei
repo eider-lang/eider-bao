@@ -12,6 +12,7 @@ import std.chan
 import std.deque
 import std.fd
 import std.fs
+import std.ioerror
 import std.signal
 import std.sync
 import std.task
@@ -233,7 +234,7 @@ fn direct_text(which: i32) -> List[u8] uses ffi {
 }
 
 pub fn work(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads, ffi {
-    if op >= 100 { jobs.run(op, path, data) } else if op == LOOK_UP { lookup.name(path, data) } else if op == NAME_ADDRESS { lookup.service(path, data) } else { files.run(op, path, data) }
+    if op >= 100 { jobs.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) } else if op == LOOK_UP { lookup.name(path, data) } else if op == NAME_ADDRESS { lookup.service(path, data) } else { files.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) }
 }
 
 impl Loop {
@@ -375,7 +376,7 @@ impl Loop {
                         Ok(a) => { self.acceptors.insert(id, a) }
                         Err(e) => {
                             let why = e.copy()
-                            self.acceptors.insert(id, |s: i32| -> Result[(transport.Transport, List[u8]), String] { Err(why.copy()) })
+                            self.acceptors.insert(id, |s: i32| -> Result[(transport.Transport, List[u8]), ioerror.Error] { Err(why.copy()) })
                         }
                     }
                 }
@@ -452,7 +453,7 @@ impl Loop {
                         Ok(_) => {}
                         Err(_) => {}
                     }
-                    let sent = events.send(Done(id, if only_wait || stop.is_cancelled() { Ok(List.new()) } else { fd.read(number as i32, 65536) }), time.never())
+                    let sent = events.send(Done(id, if only_wait || stop.is_cancelled() { Ok(List.new()) } else { fd.read(number as i32, 65536).map_err(|e: ioerror.Error| -> String e.message) }), time.never())
                 }))
             } else if kind == HOLD && hold_stream(id, number == 1) {
                 // done

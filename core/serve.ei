@@ -4,6 +4,7 @@ import core.sys
 import std.bytes
 import std.chan
 import std.fd
+import std.ioerror
 import std.net
 import std.sync
 import std.task
@@ -105,19 +106,19 @@ pub fn plain(how: List[u8]) -> bool {
 // first what that has read. A request that has its answer is known by the number of it, which goes where
 // the client's certificate would be, so that no client can say it.
 fn through(join: Join, ready: sync.Lock[Map[i64, Answer]]) -> transport.Acceptor uses io, net, clock {
-    transport.Acceptor(|s: i32| -> Result[transport.Transport, String] {
+    transport.Acceptor(|s: i32| -> Result[transport.Transport, ioerror.Error] {
         let back: chan.Channel[Over] = chan.bounded(1)
         join(s, sockets.shown(net.peer_addr(s)?), back)
         match back.recv(time.never()) {
             chan.Value(o) => {
-                if o.send.len() > 0 && !sock.send_by(s, o.send, time.after(time.seconds(10))) { return Err(String.from("the client does not read")) }
+                if o.send.len() > 0 && !sock.send_by(s, o.send, time.after(time.seconds(10))) { return Err(ioerror.new(ioerror.TimedOut, "the client does not read")) }
                 if o.kind == LINGER { linger(s) }
-                if o.kind != GO_ON { return Err(String.from("the connection is over")) }
+                if o.kind != GO_ON { return Err(ioerror.new(ioerror.NotConnected, "the connection is over")) }
                 if let Some(a) = o.answer { ready.modify(|inout m: Map[i64, Answer]| -> () { m.insert(o.tag, a) }) }
                 let rest = sync.lock(o.input)
                 Ok(transport.Transport(s, Some(transport.Secure(
                     || -> bool { rest.get().len() > 0 },
-                    |most: usize| -> Result[Option[List[u8]], String] {
+                    |most: usize| -> Result[Option[List[u8]], ioerror.Error] {
                         let first = rest.modify(|inout r: List[u8]| -> List[u8] {
                             let n = if r.len() < most { r.len() } else { most }
                             let out = r.slice(0, n)
@@ -131,9 +132,9 @@ fn through(join: Join, ready: sync.Lock[Map[i64, Answer]]) -> transport.Acceptor
                     List.new(), String.from(""), if o.tag != 0 { List[bytes.from_i64(o.tag)] } else { List.new() }
                 ))))
             }
-            _ => Err(String.from("the event loop has ended"))
+            _ => Err(ioerror.new(ioerror.NotConnected, "the event loop has ended"))
         }
-    }, |chain: List[u8], key: List[u8]| -> Result[(), String] { Ok(()) })
+    }, |chain: List[u8], key: List[u8]| -> Result[(), ioerror.Error] { Ok(()) })
 }
 
 // Ends our side and reads what still comes, for a second at most; who called closes the socket.
@@ -251,7 +252,7 @@ fn response(q: http.Request, a: Answer, tell: sockets.Tell, settle: sockets.Sett
 
 /// Listens on an address, so that `Bao.serve` can answer the real port at once: the socket times
 /// 65536 plus the port.
-pub fn listen(host: List[u8], port: i32) -> Result[i64, String] uses io, net {
+pub fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net {
     let a = match sockets.unix(host) {
         Some(path) => path,
         None => net.parse(host, port)?,
@@ -273,7 +274,7 @@ fn secured(parts: List[List[u8]]) -> Result[secure.ServerTls, String] {
 ///
 /// Serves what `listen` answered, in a task; `pass` hands a request to the event loop.
 /// With `join` the event loop serves the connections.
-pub fn start(id: i64, listening: i64, how: List[u8], join: Option[Join], pass: fn(Call), tell: sockets.Tell, settle: sockets.Settle) -> Result[Server, String] uses io, fs, net, clock, threads {
+pub fn start(id: i64, listening: i64, how: List[u8], join: Option[Join], pass: fn(Call), tell: sockets.Tell, settle: sockets.Settle) -> Result[Server, ioerror.Error] uses io, fs, net, clock, threads {
     let mut cfg = server.config()
     cfg.max_requests = NO_LIMIT
     // eider-http would also log the traps that cut an answer short on purpose (sockets.ei), so
@@ -290,7 +291,7 @@ pub fn start(id: i64, listening: i64, how: List[u8], join: Option[Join], pass: f
     }
     if both { cfg.h2 = Some(h2.options()) }
     if parts[0].len() > 0 {
-        let s = secured(parts)?
+        let s = secured(parts).map_err(ioerror.invalid_input)?
         cfg.secure = Some(if both { s.with_h2().acceptor() } else { s.acceptor() })
     }
     let ready: sync.Lock[Map[i64, Answer]] = sync.lock(Map.new())

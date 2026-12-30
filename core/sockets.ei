@@ -5,6 +5,7 @@ import core.sys
 import std.bytes
 import std.chan
 import std.fd
+import std.ioerror
 import std.net
 import std.stream
 import std.sync
@@ -69,13 +70,13 @@ pub fn stop_shaking(l: Line) uses net {
 }
 
 // Runs a handshake over `s` so that `stop_shaking` can end it.
-fn shake[T](l: Line, s: i32, run: fn() -> Result[T, String]) -> Result[T, String] {
+fn shake[T](l: Line, s: i32, run: fn() -> Result[T, ioerror.Error]) -> Result[T, ioerror.Error] {
     let begins = l.shaking.modify(|inout h: Shaking| -> bool {
         if h.over { return false }
         h.fd = s
         true
     })
-    if !begins { return Err(String.from("the program has given the connection up")) }
+    if !begins { return Err(ioerror.new(ioerror.NotConnected, "the program has given the connection up")) }
     let r = run()
     l.shaking.modify(|inout h: Shaking| -> () { h.fd = -1 })
     r
@@ -93,7 +94,7 @@ fn code_and(code: i32, reason: List[u8]) -> List[u8] {
 }
 
 // Writes pieces until the line closes, `write` fails or `END` came. Pieces after that fail.
-fn write_all(l: Line, settle: Settle, quiet: time.Duration, write: fn(Piece) -> Result[bool, String]) uses io, clock {
+fn write_all(l: Line, settle: Settle, quiet: time.Duration, write: fn(Piece) -> Result[bool, ioerror.Error]) uses io, clock {
     let mut broken: Option[String] = None
     while true {
         match l.pieces.recv(time.after(quiet)) {
@@ -112,8 +113,8 @@ fn write_all(l: Line, settle: Settle, quiet: time.Duration, write: fn(Piece) -> 
                                 settle(op, Ok(List.new()))
                             }
                             Err(e) => {
-                                broken = Some(e.copy())
-                                settle(op, Err(e))
+                                broken = Some(e.message.copy())
+                                settle(op, Err(e.message))
                             }
                         }
                     }
@@ -123,7 +124,7 @@ fn write_all(l: Line, settle: Settle, quiet: time.Duration, write: fn(Piece) -> 
                 if broken.is_none() {
                     match write(Piece(0, PING, List.new())) {
                         Ok(_) => {}
-                        Err(e) => { broken = Some(e) }
+                        Err(e) => { broken = Some(e.message) }
                     }
                 }
             }
@@ -195,7 +196,7 @@ pub fn answer(id: i64, l: Line, tell: Tell, settle: Settle) -> fn(http.Duplex) -
                 chan.Empty => {
                     match d.read_by(1, time.after_ms(1)) {
                         Err(e) => {
-                            if e.kind == stream.BrokenPipe {
+                            if e.kind == ioerror.BrokenPipe {
                                 gone = true
                                 break
                             }
@@ -216,15 +217,15 @@ pub fn answer(id: i64, l: Line, tell: Tell, settle: Settle) -> fn(http.Duplex) -
 
 /// `d`, whose reads end soon after `gone` is set.
 fn watched(d: http.Duplex, gone: sync.Lock[bool], look: i64) -> http.Duplex uses clock {
-    http.Duplex(|max: usize, dl: time.Deadline| -> Result[List[u8], stream.Error] {
+    http.Duplex(|max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         while true {
-            if gone.get() { return Err(stream.error(stream.BrokenPipe, "closed")) }
+            if gone.get() { return Err(ioerror.new(ioerror.BrokenPipe, "closed")) }
             match d.read_by(max, time.after_ms(look).earlier(dl)) {
                 Ok(b) => { return Ok(b) }
-                Err(e) => { if e.kind != stream.TimedOut || dl.expired() { return Err(e) } }
+                Err(e) => { if e.kind != ioerror.TimedOut || dl.expired() { return Err(e) } }
             }
         }
-        Err(stream.error(stream.Other, "unreachable"))
+        Err(ioerror.new(ioerror.Other, "unreachable"))
     }, d.send, d.stopping)
 }
 
@@ -248,7 +249,7 @@ pub fn upgrade(id: i64, q: http.Request, headers: List[http.Header], protocol: L
 fn serve_socket(id: i64, c: ws.Conn, l: Line, gone: sync.Lock[bool], tell: Tell, settle: Settle) uses io, clock, threads {
     tell(id, OPENED, c.subprotocol())
     let writer = spawn(|| -> () {
-        write_all(l, settle, time.millis(QUIET), |p: Piece| -> Result[bool, String] {
+        write_all(l, settle, time.millis(QUIET), |p: Piece| -> Result[bool, ioerror.Error] {
             let r = if p.kind == TEXT { c.send_text(String.from_bytes(p.data).unwrap_or(String.from(""))) }
                 else if p.kind == BINARY { c.send_binary(p.data) }
                 else if p.kind == PING { c.ping(p.data) }
@@ -259,7 +260,7 @@ fn serve_socket(id: i64, c: ws.Conn, l: Line, gone: sync.Lock[bool], tell: Tell,
                 }
             match r {
                 Ok(_) => Ok(p.kind != CLOSE)
-                Err(e) => Err(e.message)
+                Err(e) => Err(e)
             }
         })
     })
@@ -285,10 +286,10 @@ fn serve_socket(id: i64, c: ws.Conn, l: Line, gone: sync.Lock[bool], tell: Tell,
 
 /// Bytes both ways until both sides have ended. `read` answers no bytes at the end; `finish`
 /// tells the other side that nothing more comes, and `kill` makes a waiting `read` fail.
-fn carry(id: i64, hello: List[u8], l: Line, tell: Tell, settle: Settle, read: fn() -> Result[List[u8], String], write: fn(List[u8]) -> Result[(), String], finish: fn(), kill: fn(), tune: fn(List[u8])) uses io, clock, threads {
+fn carry(id: i64, hello: List[u8], l: Line, tell: Tell, settle: Settle, read: fn() -> Result[List[u8], ioerror.Error], write: fn(List[u8]) -> Result[(), ioerror.Error], finish: fn(), kill: fn(), tune: fn(List[u8])) uses io, clock, threads {
     tell(id, OPENED, hello)
     let writer = spawn(|| -> () {
-        write_all(l, settle, time.seconds(3600), |p: Piece| -> Result[bool, String] {
+        write_all(l, settle, time.seconds(3600), |p: Piece| -> Result[bool, ioerror.Error] {
             if p.kind == PING { return Ok(true) }
             if p.kind == TUNE {
                 tune(p.data)
@@ -328,7 +329,7 @@ fn carry(id: i64, hello: List[u8], l: Line, tell: Tell, settle: Settle, read: fn
                 tell(id, GOT_BINARY, b)
             }
             Err(e) => {
-                last = code_and(1, e.bytes())
+                last = code_and(1, e.message.bytes())
                 break
             }
         }
@@ -338,7 +339,7 @@ fn carry(id: i64, hello: List[u8], l: Line, tell: Tell, settle: Settle, read: fn
     tell(id, CLOSED, last)
 }
 
-fn quietly(r: Result[bool, String]) {}
+fn quietly(r: Result[bool, ioerror.Error]) {}
 
 /// The address of our end.
 pub fn near(s: i32) -> List[u8] uses net { named(net.local_addr(s)) }
@@ -354,7 +355,7 @@ pub fn shown(at: net.Addr) -> List[u8] {
 }
 
 // The address as text, or nothing.
-fn named(a: Result[net.Addr, String]) -> List[u8] {
+fn named(a: Result[net.Addr, ioerror.Error]) -> List[u8] {
     match a {
         Ok(at) => shown(at)
         Err(_) => List.new()
@@ -390,13 +391,13 @@ pub fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Te
     let gone = sync.lock(false)
     // Another program has the socket now: it is closed here, but not shut down.
     let left = task.root()
-    carry(id, greeting(t, note), l, tell, settle, || -> Result[List[u8], String] {
+    carry(id, greeting(t, note), l, tell, settle, || -> Result[List[u8], ioerror.Error] {
         while true {
             if t.is_secure() { let ready = t.wait_readable(time.never())? } else {
                 let ready = left.wait_fd(t.fd, fd.READY_READ, time.never())
                 if left.is_cancelled() { return Ok(List.new()) }
             }
-            let got = gone.modify(|inout g: bool| -> Result[Option[List[u8]], String] {
+            let got = gone.modify(|inout g: bool| -> Result[Option[List[u8]], ioerror.Error] {
                 if g { Ok(Some(List.new())) } else { t.try_recv(65536) }
             })
             match got? {
@@ -405,8 +406,8 @@ pub fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Te
             }
         }
         Ok(List.new())
-    }, |b: List[u8]| -> Result[(), String] {
-        if t.send_by(b, time.after(time.seconds(300))) { Ok(()) } else { Err(String.from("Broken pipe")) }
+    }, |b: List[u8]| -> Result[(), ioerror.Error] {
+        if t.send_by(b, time.after(time.seconds(300))) { Ok(()) } else { Err(ioerror.new(ioerror.BrokenPipe, "Broken pipe")) }
     }, || {
         match t.sec {
             Some(s) => {
@@ -440,7 +441,7 @@ pub fn pipe(id: i64, f: i32, way: i32, l: Line, tell: Tell, settle: Settle) uses
             was
         }) { quietly(fd.close(f)) }
     }
-    carry(id, List.new(), l, tell, settle, || -> Result[List[u8], String] {
+    carry(id, List.new(), l, tell, settle, || -> Result[List[u8], ioerror.Error] {
         if way == 1 { return Ok(List.new()) }
         while !gone.get() {
             // The descriptor cannot be closed under a read, so a read looks up now and then.
@@ -450,10 +451,10 @@ pub fn pipe(id: i64, f: i32, way: i32, l: Line, tell: Tell, settle: Settle) uses
             }
         }
         Ok(List.new())
-    }, |b: List[u8]| -> Result[(), String] {
+    }, |b: List[u8]| -> Result[(), ioerror.Error] {
         let mut at: usize = 0
         while at < b.len() {
-            if gone.get() { return Err(String.from("Broken pipe")) }
+            if gone.get() { return Err(ioerror.new(ioerror.BrokenPipe, "Broken pipe")) }
             if !fd.wait_ready(f, fd.READY_WRITE, time.after_ms(1000))? { continue }
             let end = if at + 65536 < b.len() { at + 65536 } else { b.len() }
             match fd.write(f, bytes.slice(b, at, end)) {
@@ -473,28 +474,28 @@ fn text_of(e: alert.Error) -> String {
 }
 
 /// The server's side of a TLS handshake.
-pub type Acceptor = fn(i32) -> Result[(transport.Transport, List[u8]), String]
+pub type Acceptor = fn(i32) -> Result[(transport.Transport, List[u8]), ioerror.Error]
 
 /// `how`, each part ended by a NUL: the certificates and the key; whom clients' certificates must
 /// come from; "require" or "request" if clients are asked for one; and the protocols on offer
 /// (ALPN) with a byte 1 between them.
-pub fn acceptor(how: List[u8]) -> Result[Acceptor, String] uses io, clock {
+pub fn acceptor(how: List[u8]) -> Result[Acceptor, ioerror.Error] uses io, clock {
     let parts = bytes.split(how, 0)
-    if parts.len() < 5 { return Err(String.from("tls: the options are not valid")) }
-    let mut cfg = config.server_config(config.identity_from_pem(parts[0], parts[1])?)
+    if parts.len() < 5 { return Err(ioerror.invalid_input(String.from("tls: the options are not valid"))) }
+    let mut cfg = config.server_config(config.identity_from_pem(parts[0], parts[1]).map_err(ioerror.invalid_input)?)
     if parts[3].len() > 0 {
-        let roots = x509.store_from_pem(parts[2])?
-        if roots.roots.len() == 0 { return Err(String.from("tls: there is no certificate in `ca`")) }
+        let roots = x509.store_from_pem(parts[2]).map_err(ioerror.invalid_input)?
+        if roots.roots.len() == 0 { return Err(ioerror.invalid_input(String.from("tls: there is no certificate in `ca`"))) }
         cfg.client_auth = if bytes.eq(parts[3], "require".bytes()) { config.RequireClientAuth(roots) } else { config.RequestClientAuth(roots) }
     }
     if parts[4].len() > 0 { cfg.alpn = bytes.split(parts[4], 1) }
-    Ok(|s: i32| -> Result[(transport.Transport, List[u8]), String] {
+    Ok(|s: i32| -> Result[(transport.Transport, List[u8]), ioerror.Error] {
         match server.accept(stream.fd(s), cfg, time.after(time.seconds(30))) {
             Ok(c) => {
                 let name = c.server_name.unwrap_or(List.new())
                 Ok((transport.Transport(s, Some(secure.wrap(c))), name))
             }
-            Err(e) => Err(text_of(e))
+            Err(e) => Err(ioerror.invalid_data(text_of(e)))
         }
     })
 }
@@ -506,7 +507,7 @@ pub fn accepted(id: i64, s: i32, tls: Option[Acceptor], l: Line, tell: Tell, set
         Some(accept) => {
             match shake(l, s, || accept(s)) {
                 Ok((t, name)) => { socket(id, t, name, l, tell, settle) }
-                Err(e) => { refuse(id, s, e, l, tell, settle) }
+                Err(e) => { refuse(id, s, e.message, l, tell, settle) }
             }
         }
     }
@@ -529,31 +530,31 @@ pub fn secured(id: i64, s: i32, how: List[u8], l: Line, tell: Tell, settle: Sett
     quietly(fd.set_nonblocking(s, true))
     match acceptor(how) {
         Ok(a) => { accepted(id, s, Some(a), l, tell, settle) }
-        Err(e) => { refuse(id, s, e, l, tell, settle) }
+        Err(e) => { refuse(id, s, e.message, l, tell, settle) }
     }
 }
 
-pub fn tls_for(options: List[List[u8]]) -> Result[secure.ClientTls, String] uses fs {
-    if options.len() > 0 && bytes.starts_with(options[0], "unnamed".bytes()) { return Err(String.from("tls: the options are not valid")) }
+pub fn tls_for(options: List[List[u8]]) -> Result[secure.ClientTls, ioerror.Error] uses fs {
+    if options.len() > 0 && bytes.starts_with(options[0], "unnamed".bytes()) { return Err(ioerror.invalid_input(String.from("tls: the options are not valid"))) }
     client_tls(options)
 }
 
-fn client_tls(options: List[List[u8]]) -> Result[secure.ClientTls, String] uses fs {
+fn client_tls(options: List[List[u8]]) -> Result[secure.ClientTls, ioerror.Error] uses fs {
     // The first, unless it is empty, has four parts with a byte 1 between them: "insecure",
     // "unnamed" (only for `reach`, whose caller verifies the chain itself; both words, when the caller
     // checks the name and only wants to know what is wrong) or nothing, certificates in PEM to trust instead of the system's, and the program's own
     // certificate and key.
     if options.len() == 0 || options[0].len() == 0 { return secure.client_system() }
     let parts = bytes.split(options[0], 1)
-    if parts.len() != 4 { return Err(String.from("tls: the options are not valid")) }
+    if parts.len() != 4 { return Err(ioerror.invalid_input(String.from("tls: the options are not valid"))) }
     let mut made = if parts[0].len() > 0 {
         secure.client_insecure_skip_verify_for_tests()
     } else if parts[1].len() > 0 {
-        secure.client_roots_pem(parts[1])?
+        secure.client_roots_pem(parts[1]).map_err(ioerror.invalid_input)?
     } else {
         secure.client_system()?
     }
-    if parts[2].len() > 0 { made = made.with_identity(config.identity_from_pem(parts[2], parts[3])?) }
+    if parts[2].len() > 0 { made = made.with_identity(config.identity_from_pem(parts[2], parts[3]).map_err(ioerror.invalid_input)?) }
     Ok(made)
 }
 
@@ -578,7 +579,7 @@ pub fn connect(id: i64, port: i32, to: List[u8], hand: Option[Hand], l: Line, te
         }
         Err(e) => {
             l.pieces.close()
-            tell(id, FAILED, e.bytes())
+            tell(id, FAILED, e.message.bytes())
         }
     }
 }
@@ -599,10 +600,10 @@ fn doubts(t: transport.Transport, parts: List[List[u8]]) -> List[u8] uses fs, cl
     if !unnamed && !bytes.starts_with(parts[3], "insecure".bytes()) { return List.new() }
     let name = if unnamed || bytes.starts_with(parts[3], "insecure unnamed".bytes()) { None } else { Some(parts[2].copy()) }
     let ca = bytes.split(parts[3], 1)[1]
-    let read = if ca.len() > 0 { x509.store_from_pem(ca) } else { x509.system_store() }
+    let read = if ca.len() > 0 { x509.store_from_pem(ca).map_err(ioerror.invalid_input) } else { x509.system_store() }
     let store = match read {
         Ok(s) => s
-        Err(e) => { return e.bytes() }
+        Err(e) => { return e.message.bytes() }
     }
     let mut chain: List[x509.Cert] = List.new()
     if let Some(s) = t.sec {
@@ -619,14 +620,14 @@ fn doubts(t: transport.Transport, parts: List[List[u8]]) -> List[u8] uses fs, cl
     }
 }
 
-fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.Transport, List[u8]), String] uses net, io, fs, clock {
+fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.Transport, List[u8]), ioerror.Error] uses net, io, fs, clock {
     let t = reach(parts, port, l)?
     let note = doubts(t, parts)
     // A program with a check of its own for the name leaves the rest to us: nothing may reach it,
     // or be sent, when the chain is not good.
     if note.len() > 0 && bytes.starts_with(parts[3], "unnamed".bytes()) {
         t.close_now()
-        return Err(String.from_bytes(bytes.concat("tls: ".bytes(), note)).unwrap_or(String.from("tls: the certificate is not valid")))
+        return Err(ioerror.invalid_data(String.from_bytes(bytes.concat("tls: ".bytes(), note)).unwrap_or(String.from("tls: the certificate is not valid"))))
     }
     Ok((t, note))
 }
@@ -642,7 +643,7 @@ pub fn unix(name: List[u8]) -> Option[net.Addr] {
     Some(net.unix(hidden))
 }
 
-fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transport, String] uses net, io, fs, clock {
+fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transport, ioerror.Error] uses net, io, fs, clock {
     let dl = time.after(time.seconds(120))
     if let Some(path) = unix(parts[0]) { return Ok(client.connect(path, dl)?.transport()) }
     let mut connector: Option[transport.Connector] = None
@@ -651,7 +652,7 @@ fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transpor
         match client_tls(List[parts[3]]) {
             Ok(tls) => {
                 let greet = tls.connector_alpn(parts[2], protocols)
-                connector = Some(|s: i32, dl: time.Deadline| -> Result[transport.Secure, String] { shake(l, s, || greet(s, dl)) })
+                connector = Some(|s: i32, dl: time.Deadline| -> Result[transport.Secure, ioerror.Error] { shake(l, s, || greet(s, dl)) })
             }
             Err(e) => {
                 if let Some(s) = given(parts[0]) { quietly(fd.close(s)) }
@@ -683,7 +684,7 @@ fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transpor
 }
 
 // Connects to an address, from one of this machine.
-fn connect_from(from: List[List[u8]], host: List[u8], port: i32, dl: time.Deadline) -> Result[i32, String] uses net, io, clock {
+fn connect_from(from: List[List[u8]], host: List[u8], port: i32, dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
     let to = net.parse(host, port)?
     let at = match bytes.parse_u64(from[1]) {
         Some(n) => n as i32
@@ -704,10 +705,10 @@ fn connect_from(from: List[List[u8]], host: List[u8], port: i32, dl: time.Deadli
     }
 }
 
-fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Result[bool, String] uses net, io, clock {
+fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
     let bound = net.bind(s, near)?
     if net.connect(s, to)? { return Ok(true) }
-    if !fd.wait_ready(s, fd.READY_WRITE, dl)? { return Err(String.from("Connection timed out")) }
+    if !fd.wait_ready(s, fd.READY_WRITE, dl)? { return Err(ioerror.new(ioerror.TimedOut, "Connection timed out")) }
     net.connect_result(s)
 }
 
@@ -752,13 +753,13 @@ pub fn dial(id: i64, to: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi
         Ok(c) => { serve_client(id, c, l, tell, settle) }
         Err(e) => {
             l.pieces.close()
-            tell(id, FAILED, e.bytes())
+            tell(id, FAILED, e.message.bytes())
         }
     }
 }
 
-fn reach_socket(trust: List[u8], url: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[ws.Client, String] uses ffi, net, io, clock {
-    let u = secure.parse_url(url)?
+fn reach_socket(trust: List[u8], url: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[ws.Client, ioerror.Error] uses ffi, net, io, clock {
+    let u = secure.parse_url(url).map_err(ioerror.invalid_input)?
     let mut connector: Option[transport.Connector] = None
     if u.secure { connector = Some(greet.connector(trust, u.host, List["http/1.1".bytes()])) }
     ws.dial_conn(client.connect_bytes(u.host, u.port, http.limits(), connector, dl)?, u.target, protocols, dl)
@@ -771,7 +772,7 @@ fn serve_client(id: i64, conn: ws.Client, l: Line, tell: Tell, settle: Settle) u
     tell(id, OPENED, c.protocol)
     let out = c.copy()
     let writer = spawn(|| -> () {
-        write_all(l, settle, time.millis(QUIET), |p: Piece| -> Result[bool, String] {
+        write_all(l, settle, time.millis(QUIET), |p: Piece| -> Result[bool, ioerror.Error] {
             let dl = time.after(time.seconds(60))
             if p.kind == KILL {
                 quietly(net.shutdown(out.tr.fd, net.SHUT_BOTH))
@@ -804,7 +805,7 @@ fn serve_client(id: i64, conn: ws.Client, l: Line, tell: Tell, settle: Settle) u
                 }
             }
             Err(e) => {
-                last = code_and(1006, e.bytes())
+                last = code_and(1006, e.message.bytes())
                 break
             }
         }

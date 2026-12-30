@@ -2,6 +2,7 @@
 import core.sys
 import std.bytes
 import std.fs
+import std.ioerror
 import bao_core.serve
 
 /// The operations from 20 on are system calls: host/files.cpp has them.
@@ -54,11 +55,11 @@ const CHMOD: i32 = 13 // data: the mode, in decimal
 const READ_WHOLE: i32 = 15 // as READ, for node:fs, which has a limit
 const PART: i32 = 14 // data: where to start and how much to read, with a space between
 
-pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, ffi {
+pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs, ffi {
     let nothing: List[u8] = List.new()
     if op >= 20 {
         let n = unsafe { bao_posix(op, path, data) }
-        if n < 0 { return Err("errno {-n}") }
+        if n < 0 { return Err(ioerror.new(ioerror.Other, "errno {-n}")) }
         let size = unsafe { bao_posix_size() }
         if size == 0 { return Ok(if op == 22 || op == 59 { nothing } else { bytes.from_i64(n) }) }
         let mut out = serve.zeros(size as usize)
@@ -67,12 +68,12 @@ pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] 
     }
     if op == READ_WHOLE {
         let s = fs.stat(path)?
-        if s.kind == 1 && s.size > 2147483647 { return Err("too large {s.size}") }
+        if s.kind == 1 && s.size > 2147483647 { return Err(ioerror.new(ioerror.InvalidInput, "too large {s.size}")) }
         return run(READ, path, data)
     }
     if op == READ {
         // The system lets a directory be opened, and then says only "input/output error".
-        if fs.is_dir(path) { return Err(String.from("Is a directory")) }
+        if fs.is_dir(path) { return Err(ioerror.new(ioerror.IsADirectory, "Is a directory")) }
         return fs.read(path)
     }
     if op == PART {
@@ -111,7 +112,7 @@ pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] 
     } else if op == CHMOD {
         fs.chmod(path, bytes.parse_u64(data).unwrap_or(420) as u32)?
     } else {
-        return Err(String.from("no such operation"))
+        return Err(ioerror.new(ioerror.Unsupported, "no such operation"))
     }
     Ok(nothing)
 }

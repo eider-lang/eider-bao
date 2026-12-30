@@ -68,7 +68,7 @@ export fn listen(host: str, port: i32) -> i64 uses io, net, ffi {
     match serve.listen(sys.lit(host), port) {
         Ok(a) => a
         Err(e) => {
-            let code = resolve.done(1, e.bytes())
+            let code = resolve.done(1, e.message.bytes())
             -1
         }
     }

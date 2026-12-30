@@ -2,6 +2,7 @@
 // (host/greet.cpp). The library does not wait: this does, in the task that asks.
 import std.bytes
 import std.fd
+import std.ioerror
 import std.net
 import std.sync
 import std.time
@@ -48,15 +49,15 @@ impl Drop for Owner {
 
 /// Greets the server `name` on a connected socket. `trust` is what trustText in js/http.js makes, or nothing.
 pub fn connector(trust: List[u8], name: List[u8], protocols: List[List[u8]]) -> transport.Connector uses ffi, io, clock {
-    |s: i32, dl: time.Deadline| -> Result[transport.Secure, String] {
+    |s: i32, dl: time.Deadline| -> Result[transport.Secure, ioerror.Error] {
         fd.set_nonblocking(s, true)?
         let g = unsafe { bao_greet_new(s, trust, name, bytes.join(protocols, List[1 as u8])) }
         let own = Mutex.new(Owner(|| -> () { unsafe { bao_greet_free(g) } }))
         while true {
             let r = unsafe { bao_greet_shake(g) }
             if r == 1 { break }
-            if r == FAILED || r == OVER { return Err(problem(g)) }
-            if !fd.wait_ready(s, if r == READABLE { fd.READY_READ } else { fd.READY_WRITE }, dl)? { return Err(String.from("tls: the handshake timed out")) }
+            if r == FAILED || r == OVER { return Err(ioerror.invalid_data(problem(g))) }
+            if !fd.wait_ready(s, if r == READABLE { fd.READY_READ } else { fd.READY_WRITE }, dl)? { return Err(ioerror.new(ioerror.TimedOut, "tls: the handshake timed out")) }
         }
         let sending = sync.lock(true)
         Ok(transport.Secure(
@@ -64,13 +65,13 @@ pub fn connector(trust: List[u8], name: List[u8], protocols: List[List[u8]]) -> 
                 let held = own
                 unsafe { bao_greet_ready(g) }
             },
-            |most: usize| -> Result[Option[List[u8]], String] {
+            |most: usize| -> Result[Option[List[u8]], ioerror.Error] {
                 let held = own
                 let mut out = serve.zeros(if most < 16384 { most } else { 16384 })
                 let n = unsafe { bao_greet_read(g, inout out) }
                 if n > 0 { return Ok(Some(if n as usize == out.len() { out } else { out.slice(0, n as usize) })) }
                 if n == OVER { return Ok(Some(List.new())) }
-                if n == FAILED { Err(problem(g)) } else { Ok(None) }
+                if n == FAILED { Err(ioerror.invalid_data(problem(g))) } else { Ok(None) }
             },
             |data: List[u8], dl: time.Deadline| -> bool {
                 let held = own

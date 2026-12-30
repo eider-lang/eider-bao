@@ -28,7 +28,7 @@ fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
 fn get(client: pool.Client, url: List[u8], redirects: usize) -> Result[(i32, List[u8], List[u8]), manifest.Failure] uses net, io, clock, threads {
     match client.send(pool.call("GET", url).with_header("User-Agent", b("bao")).with_max_redirects(redirects)) {
         Ok(r) => Ok((r.status, r.header("location").unwrap_or(List.new()), r.body))
-        Err(e) => Err(say(List[b("could not reach "), url, b(": "), e.bytes()]))
+        Err(e) => Err(say(List[b("could not reach "), url, b(": "), e.message.bytes()]))
     }
 }
 
@@ -89,7 +89,7 @@ fn replace(own: List[u8], files: List[tar.File], version: List[u8]) -> Result[()
 fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net {
     match fs.write_mode(new, data, 493) {
         Ok(_) => {}
-        Err(e) => { return Err(say(List[b("cannot write beside "), own, b(": "), e.bytes()])) }
+        Err(e) => { return Err(say(List[b("cannot write beside "), own, b(": "), e.message.bytes()])) }
     }
     match proc.run_with(List[new, b("-v")], proc.limited(20000)) {
         Ok(o) => {
@@ -97,7 +97,7 @@ fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Res
                 return Err(say(List[b("version "), version, b(" does not start on this system: "), bytes.trim(if o.err.len() > 0 { o.err } else { o.out })]))
             }
         }
-        Err(e) => { return Err(e.bytes()) }
+        Err(e) => { return Err(e.message.bytes()) }
     }
     // A bao that is running keeps its file.
     sources.done(fs.rename(new, own))

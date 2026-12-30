@@ -3,6 +3,7 @@ import std.bytes
 import std.encoding
 import std.env
 import std.fs
+import std.ioerror
 import std.proc
 import std.time
 import compression
@@ -85,10 +86,10 @@ fn sha512(data: List[u8]) -> Result[List[u8], manifest.Failure] {
     }
 }
 
-pub fn done(r: Result[bool, String]) -> Result[(), manifest.Failure] {
+pub fn done(r: Result[bool, ioerror.Error]) -> Result[(), manifest.Failure] {
     match r {
         Ok(_) => Ok(())
-        Err(e) => Err(e.bytes())
+        Err(e) => Err(e.message.bytes())
     }
 }
 
@@ -110,7 +111,7 @@ pub fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.F
 pub fn copy(from: List[u8], to: List[u8], project: bool) -> Result[(), manifest.Failure] uses io, fs, ffi {
     match files.run(51, from, manifest.say(List[b(if project { "1" } else { "0" }), to])) {
         Ok(_) => Ok(())
-        Err(e) => Err(manifest.say(List[b("cannot copy "), from, b(": "), e.bytes()]))
+        Err(e) => Err(manifest.say(List[b("cannot copy "), from, b(": "), e.message.bytes()]))
     }
 }
 
@@ -170,7 +171,7 @@ impl Store {
                     if r.status == 401 || r.status == 403 { problem = "the registry answered {r.status}: check the token in .npmrc".bytes() }
                     if r.status < 500 && r.status != 429 { return Err(if r.status == 404 { b("not found in the registry") } else { problem }) }
                 }
-                Err(e) => { problem = e.bytes() }
+                Err(e) => { problem = e.message.bytes() }
             }
         }
         Err(problem)
@@ -217,7 +218,7 @@ impl Store {
         let data = if starts(url, "file:") {
             match fs.read(after(url, 5)) {
                 Ok(d) => d
-                Err(e) => { return Err(e.bytes()) }
+                Err(e) => { return Err(e.message.bytes()) }
             }
         } else { self.get(url, "*/*")? }
         let sum = sha512(data)?
@@ -313,6 +314,6 @@ fn git(arguments: List[List[u8]]) -> Result[List[u8], manifest.Failure] uses net
             }
             Err(manifest.say(List[b("git: "), why]))
         }
-        Err(e) => Err(e.bytes())
+        Err(e) => Err(e.message.bytes())
     }
 }

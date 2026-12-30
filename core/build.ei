@@ -4,6 +4,7 @@ import std.bytes
 import std.env
 import std.fs
 import std.io
+import std.ioerror
 import std.path
 import std.time
 import json
@@ -99,7 +100,7 @@ fn u64_at(data: List[u8], at: usize) -> usize {
 }
 
 /// This executable with the program at its end, in place of another that may be there.
-fn compiled(js: List[u8]) -> Result[List[u8], String] uses fs, ffi {
+fn compiled(js: List[u8]) -> Result[List[u8], ioerror.Error] uses fs, ffi {
     let mut out = fs.read(files.own_path())?
     let size = out.len()
     if size > 24 && bytes.eq(bytes.slice(out, size - 16, size), mark()) { out = bytes.slice(out, 0, size - 24 - u64_at(out, size - 24)) }
@@ -114,7 +115,7 @@ fn compiled(js: List[u8]) -> Result[List[u8], String] uses fs, ffi {
 }
 
 // An executable that is running cannot be written to, but it can be replaced.
-fn put_executable(file: List[u8], data: List[u8]) -> Result[bool, String] uses fs {
+fn put_executable(file: List[u8], data: List[u8]) -> Result[bool, ioerror.Error] uses fs {
     let new = bytes.concat(file, b(".new"))
     let _written = fs.write_mode(new, data, 493)? // 0o755
     fs.rename(new, file)
@@ -265,11 +266,11 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi {
         if dir.len() > 0 {
             match fs.mkdir_all(dir) {
                 Ok(_) => {}
-                Err(e) => { fail_as(e.bytes(), as_json) }
+                Err(e) => { fail_as(e.message.bytes(), as_json) }
             }
         }
         let mut size = js.len()
-        let mut written: Result[bool, String] = Ok(true)
+        let mut written: Result[bool, ioerror.Error] = Ok(true)
         if compile {
             written = match compiled(js) {
                 Ok(all) => {
@@ -281,7 +282,7 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi {
         } else { written = fs.write(file, js) }
         match written {
             Ok(_) => {}
-            Err(e) => { fail_as(e.bytes(), as_json) }
+            Err(e) => { fail_as(e.message.bytes(), as_json) }
         }
         if outputs.len() > 0 { outputs.push(44) }
         bytes.append(inout outputs, say(List[json.quote(file), b(","), json.quote(if opt.maps && !is(map_kind, "inline") { bytes.concat(file, b(".map")) } else { List.new() }), b(if output.entry { ",\"entry-point\"" } else { ",\"chunk\"" })]))
@@ -290,7 +291,7 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi {
             let name = bytes.concat(file, b(".map"))
             match fs.write(name, output.map) {
                 Ok(_) => {}
-                Err(e) => { fail_as(e.bytes(), as_json) }
+                Err(e) => { fail_as(e.message.bytes(), as_json) }
             }
             bytes.append(inout report, say(List[b("  "), name, b("  "), kilobytes(output.map.len()), b("\n")]))
         }

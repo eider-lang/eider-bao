@@ -1,7 +1,7 @@
 [package]
 name = "bao_core"
 version = "0.0.11"
-eider = "0.11"
+eider = "0.12"
 description = "The Eider half of bao: module resolution and loading, the event loop, and the HTTP server"
 
 # the host functions the C++ side provides (host/bridge.cpp)
@@ -23,19 +23,19 @@ symbols = [
 
 [deps.http]
 git = "https://github.com/eider-lang/eider-http.git"
-version = "0.11.1"
+version = "0.12.0"
 uses = ["clock", "fs", "io", "net", "threads"]
 
 # a certificate of the program's own, for servers that ask; the version is eider-http's
 [deps.tls]
 git = "https://github.com/eider-lang/eider-tls.git"
-version = "0.11.1"
+version = "0.12.0"
 uses = ["net", "io", "clock", "fs"]
 
 # the limits on what `fetch` decompresses, and packages' archives
 [deps.compression]
 git = "https://github.com/eider-lang/eider-compression.git"
-version = "0.11.1"
+version = "0.12.0"
 uses = ["io", "clock"]
 
 # packages' checksums; TLS uses it too
@@ -45,5 +45,5 @@ uses = ["io"]
 
 [deps.json]
 git = "https://github.com/eider-lang/eider-json.git"
-version = "0.11.1"
+version = "0.12.0"
 uses = []

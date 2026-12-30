@@ -849,7 +849,7 @@ fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses fs, ffi {
     if is_json || is_text {
         m.text = match fs.read(file) {
             Ok(t) => t
-            Err(e) => { return Err(e.bytes()) }
+            Err(e) => { return Err(e.message.bytes()) }
         }
         m.pure = true
         m.data = true

@@ -16,7 +16,7 @@ import bao_core.resolve
 pub fn find(name: List[u8]) -> i32 uses io, fs, ffi {
     let here = match fs.cwd() {
         Ok(d) => d
-        Err(e) => { return resolve.done(2, e.bytes()) }
+        Err(e) => { return resolve.done(2, e.message.bytes()) }
     }
     let mut out: List[u8] = List.new()
     let mut steps: List[u8] = List.new()

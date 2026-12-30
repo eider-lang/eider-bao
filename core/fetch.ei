@@ -4,6 +4,7 @@
 import core.sys
 import std.bytes
 import std.chan
+import std.ioerror
 import std.stream
 import std.time
 import http
@@ -69,7 +70,7 @@ fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head
     let r = match c.open_cancellable(call.with_max_redirects(bytes.parse_u64(parts[2]).unwrap_or(20) as usize), stop) {
         Ok(r) => r
         Err(e) => {
-            answer(id, Err(e))
+            answer(id, Err(e.message))
             return
         }
     }
@@ -160,7 +161,7 @@ impl Source {
         let b = match self.body.read_by(65536, dl) {
             Ok(b) => b
             Err(e) => {
-                if e.kind == stream.TimedOut && dl != time.never() { return Ok(None) }
+                if e.kind == ioerror.TimedOut && dl != time.never() { return Ok(None) }
                 return Err(e.message)
             }
         }

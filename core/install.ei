@@ -1157,14 +1157,14 @@ fn script(dir: List[u8], name: List[u8]) -> Result[(), manifest.Failure] uses ne
     let bao = files.own_path()
     let c = match child.start_with(List[bao, b("run"), name], child.options().with_env(b(engines.CHECKED), b("1")).with_cwd(dir).with_stdin(child.Null).with_stdout(child.Fd(2))) {
         Ok(c) => c
-        Err(e) => { return Err(e.bytes()) }
+        Err(e) => { return Err(e.message.bytes()) }
     }
     match child.wait(c.pid) {
         Ok(e) => {
             if e.code == 0 { return Ok(()) }
             Err(if e.signal > 0 { "was stopped by signal {e.signal}".bytes() } else { "failed with exit code {e.code}".bytes() })
         }
-        Err(e) => Err(e.bytes())
+        Err(e) => Err(e.message.bytes())
     }
 }
 
@@ -1328,7 +1328,7 @@ fn changes(c: Command, d: json.Doc, base: List[u8], inout reg: Registry) -> Resu
 fn go_to(dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs, ffi {
     match files.run(50, dir, List.new()) {
         Ok(_) => Ok(())
-        Err(e) => Err(say(List[b("cannot go to "), dir, b(": "), e.bytes()]))
+        Err(e) => Err(say(List[b("cannot go to "), dir, b(": "), e.message.bytes()]))
     }
 }
 
@@ -1337,7 +1337,7 @@ fn install(arguments: List[List[u8]], client: pool.Client) -> Result[(), manifes
     let c = command_of(arguments)?
     let here = match fs.cwd() {
         Ok(d) => d
-        Err(e) => { return Err(e.bytes()) }
+        Err(e) => { return Err(e.message.bytes()) }
     }
     let (own, root) = workspaces.project(here)?
     go_to(root)?
