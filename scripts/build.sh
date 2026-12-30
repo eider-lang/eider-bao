@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
 # Builds build/bao: the engine, the codecs and the TLS library (once per pin), the Eider core as a static library, then the
-# C++ host linked to both.
+# C++ host linked to both. What did not change since the last build is not built again.
+#
+#   scripts/build.sh [--release]     --release: the fastest Eider code, which takes longer to build
 #
 # Needs what engine/build.sh needs, and an Eider toolchain (`eider` on PATH, or EIDER=...).
 set -euo pipefail
+release=()
+case ${1:-} in
+  --release) release=(--release) ;;
+  '') ;;
+  *) echo "usage: scripts/build.sh [--release]" >&2; exit 2 ;;
+esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 eider=${EIDER:-eider}
 out=$root/build
@@ -16,7 +24,7 @@ mkdir -p "$out/obj"
 "$root/codecs/build.sh"
 "$root/tls/build.sh"
 
-(cd "$root/core" && "$eider" fetch && "$eider" build --lib lib.ei -o "$out/baocore")
+(cd "$root/core" && "$eider" fetch && "$eider" build --lib lib.ei ${release[@]+"${release[@]}"} -o "$out/baocore")
 
 # The JavaScript half of the runtime. The parts of the prelude share one scope; the modules are
 # what programs import as node:...
@@ -41,15 +49,32 @@ flags=(-std=c++23 -O2 -DNDEBUG -fno-exceptions -fno-rtti -fno-strict-aliasing
   -DBUILDING_JSCONLY__ -DSTATICALLY_LINKED_WITH_JavaScriptCore -DSTATICALLY_LINKED_WITH_WTF
   -DSTATICALLY_LINKED_WITH_bmalloc -DPAS_BMALLOC=1
   -isystem "$engine/include" -isystem "$engine/include/JavaScriptCore" -isystem "$root/codecs/out/include" -isystem "$root/tls/out/include" -I "$root/host" -I "$out")
-objects=(); jobs=()
+# An object is kept while its key is the same: the compiler, the flags, the libraries' headers (their stamps), and the files here
+# that it was compiled from (obj/*.d, which clang writes).
+common=$({ clang++ --version; printf '%s\n' "${flags[@]}"; cat "$engine/STAMP" "$root/codecs/out/STAMP" "$root/tls/out/STAMP"; } | sha256sum)
+key() { # name
+  local files
+  files=$(sed -e 's/^[^:]*: //' -e 's/\\$//' "$out/obj/$1.d") || return 1
+  # shellcheck disable=SC2086
+  { echo "$common"; sha256sum $files; } 2>/dev/null | sha256sum
+}
+compile() { # source name
+  rm -f "$out/obj/$2.key"
+  clang++ "${flags[@]}" -MMD -MF "$out/obj/$2.d" -c "$1" -o "$out/obj/$2.o" || return 1
+  if key "$2" > "$out/obj/$2.new"; then mv "$out/obj/$2.new" "$out/obj/$2.key"; fi # without one it is compiled again next time
+}
+objects=(); jobs=(); compiled=0
 most=${BAO_JOBS:-$(nproc)} # compilers at a time: each needs up to 1 GB
 for src in "$root"/host/*.cpp; do
-  obj=$out/obj/$(basename "${src%.cpp}").o
-  while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do wait -n || exit 1; done
-  clang++ "${flags[@]}" -c "$src" -o "$obj" & jobs+=($!)
+  name=$(basename "${src%.cpp}"); obj=$out/obj/$name.o
   objects+=("$obj")
+  if [ -f "$obj" ] && [ -f "$out/obj/$name.key" ] && [ "$(key "$name")" = "$(cat "$out/obj/$name.key")" ]; then continue; fi
+  while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do wait -n || exit 1; done
+  compile "$src" "$name" & jobs+=($!)
+  compiled=$((compiled + 1))
 done
-for job in "${jobs[@]}"; do wait "$job"; done
+for job in ${jobs[@]+"${jobs[@]}"}; do wait "$job"; done
+echo "compiled $compiled of ${#objects[@]} C++ files"
 
 # The primitives under TLS and the packages' checksums come with the toolchain.
 toolchain=$(cd "$root/core" && "$eider" toolchain show --json | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
@@ -74,10 +99,14 @@ link() { # program bytecode
     "$engine"/lib/libWTF.a "$engine"/lib/libbmalloc.a -Wl,--end-group -Wl,--build-id="0x$id" -Wl,--wrap=connect,--wrap=getaddrinfo \
     -Wl,--gc-sections "$engine"/lib/libicu{i18n,uc,data}.a -lpthread -ldl "$atomic" -lm -o "$1"
 }
-: > "$out/bytecode.none"
-link "$out/bao-first" "$out/bytecode.none"
-rm -f "$out/bytecode.bin"
-"$out/bao-first" --write-bytecode "$out/bytecode.bin"
+# The bytecode of the last build is still right when the id is the same.
+if [ ! -s "$out/bytecode.bin" ] || [ "$(cat "$out/bytecode.id" 2>/dev/null)" != "$id" ]; then
+  rm -f "$out/bytecode.id" "$out/bytecode.bin"
+  : > "$out/bytecode.none"
+  link "$out/bao-first" "$out/bytecode.none"
+  "$out/bao-first" --write-bytecode "$out/bytecode.bin"
+  rm "$out/bao-first"
+  echo "$id" > "$out/bytecode.id"
+fi
 link "$out/bao" "$out/bytecode.bin"
-rm "$out/bao-first"
 echo "built $out/bao"

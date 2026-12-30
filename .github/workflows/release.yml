@@ -37,7 +37,7 @@ jobs:
           sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
       - name: Build
-        run: scripts/build.sh
+        run: scripts/build.sh --release
       - name: The tag is the version that bao says
         if: github.ref_type == 'tag'
         run: '[ "v$(build/bao -v)" = "$GITHUB_REF_NAME" ]'

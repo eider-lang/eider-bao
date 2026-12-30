@@ -27,10 +27,13 @@ Linux on x86-64 or ARM (aarch64), tested on Fedora and AlmaLinux. Needs an [Eide
 toolchain of the 0.11 series (0.11.3 or newer), clang, CMake, Ninja, Ruby, Python 3, Perl, make and curl.
 
 ```console
-$ scripts/build.sh      # build/bao
+$ scripts/build.sh      # build/bao; again after an edit: only what changed
 $ tests/changed.sh      # the tests that your changes since origin/main can break
 $ tests/test.sh         # bao's own tests, all of them
 ```
+
+Releases are built with `scripts/build.sh --release`, which takes longer and makes the bundler and the package manager faster.
+Measure with that one too.
 
 Few tests, each with a reason: Node's own tests and the web platform tests come first, so ours are for
 what those do not see, such as bao's own APIs, its event loop and its mistakes of the past. A new

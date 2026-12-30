@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bundles programs with bao, esbuild and Bun: the size of the minified output and the time.
 #
-#   bench/bundle/run.sh [rounds] [name...]   after scripts/build.sh; needs esbuild and bun
+#   bench/bundle/run.sh [rounds] [name...]   after scripts/build.sh --release; needs esbuild and bun
 #                                            (on PATH, or ESBUILD=... and BUN=...)
 #
 # The programs are those of tests/npm, one for each package. All three get the same settings: ES
