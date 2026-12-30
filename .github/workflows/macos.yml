@@ -11,8 +11,8 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
 jobs:
-  build:
-    runs-on: macos-26 # WebKit needs the compiler of Xcode 26.4 or newer
+  build: # and test, in one job: Macs can take long to get
+    runs-on: xcode-27 # macOS 27. WebKit needs the compiler of Xcode 26.4 or newer
     timeout-minutes: 120
     env:
       EIDER_VERSION: 0.11.3
@@ -22,14 +22,14 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
+          key: engine-macos27-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
       - id: libraries
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             codecs/out
             tls/out
-          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
+          key: libraries-macos27-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
       - name: Install Eider and tools
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,7 +45,7 @@ jobs:
         if: steps.engine.outputs.cache-hit != 'true'
         with:
           path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
+          key: engine-macos27-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
       - name: Build the codecs and the TLS library
         if: steps.libraries.outputs.cache-hit != 'true'
         run: . scripts/macos/setup.sh; codecs/build.sh & c=$!; tls/build.sh; wait $c
@@ -55,7 +55,7 @@ jobs:
           path: |
             codecs/out
             tls/out
-          key: libraries-macos-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
+          key: libraries-macos27-arm64-${{ hashFiles('codecs/*.sh', 'tls/*.sh', 'scripts/macos/setup.sh') }}
       - name: Build
         run: scripts/build.sh
       - name: What it needs of the system
@@ -67,35 +67,20 @@ jobs:
           name: bao-macos
           path: build/bao
           retention-days: 3
-  test: # on the oldest macOS that bao runs on, in one job: Macs can take long to get
+      - name: Test
+        run: $(brew --prefix)/bin/bash scripts/macos/test.sh
+  test: # what was built there, on the oldest macOS that bao runs on
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with: { name: bao-macos, path: build }
-      - run: |
-          chmod +x build/bao; brew install -q bash coreutils findutils gnu-sed gnu-tar gawk grep
-          sudo ifconfig lo0 alias 127.0.0.2
-      - name: bao's own tests
-        run: . scripts/macos/setup.sh; timeout -s KILL 900 tests/test.sh
-      - name: Node's tests
-        if: ${{ !cancelled() }}
-        run: |
-          . scripts/macos/setup.sh; tests/nodejs/run.sh --fetch
-          export TMPDIR=$RUNNER_TEMP/tests; mkdir -p "$TMPDIR"
-          while sleep 60; do cat "$TMPDIR"/*/results | awk '{ n++ } !/^0 / { bad = bad " " $0 "," } END { print n, "done; not passed:", bad }'; done 2>/dev/null & p=$!
-          code=0; JOBS=5 tests/nodejs/run.sh || code=$?
-          kill $p; exit $code
-      - name: Where it crashed
-        if: failure()
-        run: |
-          sleep 5
-          for f in ~/Library/Logs/DiagnosticReports/bao*.ips; do
-            echo "== $f"
-            tail -n +2 "$f" | python3 -c 'import json, sys; r = json.load(sys.stdin); print(r["exception"], r.get("termination")); [print(" ", x.get("symbol") or hex(x["imageOffset"])) for x in r["threads"][r["faultingThread"]]["frames"][:25]]'
-          done | head -200
+      - run: brew install -q bash
+      - name: Test
+        run: $(brew --prefix)/bin/bash scripts/macos/test.sh
   # For engine/fetch.sh, once per stamp, as portable.yml does it for Linux. The checksum that it prints goes into engine/prebuilt by hand.
   publish-engine:
     needs: build
@@ -109,7 +94,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: engine/out
-          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
+          key: engine-macos27-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
       - name: Publish the engine, unless it is already
         if: steps.engine.outputs.cache-hit == 'true'
         env:

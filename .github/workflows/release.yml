@@ -51,7 +51,7 @@ jobs:
           path: build/release/
           retention-days: 3
   macos:
-    runs-on: macos-26
+    runs-on: xcode-27 # macOS 27; what it builds runs on 15, too
     env:
       EIDER_VERSION: 0.11.3
     steps:
@@ -60,7 +60,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          brew install -q bash coreutils findutils gnu-sed gawk grep ninja
+          brew install -q bash coreutils findutils gnu-sed gnu-tar gawk grep ninja
+          sudo ifconfig lo0 alias 127.0.0.2 # for a test
           curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
           sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
@@ -84,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [macos-15, macos-26]
+        image: [macos-15, xcode-27]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -168,7 +169,7 @@ jobs:
     runs-on: ${{ matrix.image }}
     strategy:
       matrix:
-        image: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+        image: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, xcode-27]
     steps:
       - name: Install as the README says
         run: |
