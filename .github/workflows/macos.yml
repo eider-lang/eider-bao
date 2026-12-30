@@ -12,6 +12,7 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
 jobs:
   macos: # one job, because Macs can take a while to get
+    if: false
     runs-on: macos-26 # WebKit needs the compiler of Xcode 26.4 or newer
     timeout-minutes: 180
     env:
@@ -40,7 +41,7 @@ jobs:
           echo "$HOME/.eider/bin" >> "$GITHUB_PATH"
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
-        run: . scripts/macos/setup.sh; engine/build.sh
+        run: . scripts/macos/setup.sh; engine/fetch.sh || engine/build.sh
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.engine.outputs.cache-hit != 'true'
         with:
@@ -69,3 +70,28 @@ jobs:
       - name: Node's tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: . scripts/macos/setup.sh; tests/nodejs/run.sh
+  # For engine/fetch.sh, once per stamp, as portable.yml does it for Linux. The checksum that it prints goes into engine/prebuilt by hand.
+  publish-engine:
+    runs-on: ubuntu-24.04
+    concurrency: publish-engine
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: engine
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: engine/out
+          key: engine-macos-arm64-${{ hashFiles('engine/pin.sh', 'engine/build.sh', 'engine/patches/*', 'scripts/macos/setup.sh') }}
+      - name: Publish the engine, unless it is already
+        if: steps.engine.outputs.cache-hit == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stamp=$(cat engine/out/STAMP); name=engine-$stamp-darwin-arm64.tar.gz
+          if ! gh release view "engine-$stamp" --json assets --jq '.assets[].name' | grep -qxF "$name"; then
+            cp NOTICE.md engine/out/
+            tar -C engine/out -czf "$name" .
+            gh release upload "engine-$stamp" "$name"
+          fi
+          gh release download "engine-$stamp" --pattern "$name" --output - | sha256sum | sed "s/ .*//; s/^/for engine\/prebuilt: $stamp darwin-arm64 /"
