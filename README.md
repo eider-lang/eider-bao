@@ -38,7 +38,7 @@ Or with the install script:
 curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
 ```
 
-This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. `| sh -s -- --version 0.0.10` installs a certain version, and
+This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. `| sh -s -- --version 0.0.11` installs a certain version, and
 `--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
 
 Or by hand: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-linux-x86_64.tar.gz` and
