@@ -2,7 +2,7 @@
 # Hello-world GET over keep-alive HTTP/1.1 on loopback: bao against Node, Bun and eider-http
 # with no JavaScript (the ceiling for bao's design).
 #
-#   bench/http/run.sh [rounds] [seconds]     after scripts/build.sh; needs h2load (nghttp2),
+#   bench/http/run.sh [rounds] [seconds]     after scripts/build.sh --release; needs h2load (nghttp2),
 #                                            node, and bun (on PATH or BUN=...)
 #   SERVER_CPUS=0 LOAD_CPUS=2-7 bench/http/run.sh
 #                                            the same with each side held to those CPUs: bao and
