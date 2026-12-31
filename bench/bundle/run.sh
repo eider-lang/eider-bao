@@ -40,7 +40,7 @@ measure() { # tool, options and files: leaves the output in out-<tool>, prints m
 }
 works() { # tool, name
   local file=${2//\//_}
-  timeout 60 "$bao" "out-$1/$file.js" 2>&1 | diff -q <(awk -v n="== $2" '/^== /{on = $0 == n; next} on' "$npm/expected.out") - > /dev/null
+  timeout 60 "$bao" "out-$1/$file.js" 2> /dev/null | diff -q <(awk -v n="== $2" '/^== /{on = $0 == n; next} on' "$npm/expected.out") - > /dev/null
 }
 echo "| Program | Tool | Minified | gzip | Time | |"; echo "|---|---|---:|---:|---:|---|"
 for name in "${names[@]}"; do for tool in bao esbuild bun; do

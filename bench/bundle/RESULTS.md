@@ -1,50 +1,50 @@
 # Bundler results
 
-`bao build` against esbuild and Bun, measured on 2026-12-24 with `bench/bundle/run.sh 5`: medians of
+`bao build` against esbuild and Bun, measured on 2026-12-31 with `bench/bundle/run.sh 5`: medians of
 5 runs of the whole command. Fedora 44 virtual machine with 8 vCPUs and nothing else running.
 esbuild 0.28.2, Bun 1.5.0. The programs are those of `tests/npm`; sizes are in bytes.
 
 | Program | Tool | Minified | gzip | Time | |
 |---|---|---:|---:|---:|---|
-| react | bao | 235562 | 70911 | 88.6 ms |  |
-| react | esbuild | 233476 | 70067 | 59.6 ms |  |
-| react | bun | 233265 | 70989 | 53.8 ms |  |
-| vue | bao | 677354 | 217133 | 300.0 ms |  |
-| vue | esbuild | 664604 | 212893 | 170.7 ms |  |
-| vue | bun | 673708 | 213221 | 95.5 ms |  |
-| d3 | bao | 76935 | 24066 | 103.1 ms |  |
-| d3 | esbuild | 285804 | 96593 | 92.9 ms |  |
-| d3 | bun | 133254 | 43957 | 70.1 ms |  |
-| three | bao | 324636 | 73077 | 285.2 ms |  |
-| three | esbuild | 763996 | 195380 | 130.9 ms |  |
-| three | bun | 315294 | 71841 | 80.7 ms |  |
-| rxjs | bao | 151862 | 31470 | 115.2 ms |  |
-| rxjs | esbuild | 146966 | 32947 | 116.7 ms |  |
-| rxjs | bun | 147858 | 33072 | 76.1 ms |  |
-| zod | bao | 390733 | 92035 | 122.6 ms |  |
-| zod | esbuild | 461819 | 94831 | 109.2 ms |  |
-| zod | bun | 90760 | 25832 | 81.3 ms |  |
-| effect | bao | 127445 | 46648 | 438.7 ms |  |
-| effect | esbuild | 967079 | 323985 | 402.9 ms |  |
-| effect | bun | 121283 | 40996 | 119.9 ms |  |
-| date-fns | bao | 24848 | 7312 | 63.0 ms |  |
-| date-fns | esbuild | 82535 | 21529 | 90.4 ms |  |
-| date-fns | bun | 28494 | 8095 | 63.2 ms |  |
-| lodash | bao | 74202 | 26411 | 48.9 ms |  |
-| lodash | esbuild | 73780 | 26412 | 31.0 ms |  |
-| lodash | bun | 74404 | 26443 | 39.0 ms |  |
-| express | bao | 615335 | 236676 | 123.7 ms |  |
-| express | esbuild | 823691 | 275374 | 113.9 ms |  |
-| express | bun | 610571 | 238663 | 72.4 ms |  |
-| prettier | bao | 5002291 | 1552403 | 431.0 ms |  |
-| prettier | esbuild | 5010310 | 1553716 | 527.8 ms |  |
-| prettier | bun | 4981397 | 1553129 | 276.5 ms |  |
-| @babel/core | bao | 1054503 | 276789 | 261.3 ms |  |
-| @babel/core | esbuild | 1043319 | 274713 | 206.7 ms |  |
-| @babel/core | bun | 1053561 | 274807 | 100.5 ms |  |
-| all, --splitting | bao | 22014074 | 6306838 | 5533.2 ms | 75 of 76 work |
-| all, --splitting | esbuild | 24382760 | 6949116 | 5934.6 ms | 68 of 76 work |
-| all, --splitting | bun | 21602706 | 6197974 | 1695.9 ms | 76 of 76 work |
+| react | bao | 235562 | 70911 | 23.0 ms |  |
+| react | esbuild | 233476 | 70067 | 17.5 ms |  |
+| react | bun | 233265 | 70989 | 12.1 ms |  |
+| vue | bao | 677354 | 217133 | 56.4 ms |  |
+| vue | esbuild | 664604 | 212893 | 43.3 ms |  |
+| vue | bun | 673708 | 213221 | 24.1 ms |  |
+| d3 | bao | 76935 | 24066 | 23.6 ms |  |
+| d3 | esbuild | 285804 | 96593 | 20.5 ms |  |
+| d3 | bun | 133254 | 43957 | 11.6 ms |  |
+| three | bao | 324636 | 73077 | 67.8 ms |  |
+| three | esbuild | 763996 | 195380 | 69.2 ms |  |
+| three | bun | 315294 | 71841 | 33.3 ms |  |
+| rxjs | bao | 151862 | 31470 | 23.6 ms |  |
+| rxjs | esbuild | 146966 | 32947 | 18.9 ms |  |
+| rxjs | bun | 147858 | 33072 | 11.2 ms |  |
+| zod | bao | 390733 | 92035 | 26.6 ms |  |
+| zod | esbuild | 461819 | 94831 | 17.3 ms |  |
+| zod | bun | 90760 | 25832 | 11.2 ms |  |
+| effect | bao | 127445 | 46648 | 64.9 ms |  |
+| effect | esbuild | 967079 | 323985 | 67.0 ms |  |
+| effect | bun | 121283 | 40996 | 32.4 ms |  |
+| date-fns | bao | 24848 | 7312 | 22.2 ms |  |
+| date-fns | esbuild | 82535 | 21529 | 22.7 ms |  |
+| date-fns | bun | 28494 | 8095 | 11.6 ms |  |
+| lodash | bao | 74202 | 26411 | 19.4 ms |  |
+| lodash | esbuild | 73780 | 26412 | 18.4 ms |  |
+| lodash | bun | 74404 | 26443 | 11.5 ms |  |
+| express | bao | 615335 | 236676 | 25.2 ms |  |
+| express | esbuild | 823691 | 275374 | 19.8 ms |  |
+| express | bun | 610571 | 238663 | 11.8 ms |  |
+| prettier | bao | 5002291 | 1552403 | 163.4 ms |  |
+| prettier | esbuild | 5010310 | 1553716 | 120.7 ms |  |
+| prettier | bun | 4981397 | 1553129 | 54.7 ms |  |
+| @babel/core | bao | 1054503 | 276789 | 55.1 ms |  |
+| @babel/core | esbuild | 1043319 | 274713 | 43.0 ms |  |
+| @babel/core | bun | 1053561 | 274807 | 24.7 ms |  |
+| all, --splitting | bao | 22014082 | 6306927 | 1782.8 ms | 75 of 76 work |
+| all, --splitting | esbuild | 24382768 | 6949047 | 946.8 ms | 68 of 76 work |
+| all, --splitting | bun | 21602822 | 6201105 | 325.6 ms | 76 of 76 work |
 
 - **Size.** Against esbuild, bao's output is smaller for seven of the twelve programs (prettier
   0.2%, zod 15%, express 25%, three 58%, date-fns 70%, d3 73%, effect 87%) and 0.6% to 3.3% larger for the other five.
@@ -62,10 +62,10 @@ esbuild 0.28.2, Bun 1.5.0. The programs are those of `tests/npm`; sizes are in b
   | `import { format } from 'date-fns'` | 19,965 | 19,637 | 20,156 |
   | `import { Effect } from 'effect'` | 89,296 | 96,993 | 30,922 |
 
-- **Time.** For one program bao takes from 0.7 to 2.2 times as long as esbuild (three is the slowest),
-  and Bun is usually the fastest. bao works on one core.
-- **All programs with `--splitting`** (about 6,000 modules): bao takes 5.5 s, esbuild 5.9 s and Bun
-  1.7 s. Rewriting code into shorter code (`--minify-syntax`, part of `--minify`) is about a fifth of bao's time.
+- **Time.** For one program bao takes from 1.0 to 1.5 times as long as esbuild, and 1.7 to 3.0 times as
+  long as Bun, the fastest. bao reads and rewrites the files of a program in parallel; how they fit
+  together, and writing the output, is work for one core.
+- **All programs with `--splitting`** (4,758 modules): bao takes 1.8 s, esbuild 0.9 s and Bun 0.3 s.
 - **What does not work.** bao: sass, which looks at the names of its functions; it works with
   `--minify-whitespace`. esbuild: dotenv, eslint, immutable, mobx, react, rxjs, undici and vue,
   under Node too, because `import()` of a CommonJS package in another file gives only `default`.
