@@ -50,3 +50,18 @@ attempt('raw jwk', () => crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256'
 const prime = crypto.generatePrimeSync(64, { add: 12n, rem: 11n, bigint: true });
 console.log(prime % 12n, crypto.checkPrimeSync(prime));
 console.log(crypto.getCipherInfo('aes-256-gcm'));
+
+// However the data comes, in small pieces or large ones, the answer is the same, also when the program changes what it gave.
+const large = Buffer.alloc(3 << 20, 'some text'), same = (values) => new Set(values.map(String)).size === 1;
+const inPieces = (job, size, end = 'digest') => {
+  const out = [];
+  for (let at = 0; at < large.length; at += size) { const piece = Buffer.from(large.subarray(at, at + size)); out.push(job.update(piece)); piece.fill(0); }
+  const last = job[end](...(end === 'digest' ? ['hex'] : []));
+  return end === 'digest' ? last : Buffer.concat([...out, last]).toString('base64');
+};
+for (const name of ['sha256', 'RSA-SHA1', 'sha3-256', 'md5-sha1', 'shake128']) {
+  const options = name === 'shake128' ? { outputLength: 16 } : undefined;
+  console.log(name, same([1000, 16384, 16385, 1 << 20, large.length].map((size) => inPieces(crypto.createHash(name, options), size))), same([1000, 20000].map((size) => inPieces(crypto.createHmac(name === 'shake128' ? 'sha512' : name, 'k'), size))));
+}
+for (const name of ['aes-256-cbc', 'aes-128-ctr', 'aes-256-gcm']) console.log(name, same([1000, 16385, large.length].map((size) => inPieces(crypto.createCipheriv(name, Buffer.alloc(crypto.getCipherInfo(name).keyLength), Buffer.alloc(crypto.getCipherInfo(name).ivLength)), size, 'final'))));
+for (const size of [0, 1 << 20, large.length]) console.log(size, Buffer.from(await crypto.webcrypto.subtle.digest('SHA-256', large.subarray(0, size))).toString('hex') === crypto.createHash('sha256').update(large.subarray(0, size)).digest('hex'));

@@ -1422,6 +1422,50 @@ JSC_DEFINE_HOST_FUNCTION(cryptoNow, (JSGlobalObject* globalObject, CallFrame* ca
     RELEASE_AND_RETURN(scope, JSValue::encode(bytesValue(globalObject, state().result)));
 }
 
+// The bytes of a view, where they are: only for as long as no script runs. Nothing for what is not a view.
+static std::span<const uint8_t> viewed(JSValue value)
+{
+    auto* view = dynamicDowncast<JSArrayBufferView>(value);
+    return view ? std::span<const uint8_t> { view->span() } : std::span<const uint8_t> { };
+}
+
+// __bao_feed(id, view): gives a hash, a MAC or a cipher (host/cipher.cpp) more. A cipher answers what comes out of it.
+JSC_DEFINE_HOST_FUNCTION(feed, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    int id = callFrame->argument(0).asInt32();
+    auto in = viewed(callFrame->argument(1));
+    auto failed = [&] {
+        throwException(globalObject, scope, createError(globalObject, "cannot add data"_s));
+        return EncodedJSValue { };
+    };
+    if (!feedsCipher(id))
+        return feedStream(id, in, nullptr) < 0 ? failed() : JSValue::encode(jsUndefined());
+    auto out = ArrayBuffer::tryCreateUninitialized(in.size() + 32, 1);
+    if (!out) {
+        throwOutOfMemoryError(globalObject, scope);
+        return { };
+    }
+    int64_t n = feedStream(id, in, static_cast<uint8_t*>(out->data()));
+    if (n < 0)
+        return failed();
+    memset(static_cast<uint8_t*>(out->data()) + n, 0, in.size() + 32 - static_cast<size_t>(n)); // the program can see all of it
+    RELEASE_AND_RETURN(scope, JSValue::encode(JSUint8Array::create(globalObject, globalObject->typedArrayStructure(TypeUint8, false), WTF::move(out), 0, static_cast<size_t>(n))));
+}
+
+// __bao_hash(name, view): a hash in one go, or undefined where core/crypto.ei has to do it
+JSC_DEFINE_HOST_FUNCTION(hashOne, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    auto name = utf8(callFrame->argument(0).toWTFString(globalObject));
+    RETURN_IF_EXCEPTION(scope, { });
+    uint8_t out[64];
+    size_t n = hashNow(name.c_str(), viewed(callFrame->argument(1)), out);
+    if (!n)
+        return JSValue::encode(jsUndefined());
+    RELEASE_AND_RETURN(scope, JSValue::encode(bytesValue(globalObject, std::string(reinterpret_cast<char*>(out), n))));
+}
+
 // __bao_hold(operation, on), __bao_signal(number, on): see Op
 JSC_DEFINE_HOST_FUNCTION(hold, (JSGlobalObject*, CallFrame* callFrame))
 {
@@ -2210,6 +2254,8 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_permission"_s, permission, 3);
     add("__bao_on_error"_s, onError, 1);
     add("__bao_crypto"_s, cryptoNow, 2);
+    add("__bao_feed"_s, feed, 2);
+    add("__bao_hash"_s, hashOne, 2);
     add("__bao_hold"_s, hold, 2);
     add("__bao_signal"_s, signalWanted, 2);
     add("__bao_kill"_s, killProcess, 2);

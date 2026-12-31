@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -410,6 +411,34 @@ static bool startCipher(Stream& s, const std::string& name, const std::string& k
     return EVP_CipherInit_ex(c, nullptr, nullptr, data(key), data(iv), s.encrypts);
 }
 
+// Adds to a hash, a MAC or a cipher what is at `in`, where it is. A cipher's `out` has room for 32 bytes more; how much it wrote, or -1.
+int64_t feedStream(int id, std::span<const uint8_t> in, uint8_t* out)
+{
+    auto at = streams.find(id);
+    if (at == streams.end())
+        return -1;
+    Stream& s = at->second;
+    if (s.hash)
+        return EVP_DigestUpdate(s.hash.get(), in.data(), in.size()) ? 0 : -1;
+    if (s.mac)
+        return HMAC_Update(s.mac.get(), in.data(), in.size()) ? 0 : -1;
+    int n = 0;
+    return in.size() <= INT32_MAX - 64 && EVP_CipherUpdate(s.cipher.get(), out, &n, in.data(), static_cast<int>(in.size())) ? n : -1;
+}
+bool feedsCipher(int id)
+{
+    auto at = streams.find(id);
+    return at != streams.end() && at->second.cipher;
+}
+
+// A hash in one go: the size of what is in `out` then, or 0 if the library does not have it.
+size_t hashNow(const char* name, std::span<const uint8_t> in, uint8_t (&out)[64])
+{
+    const env_md_st* md = EVP_get_digestbyname(name);
+    unsigned n = 0;
+    return md && !(EVP_MD_flags(md) & 4) && EVP_MD_size(md) <= 64 && EVP_Digest(in.data(), in.size(), out, &n, md, nullptr) == 1 ? n : 0;
+}
+
 static bool streamCall(const std::string& op, const std::string& name, int first, int second, const std::vector<std::string>& a, std::string& out)
 {
     if (op == "@s-hash" || op == "@s-mac" || op == "@s-cipher") {
@@ -457,20 +486,6 @@ static bool streamCall(const std::string& op, const std::string& name, int first
             return false;
         streams[++lastStream] = std::move(other); // `s` is not valid from here on
         out = std::to_string(lastStream);
-        return true;
-    }
-    if (op == "@s-add") {
-        if (s.hash)
-            return EVP_DigestUpdate(s.hash.get(), in.data(), in.size());
-        if (s.mac)
-            return HMAC_Update(s.mac.get(), data(in), in.size());
-        if (in.size() > INT32_MAX - 64)
-            return false;
-        out.resize(in.size() + 32);
-        int n = 0;
-        if (!EVP_CipherUpdate(s.cipher.get(), data(out), &n, data(in), static_cast<int>(in.size())))
-            return false;
-        out.resize(static_cast<size_t>(n));
         return true;
     }
     if (op == "@s-end") {

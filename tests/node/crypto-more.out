@@ -35,3 +35,14 @@ raw jwk TypeError ERR_CRYPTO_INVALID_JWK
   blockSize: 1,
   ivLength: 12
 }
+sha256 true true
+RSA-SHA1 true true
+sha3-256 true true
+md5-sha1 true true
+shake128 true true
+aes-256-cbc true
+aes-128-ctr true
+aes-256-gcm true
+0 true
+1048576 true
+3145728 true

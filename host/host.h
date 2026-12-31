@@ -9,6 +9,7 @@
 #include <JavaScriptCore/Strong.h>
 #include <atomic>
 #include <deque>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -195,6 +196,11 @@ JSC::JSValue bytesValue(JSC::JSGlobalObject*, const std::string& bytes);
 JSC::JSObject* refusedFile(JSC::JSGlobalObject*, int64_t operation, const std::string& path, const std::string& data);
 JSC::JSObject* refusedOperation(JSC::JSGlobalObject*, int kind, int64_t number, const std::string& first, const std::string& second);
 JSC_DECLARE_HOST_FUNCTION(permission);
+
+// host/cipher.cpp, on bytes that are the program's own
+int64_t feedStream(int id, std::span<const uint8_t> in, uint8_t* out);
+bool feedsCipher(int id);
+size_t hashNow(const char* name, std::span<const uint8_t> in, uint8_t (&out)[64]);
 
 // host/cli.cpp. What `bao run <name>` runs: a script or a package's command. Does not return, or
 // answers false if there is no such name.

@@ -607,12 +607,25 @@ const spongeOf = (bits, rounds, suffix, length, ...parts) => cryptoLater(['@spon
 const encodedSize = (n, after) => { const bytes = []; do { bytes.unshift(n % 256); n = Math.floor(n / 256); } while (n); if (after) bytes.push(bytes.length); else bytes.unshift(bytes.length); return Uint8Array.from(bytes); };
 const labelled = (bytes) => concat([encodedSize(bytes.length * 8), bytes]);
 const padded = (rate, ...parts) => { const all = concat([encodedSize(rate), ...parts]), out = new Uint8Array(Math.ceil(all.length / rate) * rate); out.set(all); return out; };
+// Here and not on another thread: to bring the bytes there takes longer than the hash. The program goes on after each piece.
+const { setImmediate: soon } = globalThis, HASH_PIECE = 1 << 20;
+const hashOf = async (name, data) => {
+  if (data.length <= HASH_PIECE) return __bao_hash(name, data);
+  const id = Number(String.fromCharCode(...cryptoNow(['@s-hash', name, -1])));
+  try {
+    for (let at = 0; at < data.length; at += HASH_PIECE) {
+      __bao_feed(id, data.subarray(at, at + HASH_PIECE));
+      await new Promise((done) => { soon(done); });
+    }
+    return cryptoNow(['@s-end', id]);
+  } finally { cryptoNow(['@s-free', id]); }
+};
 const digestOf = async (algorithm, data) => {
   most('data')(sourceBytes(data));
   testAlgorithm(algorithm, 'digest');
   data = copyOf(data);
   const { name, outputLength, customization = new Uint8Array(0), domainSeparation = 0x1f } = algorithm;
-  if (HASHES[name]) return cryptoLater(['hash', HASHES[name][0]], data);
+  if (HASHES[name]) return hashOf(HASHES[name][0], data);
   const bits = +name.slice(-3), rate = bits === 128 ? 168 : 136;
   if (!outputLength) return new Uint8Array(0);
   if (name.startsWith('KT')) return cryptoLater(['@kangaroo', '', rate, outputLength / 8], data, customization);

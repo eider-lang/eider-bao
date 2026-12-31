@@ -22,9 +22,14 @@ const encode = (bytes, encoding) => (encoding && encoding !== 'buffer' ? buffer(
 const HASH_NAMES = ['RSA-MD5', 'RSA-RIPEMD160', 'RSA-SHA1', 'RSA-SHA224', 'RSA-SHA256', 'RSA-SHA3-224', 'RSA-SHA3-256', 'RSA-SHA3-384', 'RSA-SHA3-512', 'RSA-SHA384', 'RSA-SHA512', 'RSA-SHA512/224', 'RSA-SHA512/256',
   'md5', 'md5-sha1', 'ripemd160', 'rmd160', 'sha1', 'sha224', 'sha256', 'sha3-224', 'sha3-256', 'sha3-384', 'sha3-512', 'sha384', 'sha512', 'sha512-224', 'sha512-256', 'shake128', 'shake256'];
 const SIZES = { __proto__: null, md4: 16, md5: 16, 'md5-sha1': 36, ripemd160: 20, sha1: 20, sha224: 28, sha256: 32, sha384: 48, sha512: 64, 'sha512-224': 28, 'sha512-256': 32, 'sha3-224': 28, 'sha3-256': 32, 'sha3-384': 48, 'sha3-512': 64, shake128: 16, shake256: 32 };
+const knownHashes = new Map(); // by the names that programs give them
 const knownHash = (name) => {
+  const before = knownHashes.get(name);
+  if (before) return before;
   const known = String(name).toLowerCase().replace(/^rsa-/, '').replace(/withrsaencryption$/, '').replace(/^sha2?-(?!3)/, 'sha').replace('/', '-').replace(/^shake-/, 'shake').replace(/^(?:dss1|sha1-2)$/, 'sha1').replace(/^(?:rmd|ripemd-?)(?:160)?$/, 'ripemd160');
-  return known in SIZES ? known : undefined;
+  if (!(known in SIZES)) return undefined;
+  if (typeof name === 'string') knownHashes.set(name, known);
+  return known;
 };
 const invalidDigest = (name) => coded('ERR_CRYPTO_INVALID_DIGEST', `Invalid digest: ${name}`, TypeError);
 const hashName = (name) => knownHash(name) ?? (() => { throw invalidDigest(name); })();
@@ -63,6 +68,7 @@ class Kept {
   #id;
   constructor(words, ...parts) { this.#id = Number(buffer(cryptoNow(words, ...parts)).toString()); kept.register(this, this.#id, this); }
   run(op, ...parts) { return cryptoNow([`@s-${op}`, this.#id], ...parts); }
+  add(bytes) { return __bao_feed(this.#id, bytes); }
   tell(op, number) { cryptoNow([`@s-${op}`, this.#id, number]); }
   copy(length = -1) { return new Kept(['@s-copy', this.#id, length]); }
   free() { kept.unregister(this); this.run('free'); }
@@ -78,8 +84,9 @@ class PlainMac {
     this.#name = name;
     this.#outer = key.map((byte) => byte ^ 0x5c);
     this.#inner = new Kept(['@s-hash', name, -1]);
-    this.#inner.run('add', key.map((byte) => byte ^ 0x36));
+    this.#inner.add(key.map((byte) => byte ^ 0x36));
   }
+  add(bytes) { this.#inner.add(bytes); }
   run(op, ...parts) {
     const out = this.#inner.run(op, ...parts);
     return op === 'end' ? cryptoNow(['@hash', this.#name], Buffer.concat([this.#outer, out])) : out;
@@ -94,15 +101,19 @@ class Digest extends Transform {
   update(data, encoding) {
     if (this.#done) throw coded('ERR_CRYPTO_HASH_FINALIZED', 'Digest already called');
     if (typeof data !== 'string' && !ArrayBuffer.isView(data)) throw check.invalidType('data', DATA, data);
-    const bytes = copyOf(data, encoding);
-    this.#parts.push(bytes);
-    this.#size += bytes.length;
-    if (this.#size > ONE_GO) this.#pass();
+    const bytes = bytesOf(data, encoding);
+    if (this.#size + bytes.length > ONE_GO) {
+      this.#pass();
+      this.#kept.add(bytes);
+    } else {
+      this.#parts.push(typeof data === 'string' ? bytes : new Uint8Array(bytes)); // the program may change its own
+      this.#size += bytes.length;
+    }
     return this;
   }
   #pass() {
     this.#kept ??= this.#job.open();
-    this.#kept.run('add', this.#parts.length === 1 ? this.#parts[0] : Buffer.concat(this.#parts));
+    for (const part of this.#parts) this.#kept.add(part);
     this.#parts = [];
     this.#size = 0;
   }
@@ -116,7 +127,7 @@ class Digest extends Transform {
     encoding = encoding === undefined || encoding === null ? undefined : String(encoding);
     this.#done = true;
     let out;
-    if (this.#kept) { this.#pass(); out = this.#kept.run('end'); this.#kept.free(); this.#kept = undefined; } else out = this.#job.now(Buffer.concat(this.#parts));
+    if (this.#kept) { this.#pass(); out = this.#kept.run('end'); this.#kept.free(); this.#kept = undefined; } else out = this.#job.now(this.#parts.length === 1 ? this.#parts[0] : Buffer.concat(this.#parts));
     this.#parts = [];
     return encode(out, encoding);
   }
@@ -144,10 +155,10 @@ const hashJob = (name, length) => {
   if (!own && !xof) throw openssl('ERR_OSSL_EVP_NOT_XOF_OR_INVALID_LENGTH', '030000B2', 'digital envelope routines', 'not XOF or invalid length');
   const size = xof ? length ?? SIZES[known] : -1, open = () => new Kept(['@s-hash', known, size]);
   return { open, length: size, again: (other) => hashJob(name, other), now(data) {
-    if (!xof) return cryptoNow(['@hash', known], data);
+    if (!xof) return __bao_hash(known, data) ?? cryptoNow(['@hash', known], data);
     if (length === 0) return new Uint8Array(0);
     const one = open();
-    one.run('add', data);
+    one.add(data);
     const out = one.run('end');
     one.free();
     return out;
@@ -172,7 +183,7 @@ class Hmac extends Digest {
     super({ open, now(data) {
       if (!(known in MAC_BLOCKS)) return cryptoNow(['@hmac', known], secret, data);
       const one = open();
-      one.run('add', data);
+      one.add(data);
       const out = one.run('end');
       one.free();
       return out;
@@ -1317,7 +1328,7 @@ class CipherBase extends Transform {
     this.#begun = true;
     this.#total += bytes.length;
     let out;
-    try { out = this.#kept.run('add', bytes); } catch { throw new Error('Trying to add data in unsupported state'); }
+    try { out = this.#kept.add(bytes); } catch { throw new Error('Trying to add data in unsupported state'); }
     return this.#out(out, to);
   }
   final(encoding) {

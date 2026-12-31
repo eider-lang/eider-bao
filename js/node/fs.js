@@ -139,7 +139,10 @@ function* entriesOf(path, { recursive, withFileTypes, encoding } = {}, given = p
   const out = [], queue = [''], bytes = typeof given !== 'string' || encoding === 'buffer';
   for (const inner of queue) {
     const directory = inner ? join(path, inner) : path;
-    for (const { name, kind } of yield* list(directory, call)) {
+    let entries;
+    // A link to a directory above it ends where the system has followed enough links. Under load Linux counts some twice, and says so only here.
+    try { entries = yield* list(directory, call); } catch (error) { if (inner && error.code === 'ELOOP') continue; throw error; }
+    for (const { name, kind } of entries) {
       const relative = inner ? `${inner}/${name}` : name;
       out.push(withFileTypes ? new Dirent(encoded(name, encoding), !inner ? given : bytes ? Buffer.from(directory) : directory, kind) : encoded(relative, encoding));
       if (!recursive) continue;
