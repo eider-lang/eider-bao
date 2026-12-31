@@ -30,7 +30,8 @@ import * as fs from 'node:fs'; import * as net from 'node:net'; import { spawnSy
 let out = '';
 const go = async (letter: string, what: () => unknown) => { try { await what(); out += letter; } catch (error: any) { out += ['EACCES', 'EPERM', 'EXDEV'].includes(error.code) ? '-' : \`[\${letter} \${error.code ?? error}]\`; } };
 const connect = (port: unknown) => new Promise<void>((done, no) => { const s = net.connect(Number(port), '127.0.0.1', () => { s.destroy(); done(); }).on('error', no); });
-const listen = (port: number) => new Promise<void>((done, no) => { const s = net.createServer().listen(port, '127.0.0.1', () => s.close(() => done())).on('error', no); });
+// A port that another program has is one that the kernel did not refuse, which it does before it looks.
+const listen = (port: number) => new Promise<void>((done, no) => { const s = net.createServer().listen(port, '127.0.0.1', () => s.close(() => done())).on('error', (error: any) => error.code === 'EADDRINUSE' ? done() : no(error)); });
 await go('r', () => fs.readFileSync('in/a.txt')); await go('l', () => fs.readdirSync('in')); await go('R', () => fs.readFileSync('out/a.txt')); await go('L', () => fs.readdirSync('out')); await go('S', () => fs.readFileSync('in/link'));
 await go('T', () => new Promise((done, no) => { new Worker("try { require('fs').readFileSync('out/a.txt'); postMessage(''); } catch (error) { require('worker_threads').parentPort.postMessage(error.code); }", { eval: true }).on('message', (code) => code ? no({ code }) : done(0)).on('error', (error) => no({ code: String(error) })); }));
 await go('w', () => fs.writeFileSync('in/new', '1')); await go('m', () => { fs.mkdirSync('in/dir'); fs.renameSync('in/new', 'in/dir/new'); fs.rmSync('in/dir', { recursive: true }); });
