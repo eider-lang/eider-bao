@@ -712,8 +712,8 @@ fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Res
     net.connect_result(s)
 }
 
-/// Accepts connections until `stop`, and those that wait then; `accepted` gets each socket and who is at the other end.
-pub fn accept(socket: i32, stop: task.Token, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock {
+/// Accepts connections until `stop`, and those that wait then unless they are `left` to another program; `accepted` gets each socket and who is at the other end.
+pub fn accept(socket: i32, stop: task.Token, left: task.Token, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock {
     while true {
         match stop.wait_fd(socket, 1, time.never()) {
             Ok(_) => {}
@@ -729,6 +729,7 @@ pub fn accept(socket: i32, stop: task.Token, accepted: fn(i32, List[u8]) -> ()) 
             Err(_) => { time.sleep_ms(10) } // too many open files, for one
         }
     }
+    if left.is_cancelled() { return }
     // Clients that had connected by then are not turned away. New ones may keep coming, so
     // there is an end to it.
     for i in 0..1024 {

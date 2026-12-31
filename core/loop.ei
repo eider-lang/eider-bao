@@ -131,7 +131,7 @@ const SIGNAL: i32 = 14 // id: which signal, number: 1 to be told of it, 0 to let
 const WRITE: i32 = 16 // id, number: connection, texts: the kind of piece (a digit), the piece
 const CONNECT: i32 = 17 // id, number: port, or -1 for a WebSocket, text: where to (sockets.ei)
 const LISTEN: i32 = 18 // id, number: what serve.listen answered, text: as for SERVE, or "raw" if JavaScript only wants the descriptors of the connections
-const UNLISTEN: i32 = 19 // id of a LISTEN
+const UNLISTEN: i32 = 19 // id of a LISTEN; 1 if another program has the socket too
 const MORE: i32 = 20 // id of a socket that is ready for its next piece
 const WORKER: i32 = 23 // id, number: what __bao_worker answered, whose thread runs already; settles with its exit code
 const ADOPT: i32 = 22 // id, number: a descriptor times 4, plus 0 to read, 1 to write, 2 for both (with a text it is a connection, of which JavaScript is told more), 3 for the server's side of TLS with text: as for LISTEN
@@ -382,6 +382,7 @@ impl Loop {
                 }
             } else if kind == LISTEN {
                 let stop = task.root()
+                let left = task.root()
                 let events = self.events
                 let socket = (number / 65536) as i32
                 let tls = text(0)
@@ -392,14 +393,17 @@ impl Loop {
                     }
                 }
                 self.listeners.insert(id, serve.Server(spawn(|| -> () {
-                    sockets.accept(socket, stop, |s: i32, peer: List[u8]| -> () { let sent = events.send(Accepted(id, s, peer), time.never()) })
+                    sockets.accept(socket, stop, left, |s: i32, peer: List[u8]| -> () { let sent = events.send(Accepted(id, s, peer), time.never()) })
                     let closed = fd.close(socket)
                     let sent = events.send(Told(id, sockets.CLOSED, List.new()), time.never())
-                }), stop))
+                }), stop, left))
             } else if kind == UNLISTEN {
                 match self.listeners.get(id) {
                     // The task says CLOSED when all the connections have been passed on.
-                    Some(server) => { server.stop.cancel() }
+                    Some(server) => {
+                        if number == 1 { server.left.cancel() }
+                        server.stop.cancel()
+                    }
                     None => {}
                 }
             } else if kind == IMMEDIATE {

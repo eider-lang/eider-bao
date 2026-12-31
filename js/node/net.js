@@ -71,6 +71,7 @@ class Native {
 }
 class ServerHandle extends Native {
   #server;
+  handed = false; // whether another program has it too
   constructor(fd, server) { super(fd); this.#server = server; }
   close(callback) { this.fd = -1; this.#server.close(callback); }
   ref() { this.#server.ref(); }
@@ -717,7 +718,7 @@ class Server extends EventEmitter {
     this.#shared = undefined;
     shared?.leave();
     if (shared?.timer) clearInterval(shared.timer);
-    else if (this._handle) { __bao_queue(this.#id, UNLISTEN); this.#leaving = this.#id; } // connections may still come, until it has CLOSED
+    else if (this._handle) { __bao_queue(this.#id, UNLISTEN, this._handle.handed ? 1 : 0); this.#leaving = this.#id; } // connections may still come, until it has CLOSED
     this.#id = 0;
     if (typeof this.#address === 'string' && !this.#given) host.removeSocket(socketPath(this.#address));
     this.#address = this._handle = null;
