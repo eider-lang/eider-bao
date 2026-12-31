@@ -511,7 +511,7 @@ JSObject* refusedListening(JSGlobalObject* globalObject, const std::string& host
     if (host.starts_with('#'))
         return check(globalObject, { Net, "" });
     std::string at = host.starts_with('+') ? host.substr(1) : host;
-    if (!at.starts_with('/') && !at.starts_with('\x01'))
+    if (!isAbsolute(at) && !at.starts_with('\x01'))
         at = shown({ at.empty() ? "::" : at, port });
     return check(globalObject, { Net, at, false, Listen });
 }

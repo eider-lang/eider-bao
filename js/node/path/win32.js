@@ -1,5 +1,5 @@
-// node:path/win32: paths with drives and backslashes, for programs that handle those of Windows.
-const posix = require('path');
+// node:path/win32: paths with drives and backslashes. node:path is this one on Windows.
+const posix = require('path/posix');
 const { check: checks } = globalThis.__bao_internal;
 const check = (path, name = 'path') => (typeof path === 'string' ? path : checks.string(path, name));
 const slash = (c) => c === '/' || c === '\\';

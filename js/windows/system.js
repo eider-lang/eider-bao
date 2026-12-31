@@ -3,6 +3,8 @@ const SIGNALS = { __proto__: null, SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, 
 // How a file is opened.
 const OPENING = { O_CREAT: 256, O_EXCL: 1024, O_TRUNC: 512, O_APPEND: 8 };
 const system = {
+  // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
+  absolute: /^(?:[a-z]:)?[/\\]/i, native: (path) => path.replaceAll('/', '\\'),
   type: 'Windows_NT', trees: true, // watching a directory tells of all that is in it
   machines: { x64: 'x86_64', arm64: 'arm64' }, browser: () => 'Win32',
   // The numbers that differ from those of Linux, which all of bao knows: those of its C library.

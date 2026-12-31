@@ -138,10 +138,16 @@ static std::string utf8(const String& s)
 // Ends the key of a module that a test mocks when the module itself is meant.
 static constexpr auto kActual = "?actual"_s;
 
+static std::string fileOf(const URL& url)
+{
+    std::string path = utf8(url.fileSystemPath());
+    return path.find(':') == 2 && path[1] != '/' && isAbsolute(std::string_view(path).substr(1)) ? path.substr(1) : path; // /C:/file
+}
+
 static std::string pathOf(const String& key)
 {
     URL url({ }, key);
-    return utf8(url.protocolIsFile() ? url.fileSystemPath() : key);
+    return url.protocolIsFile() ? fileOf(url) : utf8(key);
 }
 
 // What eider_load_module answers.
@@ -323,7 +329,7 @@ static bool notExported() { return state().result.find(" does not export ") != s
 // The URL of a file, or of a module that hooks have made and that is no file.
 static URL urlOf(const std::string& path)
 {
-    return path.starts_with('/') ? URL::fileURLWithFileSystemPath(fromUTF8(path)) : URL({ }, fromUTF8(path));
+    return isAbsolute(path) ? URL::fileURLWithFileSystemPath(fromUTF8(path)) : URL({ }, fromUTF8(path));
 }
 
 // Calls a function of the prelude's that answers a module's source.
@@ -384,7 +390,7 @@ static String defaultKey(JSGlobalObject* globalObject, const String& wanted, con
         suffix = at == notFound ? String() : wanted.substring(at);
     else if (!referrer.empty() && (wanted.startsWith('.') || wanted.startsWith('/')) && (at != notFound || wanted.contains('%'))) {
         URL whole(URL({ }, referrerKey), wanted);
-        found = whole.protocolIsFile() && findModule(utf8(whole.fileSystemPath()), referrer, false, conditions);
+        found = whole.protocolIsFile() && findModule(fileOf(whole), referrer, false, conditions);
         if (found && at != notFound)
             suffix = wanted.substring(at);
     }
@@ -490,7 +496,7 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
     bool entry = !std::exchange(state().loaded, true);
     int kind;
     if (hooked < 0) {
-        if (path.starts_with('/') && path != state().evalPath) {
+        if (isAbsolute(path) && path != state().evalPath) {
             JSObject* error = refused(globalObject, FileRead, path);
             RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
             if (error) {
@@ -572,7 +578,7 @@ JSObject* GlobalObject::importMeta(JSGlobalObject* globalObject, JSModuleLoader*
     RETURN_IF_EXCEPTION(scope, nullptr);
     meta->putDirect(vm, Identifier::fromString(vm, "url"_s), key);
     std::string path = pathOf(moduleKey);
-    if (path.starts_with('/')) {
+    if (isAbsolute(path)) {
         meta->putDirect(vm, Identifier::fromString(vm, "filename"_s), jsString(vm, String::fromUTF8(path.c_str())));
         size_t slash = path.rfind('/');
         std::string directory = !slash ? "/" : path.substr(0, slash);
@@ -900,7 +906,7 @@ JSC_DEFINE_HOST_FUNCTION(loadCommonJS, (JSGlobalObject* globalObject, CallFrame*
             state().op.first = bytesOf(globalObject, callFrame->argument(1));
             RETURN_IF_EXCEPTION(scope, { });
         }
-        if (JSObject* error = !given && path.starts_with('/') && path != state().evalPath ? refused(globalObject, FileRead, path) : nullptr) {
+        if (JSObject* error = !given && isAbsolute(path) && path != state().evalPath ? refused(globalObject, FileRead, path) : nullptr) {
             throwException(globalObject, scope, error);
             return { };
         }
@@ -1095,7 +1101,7 @@ JSC_DEFINE_HOST_FUNCTION(requireModule, (JSGlobalObject* globalObject, CallFrame
     auto scope = DECLARE_THROW_SCOPE(vm);
     std::string path = bytesOf(globalObject, callFrame->argument(0));
     RETURN_IF_EXCEPTION(scope, { });
-    String key = path.starts_with('/') ? urlOf(path).string() : fromUTF8(path);
+    String key = isAbsolute(path) ? urlOf(path).string() : fromUTF8(path);
     if (callFrame->argument(1).isTrue())
         key = makeString(key, kActual);
     auto* promise = JSC::importModule(globalObject, Identifier::fromString(vm, key), Identifier::fromString(vm, emptyString()), nullptr, nullptr);
@@ -2114,7 +2120,7 @@ static std::string syntaxErrorPlace(JSGlobalObject* globalObject, const String& 
 {
     std::string path = pathOf(file);
     std::string place = path + ":" + std::to_string(line);
-    int kind = path.starts_with('/') ? eider_load_module(path.c_str(), 0) : Load::Unreadable;
+    int kind = isAbsolute(path) ? eider_load_module(path.c_str(), 0) : Load::Unreadable;
     if (kind != Load::Module && kind != Load::Either)
         return place;
     ParserError error;

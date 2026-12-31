@@ -677,7 +677,7 @@ const makeFinalization = () => {
   return { register: register('exit'), registerBeforeExit: register('beforeExit'), unregister(object) { for (const event of ['exit', 'beforeExit']) for (const ref of kept[event]) if ([undefined, object].includes(ref.deref())) drop(event, ref); } };
 };
 const process = {
-  title: 'bao', argv: [execPath, ...programArguments], get argv0() { return textAt('/proc/self/cmdline').split('\0', 1)[0] || 'bao'; }, execPath, execArgv: nodeOptions, env: environment,
+  title: 'bao', argv: [system.native(execPath), ...programArguments], get argv0() { return textAt('/proc/self/cmdline').split('\0', 1)[0] || 'bao'; }, execPath: system.native(execPath), execArgv: nodeOptions, env: environment,
   pid: __bao_system('pid'), get ppid() { return __bao_system('ppid'); }, debugPort: 9229, domain: null, platform: __bao_system('platform'), arch: __bao_system('arch'), version: `v${VERSIONS.node}`, versions: VERSIONS, release: { name: 'node' },
   ...(permission && { permission }),
   get stdin() { return standard.stdin(); },
@@ -697,7 +697,7 @@ const process = {
   cwd() {
     const path = __bao_system('cwd');
     if (path === undefined) throw Object.assign(new Error('ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd'), { errno: -2, code: 'ENOENT', syscall: 'uv_cwd' });
-    return path;
+    return system.native(path);
   },
   chdir(directory) {
     checks.string(directory, 'directory');

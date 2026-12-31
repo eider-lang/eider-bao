@@ -34,7 +34,8 @@ const missingModule = (name) => {
   return stand;
 };
 
-const directoryOf = (path) => path.slice(0, path.lastIndexOf('/')) || '/';
+const directoryOf = (path) => { const end = path.lastIndexOf('/'); return path.slice(0, path[1] === ':' && end === 2 && system.absolute.test(path) ? 3 : Math.max(end, 0)) || '/'; };
+const isRoot = (path) => path === '/' || directoryOf(path) === path;
 const isRelative = (name) => /^\.\.?(?:\/|$)/.test(name);
 const own = (object, key, value, enumerable = true) => Object.defineProperty(object, key, { value, writable: true, enumerable, configurable: true });
 
@@ -59,8 +60,8 @@ const pathsAbove = (directory) => {
   if (!list) {
     usualPaths.set(directory, list = []);
     for (let at = directory; ; at = directoryOf(at)) {
-      if (!at.endsWith('/node_modules')) list.push(`${at === '/' ? '' : at}/node_modules`);
-      if (at === '/') break;
+      if (!at.endsWith('/node_modules')) list.push(`${at.endsWith('/') ? at.slice(0, -1) : at}/node_modules`);
+      if (isRoot(at)) break;
     }
   }
   return list;
@@ -88,7 +89,7 @@ const lookUp = (request, from) => {
 };
 const isBuiltinName = (request) => {
   if (builtinNames.has(request)) return true;
-  if (request[0] === '/' || request[0] === '.' || request[0] === '#') return false;
+  if (system.absolute.test(request) || request[0] === '.' || request[0] === '#') return false;
   const { path } = lookUp(request, '/_');
   if (!path?.startsWith('node:')) return false;
   builtinNames.set(request, path);
@@ -142,7 +143,7 @@ const loadPath = (path, parent, isMain, hooked) => {
 const loadGiven = (module, path, text = hookedText.get(path)) => {
   hookedText.delete(path);
   module.filename ??= path;
-  module.paths ??= path[0] === '/' ? Module._nodeModulePaths(directoryOf(path)) : [];
+  module.paths ??= system.absolute.test(path) ? Module._nodeModulePaths(directoryOf(path)) : [];
   if (module._compile === compileScript) runScript(module, path, text, true); else module._compile(text, path);
   module.loaded = true;
 };
@@ -220,7 +221,7 @@ const resolveName = (request, parent, isMain, options) => {
 };
 const kindAt = (path) => { if (path.includes('\0')) return -2; const stat = fileSystem().statSync(path, { throwIfNoEntry: false }); return stat ? (stat.isDirectory() ? 1 : 0) : -2; };
 const findPath = (request, paths) => {
-  const absolute = request[0] === '/';
+  const absolute = system.absolute.test(request);
   if (absolute) paths = [''];
   else if (!paths?.length) return false;
   const key = `${request}\0${paths.join('\0')}`, known = Module._pathCache[key];
@@ -499,5 +500,5 @@ __bao_on_meta((parent) => function resolve(specifier) {
   const url = requireBuiltin('url'), from = url.fileURLToPath(parent);
   let found;
   try { found = __bao_resolve(specifier, from, true); } catch (error) { throw checks.make(Error, 'ERR_MODULE_NOT_FOUND', `Cannot find package '${specifier}' imported from ${from}: ${error.message.replace(/^.*?: /, '')}`); }
-  return found.startsWith('/') ? url.pathToFileURL(found).href : found;
+  return system.absolute.test(found) ? url.pathToFileURL(found).href : found;
 });

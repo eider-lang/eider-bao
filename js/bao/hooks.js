@@ -1,13 +1,13 @@
 // module.registerHooks and module.register: functions of the program that say where modules are and what
 // is in them. The host asks for each import, js/modules.js for each `require`, while there are any.
-const internal = globalThis.__bao_internal, { check } = internal;
+const internal = globalThis.__bao_internal, { check, system } = internal;
 const Module = require('module');
 const { fileURLToPath, pathToFileURL } = require('url');
 const { readFileSync } = require('fs');
 const { isAnyArrayBuffer } = require('util/types');
 
 const pathOf = (url) => (url.startsWith('file:') ? fileURLToPath(url) : url);
-const urlOf = (path) => (path?.[0] === '/' ? pathToFileURL(path).href : path);
+const urlOf = (path) => (system.absolute.test(path ?? '') ? pathToFileURL(path).href : path);
 const badReturn = (wanted, name, key, value) => check.make(TypeError, 'ERR_INVALID_RETURN_PROPERTY_VALUE',
   `Expected ${wanted} to be returned for the "${key}" from the "${name}" hook but got ${check.received(value)}.`);
 const IMPORT = ['node', 'import', 'module-sync', 'node-addons'], REQUIRE = ['node', 'require', 'module-sync', 'node-addons'];
