@@ -5,6 +5,7 @@ import std.bytes
 import std.fd
 import std.fs
 import std.ioerror
+import std.random
 import std.strings
 
 // As in host/unix/files.cpp.
@@ -60,12 +61,7 @@ pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.
     if op == LSTAT { return Ok(described(fs.link_info(path)?)) }
     if op == FSTAT { return Ok(described(fd.info(int(n, 0) as i32)?)) }
     if op == READLINK { return fs.read_link(path) }
-    if op == MKDTEMP { return fs.temp_dir(path) }
-    if op == MKSTEMP {
-        let made = fs.temp_file(path)?
-        let kept = fd.dup(made.file.fd)? // the other one closes itself
-        return Ok("{kept} {sys.to_string(made.path)}".bytes())
-    }
+    if op == MKDTEMP || op == MKSTEMP { return temporary(path, op == MKDTEMP) }
     if op == LIST_KINDS { return list(path) }
     if op == STATFS {
         let s = fs.statvfs(path)?
@@ -141,6 +137,22 @@ fn opening(how: i64) -> i32 {
     if (how & 512) != 0 { flags = flags | fd.TRUNCATE }
     if (how & 8) != 0 { flags = flags | fd.APPEND }
     flags
+}
+
+/// Something new whose name is `start` and 6 characters, as Node has it (std.fs adds 16): a directory, or a file, for which
+/// it answers the descriptor and the path.
+fn temporary(start: List[u8], directory: bool) -> Result[List[u8], ioerror.Error] uses io, fs {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".bytes()
+    for tries in 0..100 {
+        let mut name = start.copy()
+        for i in 0..6 { name.push(letters[random.below(62)? as usize]) }
+        let made = if directory { fs.mkdir(name, 448).map(|b: bool| -> i32 0) } else { fd.open(name, fd.READ_WRITE | fd.CREATE | fd.EXCLUSIVE, 384) }
+        match made {
+            Ok(n) => { return Ok(if directory { name } else { "{n} {sys.to_string(name)}".bytes() }) }
+            Err(e) => { if e.kind != ioerror.AlreadyExists { return Err(e) } }
+        }
+    }
+    Err(ioerror.new(ioerror.AlreadyExists, "File exists"))
 }
 
 /// `to`: the descriptor, and where in the file if not where it is.
