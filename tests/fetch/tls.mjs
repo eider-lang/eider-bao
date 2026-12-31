@@ -25,7 +25,12 @@ const make = (name, kind, names, ...more) => {
   return { key: read(`${name}.key`), cert: read(`${name}.crt`) };
 };
 const RSA = ['rsa:2048'], EC = ['ec', '-pkeyopt', 'ec_paramgen_curve:P-256'];
-const good = make('good', RSA, 'DNS:localhost,IP:127.0.0.1'), curve = make('curve', EC, 'DNS:localhost'), other = make('other', EC, 'DNS:other.test'), old = make('old', RSA, 'DNS:localhost', '-days', '0'); // over at once
+// OpenSSL 4 refuses 0 days, and those before 3.4 have no dates.
+const expired = () => {
+  const old = (...more) => make('old', RSA, 'DNS:localhost', ...more);
+  try { return old('-days', '0'); } catch { return old('-not_before', '20190101000000Z', '-not_after', '20200101000000Z'); }
+};
+const good = make('good', RSA, 'DNS:localhost,IP:127.0.0.1'), curve = make('curve', EC, 'DNS:localhost'), other = make('other', EC, 'DNS:other.test'), old = expired(); // at once
 writeFileSync(file('own.cnf'), '[req]\ndistinguished_name = name\n[name]\n'); // the usual one has extensions, which would be there twice
 openssl('req', '-x509', '-config', file('own.cnf'), '-newkey', 'rsa:2048', '-nodes', '-days', '3', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-addext', 'basicConstraints=critical,CA:FALSE', '-keyout', file('own.key'), '-out', file('own.crt'));
 const own = { key: read('own.key'), cert: read('own.crt') }, ca = read('ca.crt');

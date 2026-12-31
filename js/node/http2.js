@@ -347,6 +347,7 @@ class Http2Stream extends Duplex {
     code ??= NO_ERROR;
     sendRest(this);
     if (!s.closed) closeStream(this, code, s.id === undefined ? NEVER : AT_ONCE);
+    if (!error) this.push(null); // a reader hears of the end all the same
     if (s.memory) { own.memory -= s.memory; s.memory = 0; }
     idle.stop(this);
     // An error of the program's own, or one of the protocol; to cancel is none.
@@ -1020,6 +1021,7 @@ class Http2Session extends EventEmitter {
     hide(this, own);
     own.proxy = socketProxy(this);
     socket.on('error', (error) => {
+      if (error.code === 'EPIPE') return; // the other side has closed: 'close' tells
       if (error.code === 'ECONNRESET' && own.goawayCode !== undefined) return void this.destroy();
       own.lost = !own.destroyed;
       this.destroy(error);

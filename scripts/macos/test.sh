@@ -13,7 +13,8 @@ TMPDIR=$(cd "$(mktemp -d /tmp/bao.XXXX)" && pwd -P); export TMPDIR # short: the 
 while sleep 60; do
   cat "$TMPDIR"/*/results | awk '{ n++ } !/^0 / { bad = bad " " $0 "," } END { print n, "done; not passed:", bad }'
 done 2>/dev/null & progress=$!
-JOBS=5 tests/nodejs/run.sh || failed=1
+# Name servers there do not answer one of the tests, which takes 30 s then; and these machines are slow.
+LIMIT=60 JOBS=5 tests/nodejs/run.sh || failed=1
 kill $progress
 sleep 5 # the system takes a moment to write its reports
 for report in ~/Library/Logs/DiagnosticReports/bao*.ips; do
