@@ -23,7 +23,7 @@ symbols = [
 
 [deps.http]
 git = "https://github.com/eider-lang/eider-http.git"
-version = "0.12.0"
+version = "0.12.1"
 uses = ["clock", "fs", "io", "net", "threads"]
 
 # a certificate of the program's own, for servers that ask; the version is eider-http's

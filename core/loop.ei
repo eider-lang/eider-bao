@@ -183,7 +183,7 @@ type Loop = {
     most: usize, // how many jobs may run at a time; 0 for any number
     running: Map[i64, bool], // those, if there is a limit
     later: deque.Deque[(i64, fn())], // those that wait for one to end
-    waits: Map[i64, task.Token], // those that wait for a descriptor
+    waits: Map[i64, task.CancellationToken], // those that wait for a descriptor
     idle: Map[i64, bool], // those that do not keep the program alive
     signals: List[Task[()]], // the task that passes signals on
     // Tasks whose result nobody waits for. They are kept, as dropping one waits for its end.

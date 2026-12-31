@@ -6,6 +6,7 @@ import std.bytes
 import std.chan
 import std.ioerror
 import std.stream
+import std.task
 import std.time
 import http
 import http.pool
@@ -33,7 +34,7 @@ pub fn client(trust: List[u8]) -> pool.Client uses ffi, io, clock {
 pub fn trusted(head: List[u8]) -> List[u8] { bytes.split(head, 0)[3] }
 
 /// A request in progress, or a response whose body is not over.
-pub type Going = { stop: pool.Cancel, more: chan.Channel[i64], task: Task[()] }
+pub type Going = { stop: task.CancellationToken, more: chan.Channel[i64], task: Task[()] }
 
 impl Going {
     /// Gives it up. A response's head that is still awaited is waited for, but nobody is told.
@@ -52,7 +53,7 @@ const AHEAD: usize = 65536
 /// after this and the version of HTTP, then headers in the same form) and what there is of the body. Then `more` gets the
 /// id of an operation for each further piece; an empty one ends the body. `over` is called last.
 pub fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> (), over: fn() -> ()) -> Going uses net, io, clock, threads, ffi {
-    let stop = pool.canceller()
+    let stop = task.root()
     let more: chan.Channel[i64] = chan.bounded(4)
     let t = spawn(|| -> () {
         run(c, stop, more, id, head, body, answer)
@@ -61,13 +62,13 @@ pub fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn
     Going(stop, more, t)
 }
 
-fn run(c: pool.Client, stop: pool.Cancel, more: chan.Channel[i64], id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> ()) uses net, io, clock, threads, ffi {
+fn run(c: pool.Client, stop: task.CancellationToken, more: chan.Channel[i64], id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> ()) uses net, io, clock, threads, ffi {
     let parts = bytes.split(head, 0)
     let mut call = pool.call("GET", parts[1])
     call.method = parts[0]
     call.body = body
     call.headers = pairs(parts, 4)
-    let r = match c.open_cancellable(call.with_max_redirects(bytes.parse_u64(parts[2]).unwrap_or(20) as usize), stop) {
+    let r = match c.open(call.with_max_redirects(bytes.parse_u64(parts[2]).unwrap_or(20) as usize).with_cancellation(stop)) {
         Ok(r) => r
         Err(e) => {
             answer(id, Err(e.message))

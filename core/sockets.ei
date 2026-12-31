@@ -714,7 +714,7 @@ fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Res
 }
 
 /// Accepts connections until `stop`, and those that wait then unless they are `left` to another program; `accepted` gets each socket and who is at the other end.
-pub fn accept(socket: i32, stop: task.Token, left: task.Token, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock, ffi {
+pub fn accept(socket: i32, stop: task.CancellationToken, left: task.CancellationToken, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock, ffi {
     while true {
         match stop.wait_fd(socket, 1, time.never()) {
             Ok(_) => {}

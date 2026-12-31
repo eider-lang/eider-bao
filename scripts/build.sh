@@ -91,9 +91,6 @@ crypto=("$toolchain"/lib/crypto/*/libeider_crypto.a)
 # libssl works only with the libcrypto of its own release.
 . "$root/tls/pin.sh"
 grep -qaF "AWS-LC $AWSLC_VERSION" "${crypto[0]}" || { echo "the toolchain's crypto library is not AWS-LC $AWSLC_VERSION, for which tls/pin.sh is" >&2; exit 1; }
-# Of the toolchain's library only Eider's own part is linked, and the rest from tls/out.
-(cd "$out" && ar x "${crypto[0]}" eider_crypto.o)
-crypto=("$out/eider_crypto.o" "$root/tls/out/lib/libcrypto.a")
 
 # Linked twice: the first bao writes the prelude's bytecode, which the second one has inside. The
 # engine takes bytecode only from a program with the same build id, so both get one made of what

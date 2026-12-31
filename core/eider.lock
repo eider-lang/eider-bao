@@ -18,9 +18,9 @@ grants = ["io"]
 
 [[package]]
 name = "http"
-version = "0.12.0"
-source = "git+https://github.com/eider-lang/eider-http.git#2cd3fb5fe078fdb65922c35b4009c32721d9c52e"
-hash = "sha256-76b3b0fcde98a36b7f4b98bcdbb679431574a2d92b48488ff00f9778a02b6eec"
+version = "0.12.1"
+source = "git+https://github.com/eider-lang/eider-http.git#1ea84e3dddb40e0aeb6425d5a2c3ffdae84bfb0f"
+hash = "sha256-cbac7f27ee152fab5617ad67982ead6cc45fa628ec335a7ab55f40fe89171bcb"
 deps = ["json", "logging", "compression", "tls", "crypto"]
 grants = ["clock", "fs", "io", "net", "threads"]
 

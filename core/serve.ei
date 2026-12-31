@@ -151,7 +151,7 @@ fn linger(s: i32) uses net, io, clock {
 
 /// `stop` makes the task end: no new connections, and the requests in progress are answered.
 /// `left`: another program has the socket too, and gets the connections that wait when this one stops.
-pub type Server = { task: Task[()], stop: task.Token, left: task.Token }
+pub type Server = { task: Task[()], stop: task.CancellationToken, left: task.CancellationToken }
 
 pub fn zeros(n: usize) -> List[u8] { List.filled(0, n) }
 
