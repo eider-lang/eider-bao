@@ -2,7 +2,6 @@
 // the build takes one of the folders. No other file of host/ asks which system it is.
 #pragma once
 #include <cstdint>
-#include <spawn.h>
 #include <string>
 #include <sys/resource.h>
 #include <sys/types.h>
@@ -28,8 +27,6 @@ std::string systemAuthorities(); // the certificates that this system trusts, as
 
 // Descriptors that programs which are started do not get.
 int openPair(int pair[2]); // two sockets of this machine
-int openPipe(int pipe[2]);
-int openSocket(int family, int type, bool wait); // for a network
 void quiet(int fd); // writing to a socket whose other side has gone is an error, and no signal
 void breakConnection(int fd); // the other side hears of a reset, not of an end
 int familyOfSocket(int fd); // -1 if it is not one
@@ -49,13 +46,6 @@ bool watchSocket(int poller, int fd, uint64_t tag, bool writing); // `writing`: 
 void forgetSocket(int poller, int fd);
 int waitForSockets(int poller, Happened* out, int most, int milliseconds); // -1 is for ever
 
-// A descriptor that can be read from when a process has ended, or -1.
-int watchProcess(pid_t);
-// For posix_spawn: what the attributes need beside the shared ones, as flags; and to have a program get the
-// descriptor under its number, if that is open here.
-short spawnAttributes(posix_spawnattr_t*);
-void keepDescriptor(posix_spawn_file_actions_t*, int fd);
-
 // What the two functions that replace the system's in this program ask (host/permission.cpp).
 bool mayConnect(const sockaddr*);
 void nameResolved(const char* name, const addrinfo* found);
@@ -72,3 +62,7 @@ int cloneFile(int from, int to); // both share their blocks until one changes; n
 
 // For core/loop.ei, whose own reading works only where a waker is an eventfd.
 extern "C" void bao_waker_clear(int32_t waker);
+// For core/programs.ei. Room for as much between two programs as in the sockets that Node uses: some programs wait
+// for others to read. And what a program that has just started is not to have from this one.
+extern "C" void bao_widen(int32_t fd);
+extern "C" void bao_started(int32_t pid);

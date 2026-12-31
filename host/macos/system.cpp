@@ -255,30 +255,9 @@ int openPair(int pair[2])
     for (int i : { 0, 1 }) {
         closed(pair[i]);
         quiet(pair[i]);
-        // The system's 8 KB make programs wait that write more than that before they read.
-        int size = 262144;
-        setsockopt(pair[i], SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
-        setsockopt(pair[i], SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+        bao_widen(pair[i]);
     }
     return 0;
-}
-int openPipe(int ends[2])
-{
-    if (pipe(ends))
-        return -1;
-    closed(ends[0]);
-    closed(ends[1]);
-    return 0;
-}
-int openSocket(int family, int type, bool wait)
-{
-    int fd = closed(socket(family, type, 0));
-    if (fd >= 0) {
-        quiet(fd);
-        if (!wait)
-            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    }
-    return fd;
 }
 void quiet(int fd)
 {
@@ -349,26 +328,6 @@ int waitForSockets(int poller, Happened* out, int most, int milliseconds)
         out[i] = { reinterpret_cast<uint64_t>(events[i].udata), events[i].filter == EVFILT_READ,
             events[i].filter == EVFILT_READ ? !!(events[i].flags & (EV_EOF | EV_ERROR)) : !!(events[i].flags & EV_ERROR) };
     return n;
-}
-
-int watchProcess(pid_t pid)
-{
-    int queue = closed(kqueue());
-    struct kevent event;
-    EV_SET(&event, pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, nullptr);
-    if (queue >= 0 && kevent(queue, &event, 1, nullptr, 0, nullptr)) {
-        close(queue);
-        return -1;
-    }
-    return queue;
-}
-
-// The system cannot open a descriptor so that no program gets it, so none gets one that is not named here.
-short spawnAttributes(posix_spawnattr_t*) { return POSIX_SPAWN_CLOEXEC_DEFAULT; }
-void keepDescriptor(posix_spawn_file_actions_t* actions, int fd)
-{
-    if (fcntl(fd, F_GETFD) >= 0)
-        posix_spawn_file_actions_addinherit_np(actions, fd);
 }
 
 int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
@@ -542,3 +501,12 @@ extern "C" int getaddrinfo(const char* name, const char* service, const addrinfo
         bao::nameResolved(name, *found);
     return error;
 }
+
+// The system's 8 KB between two sockets make programs wait that write more than that before they read. Its pipes grow.
+void bao_widen(int32_t fd)
+{
+    int size = 262144;
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+}
+void bao_started(int32_t) { }

@@ -4,7 +4,7 @@
 const EventEmitter = require('events');
 const internal = globalThis.__bao_internal, { operation, nextId, FILE, check } = internal;
 const errno = require('bao:errno');
-const CLOSE = 21, SEND = 47, DUPLICATE = 48, RECEIVE = 59, SHUTDOWN = 12, WAIT = 12; // files.cpp, core/datagram.ei, core/loop.ei
+const CLOSE = 21, SEND = 47, DUPLICATE = 48, RECEIVE = 59, SHUTDOWN = 12, WAIT = 12; // host/files.cpp, core/programs.ei, core/datagram.ei, core/loop.ei
 const MANY = 16; // how many pieces are read before others get their turn
 const native = (fd) => { require('net'); return new internal.Native(fd); };
 const number = (bytes) => Number(new TextDecoder().decode(bytes));

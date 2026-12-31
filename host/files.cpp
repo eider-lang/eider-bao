@@ -32,22 +32,15 @@ static std::set<int> held;
 namespace bao {
 int64_t cipherCall(const std::string& head, const std::string& body, std::string& out);
 int64_t unpackCall(const std::string& codec, const uint8_t* in, size_t size, std::string& out);
-int64_t spawnProgram(const std::string& what, std::string& answer);
-int64_t runProgram(const std::string& what, const std::string& input, std::string& answer);
-int64_t receiveOn(int fd, std::string& answer);
-int64_t sendOn(int fd, const std::string& data, bool wait, int gift);
-int64_t duplicate(int fd);
 int64_t codecStep(int64_t id);
-int64_t sharedPort(const std::string& host, int port, bool listening);
 }
 
 // js/node/fs.js has the same list.
 enum Call {
     Open = 20, Close, Read, Write, Stat, LStat, FStat, FTruncate, FSync, ReadLink, UTimes, Link, Chown, Access,
     Truncate, MkDir, RmDir, Unlink, FUTimes, FChmod, StatFS, FDataSync, LUTimes, MkDTemp, LChown, FChown,
-    Spawn = 46, Send, Duplicate, KeepPort, // host/spawn.cpp
+    // 46 to 49, 58 and 59 are core/programs.ei
     ChDir = 50, CopyOver = 52, SocketPair, Priority, CodecStep, ListKinds, MkSTemp,
-    Run, Receive, // host/spawn.cpp
     // 60 and 61 are core/lookup.ei
     Hold = 62,
 };
@@ -271,24 +264,6 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
     }
     case ListKinds:
         return listKinds(path);
-    case Spawn:
-        return bao::spawnProgram(path, answer);
-    case Run:
-        return bao::runProgram(path, data, answer);
-    case Receive:
-        return bao::receiveOn(fd, answer);
-    case Send: { // path: the descriptor, 1 to wait until everything is sent, and one that goes along
-        int to = -1, wait = 0, gift = -1;
-        sscanf(path.c_str(), "%d %d %d", &to, &wait, &gift);
-        return bao::sendOn(to, data, wait, gift);
-    }
-    case Duplicate:
-        return bao::duplicate(fd);
-    case KeepPort: // the port; it is kept until this program ends
-        if (int64_t kept = bao::sharedPort("::", 0, false); kept >= 0)
-            return kept % 65536;
-        else
-            return kept;
     case Hold: { // path: 1 to hold, 0 to go on
         std::lock_guard lock(heldLock);
         if (path == "1")

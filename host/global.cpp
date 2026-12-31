@@ -1301,21 +1301,6 @@ JSC_DEFINE_HOST_FUNCTION(byteLength, (JSGlobalObject* globalObject, CallFrame* c
     return JSValue::encode(jsNumber(static_cast<double>(length)));
 }
 
-int64_t sharedPort(const std::string& host, int port, bool listening);
-int64_t givenPort(int fd);
-
-// The socket times 65536 plus the real port. A host that starts with `+` shares the port with other
-// programs that ask for the same, and one that starts with `#` is a socket that is there already.
-static int64_t listenOn(const std::string& host, int port)
-{
-    if (!host.starts_with('+') && !host.starts_with('#'))
-        return eider_listen(host.c_str(), port);
-    int64_t listening = host[0] == '#' ? givenPort(atoi(host.c_str() + 1)) : sharedPort(host.substr(1), port, true);
-    if (listening < 0)
-        state().result = strerror(static_cast<int>(-listening));
-    return listening;
-}
-
 // __bao_listen(id, host, port, tls): the socket times 65536 plus the real port; connections come as events of `id`
 JSC_DEFINE_HOST_FUNCTION(listenRaw, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -1327,7 +1312,7 @@ JSC_DEFINE_HOST_FUNCTION(listenRaw, (JSGlobalObject* globalObject, CallFrame* ca
         return { };
     }
     RETURN_IF_EXCEPTION(scope, { });
-    int64_t listening = listenOn(host, callFrame->argument(2).asInt32());
+    int64_t listening = eider_listen(host.c_str(), callFrame->argument(2).asInt32());
     if (listening < 0) {
         throwException(globalObject, scope, createError(globalObject, fromUTF8(state().result)));
         return { };
@@ -1532,7 +1517,7 @@ JSC_DEFINE_HOST_FUNCTION(serve, (JSGlobalObject* globalObject, CallFrame* callFr
         return { };
     }
     RETURN_IF_EXCEPTION(scope, { });
-    int64_t listening = listenOn(host, callFrame->argument(2).asInt32());
+    int64_t listening = eider_listen(host.c_str(), callFrame->argument(2).asInt32());
     if (listening < 0) {
         throwException(globalObject, scope, createError(globalObject, fromUTF8(state().result)));
         return { };

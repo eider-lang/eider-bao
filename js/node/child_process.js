@@ -1,4 +1,4 @@
-// node:child_process. host/spawn.cpp starts the programs, core/jobs.ei waits for them.
+// node:child_process. core/programs.ei starts the programs, core/jobs.ei waits for them.
 const EventEmitter = require('events');
 const net = require('net');
 const { channel: told, tracingChannel } = require('diagnostics_channel');
@@ -88,7 +88,7 @@ const listOf = (stdio, channel) => {
   else throw check.invalidValue('stdio', stdio);
   return channel ? [...stdio, channel] : stdio;
 };
-// The streams of the child: for each what `spawnProgram` in host/spawn.cpp is told.
+// The streams of the child: for each what core/programs.ei is told.
 const streamsOf = (stdio, sync) => {
   if (typeof stdio === 'string') stdio = listOf(stdio);
   else if (!Array.isArray(stdio)) throw check.invalidValue('stdio', stdio);

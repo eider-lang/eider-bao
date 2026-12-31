@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <sched.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
@@ -74,8 +75,6 @@ std::string systemAuthorities()
 }
 
 int openPair(int pair[2]) { return socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair); }
-int openPipe(int pipe[2]) { return pipe2(pipe, O_CLOEXEC); }
-int openSocket(int family, int type, bool wait) { return socket(family, type | SOCK_CLOEXEC | (wait ? 0 : SOCK_NONBLOCK), 0); }
 void quiet(int) { }
 void breakConnection(int fd)
 {
@@ -117,22 +116,6 @@ int waitForSockets(int poller, Happened* out, int most, int milliseconds)
     for (int i = 0; i < n; i++)
         out[i] = { events[i].data.u64, !!(events[i].events & EPOLLIN), !!(events[i].events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)) };
     return n;
-}
-
-// glibc has pidfd_open from 2.36 on; releases are built with 2.34.
-int watchProcess(pid_t pid) { return static_cast<int>(syscall(SYS_pidfd_open, pid, 0)); }
-
-short spawnAttributes(posix_spawnattr_t* attributes)
-{
-    sched_param usual { }; // this process may have another class (host/linux/cpu.cpp)
-    posix_spawnattr_setschedpolicy(attributes, SCHED_OTHER);
-    posix_spawnattr_setschedparam(attributes, &usual);
-    return POSIX_SPAWN_SETSCHEDULER;
-}
-void keepDescriptor(posix_spawn_file_actions_t* actions, int fd)
-{
-    if (fd > 2 && fcntl(fd, F_GETFD) >= 0)
-        posix_spawn_file_actions_adddup2(actions, fd, fd);
 }
 
 int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
@@ -182,4 +165,12 @@ extern "C" int __wrap_getaddrinfo(const char* name, const char* service, const a
     if (!error)
         bao::nameResolved(name, *found);
     return error;
+}
+
+void bao_widen(int32_t fd) { fcntl(fd, F_SETPIPE_SZ, 262144); }
+void bao_started(int32_t pid)
+{
+    sched_param usual { };
+    if (sched_getscheduler(0) == SCHED_BATCH) // host/linux/cpu.cpp
+        sched_setscheduler(pid, SCHED_OTHER, &usual);
 }

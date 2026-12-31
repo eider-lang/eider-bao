@@ -24,6 +24,7 @@ import bao_core.crypto as primitives
 import bao_core.fetch
 import bao_core.files
 import bao_core.jobs
+import bao_core.programs
 import bao_core.lookup
 import bao_core.serve
 import bao_core.sockets
@@ -234,7 +235,7 @@ fn direct_text(which: i32) -> List[u8] uses ffi {
 }
 
 pub fn work(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads, ffi {
-    if op >= 100 { jobs.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) } else if op == LOOK_UP { lookup.name(path, data) } else if op == NAME_ADDRESS { lookup.service(path, data) } else { files.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) }
+    if op >= 100 { jobs.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) } else if op == LOOK_UP { lookup.name(path, data) } else if op == NAME_ADDRESS { lookup.service(path, data) } else if programs.does(op) { programs.run(op, path, data) } else { files.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) }
 }
 
 impl Loop {

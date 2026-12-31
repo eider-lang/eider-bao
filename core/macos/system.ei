@@ -13,7 +13,8 @@ pub fn system() -> platform.System {
         0, // gap: addresses begin at every 4 bytes
         true, // shares_as_port
         256, // most_jobs: a task is a thread there, and the system allows some thousands
-        -47 // disconnected: there is no such family, it says, and has done it
+        -47, // disconnected: there is no such family, it says, and has done it
+        60, 55 // timed_out, no_room
     )
 }
 

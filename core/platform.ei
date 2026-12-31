@@ -27,5 +27,8 @@ pub type System = {
     /// How many operations on files and the like may run at a time; 0 for as many as there are
     most_jobs: usize,
     /// What it says, less than 0, when it has ended the connection of a UDP socket
-    disconnected: i64
+    disconnected: i64,
+    /// Its error numbers: the time is up, and there is no room left for data
+    timed_out: i32,
+    no_room: i32
 }

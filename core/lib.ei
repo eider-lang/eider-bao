@@ -12,6 +12,7 @@ import bao_core.loop
 import bao_core.packages
 import bao_core.resolve
 import bao_core.permissions
+import bao_core.programs
 import bao_core.scripts
 import bao_core.serve
 import bao_core.upgrade as upgrader
@@ -65,7 +66,18 @@ export fn transpile() -> i32 uses ffi { resolve.transpile(loop.text(0), loop.tex
 
 /// Listens on an address: the socket times 65536 plus the port, or -1 and why not.
 export fn listen(host: str, port: i32) -> i64 uses io, net, ffi {
-    match serve.listen(sys.lit(host), port) {
+    // A host that starts with `+` shares the port with other programs that ask for the same, and one that starts with
+    // `#` is a socket that is there already.
+    let name = sys.lit(host)
+    let rest = if name.len() > 0 { bytes.slice(name, 1, name.len()) } else { name }
+    let r = if rest.len() < name.len() && name[0] == 43 {
+        programs.shared_port(rest, port, true)
+    } else if rest.len() < name.len() && name[0] == 35 {
+        programs.given_port(bytes.parse_u64(rest).unwrap_or(0) as i32)
+    } else {
+        serve.listen(name, port)
+    }
+    match r {
         Ok(a) => a
         Err(e) => {
             let code = resolve.done(1, e.message.bytes())

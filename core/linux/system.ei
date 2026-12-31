@@ -13,6 +13,7 @@ pub fn system() -> platform.System {
         4, // gap: addresses begin at every 8 bytes
         false, // shares_as_port
         0, // most_jobs
-        0 // disconnected
+        0, // disconnected
+        110, 105 // timed_out, no_room
     )
 }

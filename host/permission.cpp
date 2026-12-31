@@ -418,7 +418,7 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
             needs.push_back(writes(path));
         return needs;
     }
-    case 46: case 58: { // programs, as host/spawn.cpp reads them: how many streams, their kinds, four more, the file
+    case 46: case 58: { // programs, as core/programs.ei reads them: how many streams, their kinds, four more, the file
         size_t at = 0;
         auto next = [&] {
             size_t end = std::min(path.find('\0', at), path.size());
