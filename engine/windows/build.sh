@@ -39,12 +39,13 @@ git -C src sparse-checkout set Source/JavaScriptCore Source/WTF Source/bmalloc S
   Source/ThirdParty/capstone Source/ThirdParty/simdutf Source/ThirdParty/gtest Tools/Scripts Tools/cmake Tools/TestWebKitAPI
 cat "$here"/../patches/*.patch "$here"/*.patch | git -C src apply
 
-# -fms-extensions: for _AddressOfReturnAddress, with which the engine finds the frame of the script that called it.
+# -fms-extensions: for _AddressOfReturnAddress, with which the engine finds the frame of the script that called it, and in C for
+# __declspec(thread), without which the allocator shares one cache among all threads.
 cmake -S src -B build -G Ninja -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 \
   -DCMAKE_C_COMPILER="$work/mingw/bin/$target-clang" -DCMAKE_CXX_COMPILER="$work/mingw/bin/$target-clang++" -DCMAKE_RC_COMPILER="$work/mingw/bin/$target-windres" \
   -DCMAKE_FIND_ROOT_PATH="$work/mingw/$target" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER -DPORT=JSCOnly -DCMAKE_BUILD_TYPE=Release -DENABLE_STATIC_JSC=ON \
   -DUSE_THIN_ARCHIVES=OFF -DDEBUG_FISSION=OFF -DENABLE_REMOTE_INSPECTOR=OFF -DICU_ROOT="$work/icu/install" \
-  -DCMAKE_CXX_FLAGS="-g0 -fms-extensions -DU_STATIC_IMPLEMENTATION" -DCMAKE_C_FLAGS=-g0
+  -DCMAKE_CXX_FLAGS="-g0 -fms-extensions -DU_STATIC_IMPLEMENTATION" -DCMAKE_C_FLAGS="-g0 -fms-extensions"
 ninja -C build -j "$jobs" jsc
 
 cp build/bin/jsc.exe "$out/bin/"
