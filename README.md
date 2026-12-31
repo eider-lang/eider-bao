@@ -115,8 +115,7 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 ## Limits
 
 - **Linux and macOS only.** On Linux it needs glibc, so Alpine and other systems with musl do not work. Intel Macs and Windows are not supported.
-- **On macOS**, the kernel does not enforce permissions; bao itself does. `fs.watch` looks for changes ten times a second instead of being
-  told, which costs more in large folders.
+- **On macOS**, the kernel does not enforce permissions; bao itself does.
 - **Types are not checked**, only removed.
 - **Native addons** (`.node`) do not load.
 - **`bao build` has no CSS** yet.
