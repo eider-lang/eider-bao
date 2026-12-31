@@ -394,6 +394,7 @@ impl Loop {
                 }
                 self.listeners.insert(id, serve.Server(spawn(|| -> () {
                     sockets.accept(socket, stop, left, |s: i32, peer: List[u8]| -> () { let sent = events.send(Accepted(id, s, peer), time.never()) })
+                    let free = files.run(files.HOLD, "0".bytes(), bytes.from_i64(socket as i64))
                     let closed = fd.close(socket)
                     let sent = events.send(Told(id, sockets.CLOSED, List.new()), time.never())
                 }), stop, left))

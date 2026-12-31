@@ -12,6 +12,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <mutex>
+#include <set>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -21,6 +23,11 @@
 #include <unistd.h>
 
 static thread_local std::string answer;
+
+// The listening sockets on which nothing is accepted for now: another program has just got them too, and this one may be
+// about to close its own. JavaScript's thread holds them, and the tasks that accept look (core/sockets.ei).
+static std::mutex heldLock;
+static std::set<int> held;
 
 namespace bao {
 int64_t cipherCall(const std::string& head, const std::string& body, std::string& out);
@@ -42,6 +49,7 @@ enum Call {
     ChDir = 50, CopyTree, CopyOver, SocketPair, Priority, CodecStep, ListKinds, MkSTemp,
     Run, Receive, // host/spawn.cpp
     // 60 and 61 are core/lookup.ei
+    Hold = 62,
 };
 
 static int64_t result(int64_t n) { return n < 0 ? -errno : n; }
@@ -341,6 +349,14 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
             return kept % 65536;
         else
             return kept;
+    case Hold: { // path: 1 to hold, 0 to go on
+        std::lock_guard lock(heldLock);
+        if (path == "1")
+            held.insert(fd);
+        else
+            held.erase(fd);
+        return 0;
+    }
     case ChDir:
         return result(chdir(path.c_str()));
     case SocketPair: { // two numbers
@@ -374,6 +390,12 @@ int64_t bao_posix(int32_t call, const uint8_t* p, uint64_t pn, const uint8_t* d,
     }
     }
     return -ENOSYS;
+}
+
+int32_t bao_held(int32_t fd)
+{
+    std::lock_guard lock(heldLock);
+    return held.contains(fd);
 }
 
 int64_t bao_posix_size() { return static_cast<int64_t>(answer.size()); }

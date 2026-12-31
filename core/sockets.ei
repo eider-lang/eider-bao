@@ -23,6 +23,7 @@ import tls.x509
 import bao_core.greet
 
 extern "c" fn bao_tune(fd: i32, how: List[u8])
+extern "c" fn bao_held(fd: i32) -> i32
 
 /// Something to send. `op` is the operation to settle when it is written.
 pub type Piece = { op: i64, kind: i32, data: List[u8] }
@@ -713,13 +714,19 @@ fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Res
 }
 
 /// Accepts connections until `stop`, and those that wait then unless they are `left` to another program; `accepted` gets each socket and who is at the other end.
-pub fn accept(socket: i32, stop: task.Token, left: task.Token, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock {
+pub fn accept(socket: i32, stop: task.Token, left: task.Token, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock, ffi {
     while true {
         match stop.wait_fd(socket, 1, time.never()) {
             Ok(_) => {}
             Err(_) => { break }
         }
         if stop.is_cancelled() { break }
+        // Another program has just got it too: this one may be about to close it.
+        let held = unsafe { bao_held(socket) }
+        if held != 0 {
+            time.sleep_ms(1)
+            continue
+        }
         match net.accept(socket, true) {
             Ok(Some(a)) => {
                 quietly(net.set_option(a.fd, net.NODELAY, 1))

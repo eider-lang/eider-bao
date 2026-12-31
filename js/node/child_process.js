@@ -106,7 +106,7 @@ const streamsOf = (stdio, sync) => {
     }
     if (one === 'inherit') return { type: 'inherit', kind: 'inherit', fd: i };
     const held = one._handle ?? one.handle ?? one;
-    if (held.handed === false) held.handed = true;
+    held.hand?.();
     const own = typeof one === 'number' ? one : typeof one.fd === 'number' && one.fd >= 0 ? one.fd : undefined;
     if (own !== undefined) return { type: 'fd', kind: own === i ? 'inherit' : String(own), fd: own };
     const handle = one._handle ?? one.handle;

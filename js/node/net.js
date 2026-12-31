@@ -73,6 +73,14 @@ class ServerHandle extends Native {
   #server;
   handed = false; // whether another program has it too
   constructor(fd, server) { super(fd); this.#server = server; }
+  // Nothing is accepted here until the program has had the time to close it: a client may know of the other one already.
+  hand() {
+    this.handed = true;
+    const { fd } = this;
+    if (fd < 0) return;
+    __bao_file(62, '1', String(fd));
+    process.nextTick(() => { if (this.#server._handle === this) __bao_file(62, '0', String(fd)); });
+  }
   close(callback) { this.fd = -1; this.#server.close(callback); }
   ref() { this.#server.ref(); }
   unref() { this.#server.unref(); }

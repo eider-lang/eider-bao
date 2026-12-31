@@ -53,6 +53,7 @@ const REALPATH: i32 = 11
 const SYMLINK: i32 = 12 // data: what it points to
 const CHMOD: i32 = 13 // data: the mode, in decimal
 const READ_WHOLE: i32 = 15 // as READ, for node:fs, which has a limit
+pub const HOLD: i32 = 62 // of host/files.cpp; path: 1 to hold and 0 to go on, data: a listening socket
 const PART: i32 = 14 // data: where to start and how much to read, with a space between
 
 pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs, ffi {

@@ -179,7 +179,7 @@ class Got extends EventEmitter { // those that it was given
 }
 const KINDS = {
   __proto__: null,
-  'net.Native': { is: (handle) => !!internal.Native && handle instanceof internal.Native, send(channel, message, handle) { if (handle.handed === false) handle.handed = true; return handle.fd; }, got: (channel, message, handle, give) => give(handle) },
+  'net.Native': { is: (handle) => !!internal.Native && handle instanceof internal.Native, send(channel, message, handle) { handle.hand?.(); return handle.fd; }, got: (channel, message, handle, give) => give(handle) },
   'net.Socket': {
     is: (handle) => handle instanceof require('net').Socket,
     send(channel, message, socket, { keepOpen }, target) {
@@ -202,7 +202,7 @@ const KINDS = {
   },
   'net.Server': {
     is: (handle) => handle instanceof require('net').Server,
-    send(channel, message, server) { if (server._handle) server._handle.handed = true; return server._handle?.fd; },
+    send(channel, message, server) { server._handle?.hand?.(); return server._handle?.fd; },
     got(channel, message, handle, give) { const { Server } = require('net'), server = new Server(); server.listen(handle, () => give(server)); },
   },
   'dgram.Socket': {
