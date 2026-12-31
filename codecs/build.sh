@@ -11,15 +11,15 @@ stamp=$(cat "$here/pin.sh" "$here/build.sh" | sha256sum | cut -c1-16)
 new=$(mktemp -d "$here/work.XXXXXX")
 trap 'rm -rf "$new"' EXIT
 mkdir -p "$new/out/include" "$new/out/lib" "$new/out/licences" "$new/objects"
-fetch() { # name url checksum
+fetch() { # name url checksum, and what not to unpack: symbolic links, which Windows may not let us make
   curl -fsSL --retry 3 -o "$new/$1.tar.gz" "$2"
   echo "$3  $new/$1.tar.gz" | sha256sum --check --quiet >&2
   mkdir "$new/$1"
-  tar -xzf "$new/$1.tar.gz" -C "$new/$1" --strip-components=1
+  tar -xzf "$new/$1.tar.gz" -C "$new/$1" --strip-components=1 --exclude="${4:-nothing}"
 }
 fetch zlib "$ZLIB_URL" "$ZLIB_SHA256" & a=$!
 fetch brotli "$BROTLI_URL" "$BROTLI_SHA256" & b=$!
-fetch zstd "$ZSTD_URL" "$ZSTD_SHA256" & c=$!
+fetch zstd "$ZSTD_URL" "$ZSTD_SHA256" "*/tests" & c=$!
 wait $a; wait $b; wait $c
 
 zlib=$new/zlib brotli=$new/brotli/c zstd=$new/zstd/lib

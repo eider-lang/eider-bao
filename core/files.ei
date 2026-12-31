@@ -4,8 +4,9 @@ import std.bytes
 import std.fs
 import std.ioerror
 import bao_core.serve
+import bao_core.windows.files as windows
 
-/// The operations from 20 on are system calls: host/files.cpp has them.
+/// The operations from 20 on are system calls: host/unix/files.cpp has them, and for Windows core/windows/files.ei.
 extern "c" fn bao_posix(call: i32, path: List[u8], data: List[u8]) -> i64
 extern "c" fn bao_posix_size() -> i64
 extern "c" fn bao_posix_take(inout out: List[u8])
@@ -39,6 +40,9 @@ pub fn own_path() -> List[u8] uses ffi {
     out
 }
 
+/// As the host's errors, for js/node/fs.js.
+fn numbered(e: ioerror.Error) -> ioerror.Error { if e.code > 0 { ioerror.new(ioerror.Other, "errno {e.code}") } else { e } }
+
 const READ: i32 = 1
 const WRITE: i32 = 2 // data: the new content
 const APPEND: i32 = 3
@@ -58,6 +62,7 @@ const PART: i32 = 14 // data: where to start and how much to read, with a space 
 
 pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs, ffi {
     let nothing: List[u8] = List.new()
+    if sys.OS == "windows" && windows.does(op) { return windows.run(op, path, data).map_err(|e: ioerror.Error| -> ioerror.Error numbered(e)) }
     if op >= 20 {
         let n = unsafe { bao_posix(op, path, data) }
         if n < 0 { return Err(ioerror.new(ioerror.Other, "errno {-n}")) }

@@ -1,0 +1,201 @@
+//! The operations on files from 20 on, for core/files.ei, on Windows. (On Linux and macOS host/unix/files.cpp has them, with
+//! details of the system calls that only exist there.)
+import core.sys
+import std.bytes
+import std.fd
+import std.fs
+import std.ioerror
+import std.strings
+
+// As in host/unix/files.cpp.
+const OPEN: i32 = 20
+const CLOSE: i32 = 21
+const READ: i32 = 22
+const WRITE: i32 = 23
+const STAT: i32 = 24
+const LSTAT: i32 = 25
+const FSTAT: i32 = 26
+const FTRUNCATE: i32 = 27
+const FSYNC: i32 = 28
+const READLINK: i32 = 29
+const UTIMES: i32 = 30
+const LINK: i32 = 31
+const CHOWN: i32 = 32
+const ACCESS: i32 = 33
+const TRUNCATE: i32 = 34
+const MKDIR: i32 = 35
+const RMDIR: i32 = 36
+const UNLINK: i32 = 37
+const FUTIMES: i32 = 38
+const FCHMOD: i32 = 39
+const STATFS: i32 = 40
+const FDATASYNC: i32 = 41
+const LUTIMES: i32 = 42
+const MKDTEMP: i32 = 43
+const LCHOWN: i32 = 44
+const FCHOWN: i32 = 45
+const COPY: i32 = 52
+const LIST_KINDS: i32 = 56
+const MKSTEMP: i32 = 57
+
+// The C library's numbers, as js/windows/system.js has them.
+const EPERM: i64 = 1
+const EACCES: i64 = 13
+const ENOTDIR: i64 = 20
+
+/// Whether `run` has the operation. The others are the host's.
+pub fn does(op: i32) -> bool { (op >= OPEN && op <= FCHOWN) || op == COPY || op == LIST_KINDS || op == MKSTEMP }
+
+pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs {
+    let n = bytes.split(data, 32)
+    let nothing: List[u8] = List.new()
+    if op == OPEN { return Ok(bytes.from_i64(fd.open(path, opening(int(n, 0)), int(n, 1) as i32)? as i64)) }
+    if op == READ {
+        let asked = int(n, 1)
+        let most: i64 = if asked > 1073741824 { 1073741824 as i64 } else { asked }
+        return if int(n, 2) < 0 { fd.read(int(n, 0) as i32, most) } else { fd.read_at(int(n, 0) as i32, most, int(n, 2)) }
+    }
+    if op == WRITE { return Ok(bytes.from_i64(write(bytes.split(path, 32), data)?)) }
+    if op == STAT { return Ok(described(fs.info(path)?)) }
+    if op == LSTAT { return Ok(described(fs.link_info(path)?)) }
+    if op == FSTAT { return Ok(described(fd.info(int(n, 0) as i32)?)) }
+    if op == READLINK { return fs.read_link(path) }
+    if op == MKDTEMP { return fs.temp_dir(path) }
+    if op == MKSTEMP {
+        let made = fs.temp_file(path)?
+        let kept = fd.dup(made.file.fd)? // the other one closes itself
+        return Ok("{kept} {sys.to_string(made.path)}".bytes())
+    }
+    if op == LIST_KINDS { return list(path) }
+    if op == STATFS {
+        let s = fs.statvfs(path)?
+        let size = if s.block_size > 0 { s.block_size } else { 1 }
+        return Ok("0 {size} {size} {s.total_bytes / size} {s.free_bytes / size} {s.available_bytes / size} {s.total_inodes} {s.free_inodes}".bytes())
+    }
+    let done = if op == CLOSE {
+        fd.close(int(n, 0) as i32)?
+    } else if op == FTRUNCATE {
+        fd.truncate(int(n, 0) as i32, int(n, 1))?
+    } else if op == TRUNCATE {
+        fd.truncate(fd.open_owned(path, fd.WRITE, 0)?.fd, int(n, 0))?
+    } else if op == FSYNC {
+        fd.sync(int(n, 0) as i32)?
+    } else if op == FDATASYNC {
+        fd.sync_data(int(n, 0) as i32)?
+    } else if op == UTIMES {
+        fs.set_times(path, nanoseconds(n, 0), nanoseconds(n, 1))?
+    } else if op == LUTIMES {
+        fs.set_link_times(path, nanoseconds(n, 0), nanoseconds(n, 1))?
+    } else if op == FUTIMES {
+        fd.set_times(int(n, 0) as i32, nanoseconds(n, 1), nanoseconds(n, 2))?
+    } else if op == LINK {
+        fs.hard_link(path, data)?
+    } else if op == ACCESS {
+        reachable(path, int(n, 0))?
+    } else if op == MKDIR {
+        fs.mkdir(path, (int(n, 0) & 511) as u32)?
+    } else if op == RMDIR {
+        if fs.link_info(path)?.kind != fd.DIR { return Err(wrong("not a directory", ENOTDIR)) }
+        fs.remove(path)?
+    } else if op == UNLINK {
+        if fs.link_info(path)?.kind == fd.DIR { return Err(wrong("a directory", EPERM)) }
+        fs.remove(path)?
+    } else if op == FCHMOD {
+        if path.len() > 0 { fs.chmod(path, (int(n, 1) & 4095) as u32)? } else { fd.chmod(int(n, 0) as i32, (int(n, 1) & 4095) as i32)? }
+    } else if op == COPY {
+        let to = bytes.slice(data, 1, data.len())
+        if data[0] == 49 { fs.copy_new(path, to)? } else { fs.copy(path, to)? }
+    } else {
+        true // files have no owners by number here, and Node says nothing either
+    }
+    Ok(nothing)
+}
+
+fn wrong(what: str, number: i64) -> ioerror.Error { ioerror.from_status(what, -number) }
+
+fn int(n: List[List[u8]], i: usize) -> i64 {
+    if i >= n.len() || n[i].len() == 0 { return 0 }
+    let negative = n[i][0] == 45
+    let mut value: i64 = 0
+    for c in bytes.slice(n[i], if negative { 1 } else { 0 }, n[i].len()) {
+        if c < 48 || c > 57 { break } // a fraction
+        value = value * 10 + (c - 48) as i64
+    }
+    if negative { -value } else { value }
+}
+
+/// Seconds, which may have a fraction.
+fn nanoseconds(n: List[List[u8]], i: usize) -> i64 {
+    if i >= n.len() { return 0 }
+    match strings.parse_f64(sys.to_string(n[i])) {
+        Ok(s) => (s * 1000000.0) as i64 * 1000 // a double has no more digits
+        Err(e) => 0
+    }
+}
+
+/// js/windows/system.js has the numbers.
+fn opening(how: i64) -> i32 {
+    let mut flags = (how & 3) as i32
+    if (how & 256) != 0 { flags = flags | fd.CREATE }
+    if (how & 1024) != 0 { flags = flags | fd.EXCLUSIVE }
+    if (how & 512) != 0 { flags = flags | fd.TRUNCATE }
+    if (how & 8) != 0 { flags = flags | fd.APPEND }
+    flags
+}
+
+/// `to`: the descriptor, and where in the file if not where it is.
+fn write(to: List[List[u8]], data: List[u8]) -> Result[i64, ioerror.Error] uses io {
+    let file = int(to, 0) as i32
+    let from: i64 = if to.len() > 1 { int(to, 1) } else { -1 as i64 }
+    let mut done: i64 = 0
+    while done < data.len() as i64 {
+        let rest = if done == 0 { data } else { bytes.slice(data, done as usize, data.len()) }
+        let r = if from < 0 { fd.write(file, rest) } else { fd.write_at(file, rest, from + done) }
+        match r {
+            Ok(n) => { done += n }
+            Err(e) => { return if done > 0 { Ok(done) } else { Err(e) } } // what has gone out before counts
+        }
+    }
+    Ok(done)
+}
+
+/// What a script asks of `mode`: 2 to write, and 4 and 1, which every file allows here.
+fn reachable(path: List[u8], mode: i64) -> Result[bool, ioerror.Error] uses fs {
+    let s = fs.info(path)?
+    if (mode & 2) != 0 && s.kind != fd.DIR && (s.mode & 128) == 0 { return Err(wrong("read-only", EACCES)) }
+    Ok(true)
+}
+
+/// As describeFile of host/system.h: device mode links user group rdev block-size inode size blocks, and four times.
+fn described(s: fd.Info) -> List[u8] {
+    let kind = if s.kind == fd.FILE { 32768 } else if s.kind == fd.DIR { 16384 } else if s.kind == fd.SYMLINK { 40960 } else if s.kind == fd.FIFO { 4096 } else if s.kind == fd.SOCKET { 49152 } else if s.kind == fd.CHAR_DEVICE { 8192 } else if s.kind == fd.BLOCK_DEVICE { 24576 } else { 0 }
+    let mut out = "{s.device} {kind | (s.mode & 4095)} {s.links} {s.uid} {s.gid} 0 4096 {s.inode} {s.size} {(s.allocated + 511) / 512}".bytes()
+    for t in List[s.accessed_ns, s.modified_ns, s.changed_ns, s.created_ns.unwrap_or(s.changed_ns)] {
+        let rest = ((t % 1000000000) + 1000000000) % 1000000000
+        bytes.append(inout out, " {(t - rest) / 1000000000} {rest}".bytes())
+    }
+    out
+}
+
+/// For each entry its kind, its name and a NUL; in order of the names.
+fn list(path: List[u8]) -> Result[List[u8], ioerror.Error] uses fs {
+    let mut kinds: Map[List[u8], u8] = Map.new()
+    let mut names: List[List[u8]] = List.new()
+    for e in fs.list_kinds(path)? {
+        names.push(e.name)
+        let kind: u8 = match e.kind {
+            fs.File => 49
+            fs.Dir => 50
+            fs.Link => 52
+            _ => 51
+        }
+        kinds.insert(e.name, kind)
+    }
+    let mut out: List[u8] = List.new()
+    for name in fs.sort(names) {
+        out.push(kinds.get(name).unwrap_or(51))
+        bytes.append(inout out, name)
+        out.push(0)
+    }
+    Ok(out)
+}
