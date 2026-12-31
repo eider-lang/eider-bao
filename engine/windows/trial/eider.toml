@@ -1,0 +1,8 @@
+[package]
+name = "trial"
+version = "0.0.1"
+eider = "0.12"
+description = "The Eider half of the Windows trial"
+
+[ffi]
+symbols = ["trial_turn"]

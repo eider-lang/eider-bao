@@ -1,0 +1,29 @@
+//! The Eider half of the trial, as core/ is of bao: JavaScript calls it, and it has the main thread while it calls JavaScript.
+import std.task
+
+/// The host's: a turn of JavaScript.
+extern "c" fn trial_turn(n: i64) -> i64
+
+/// The sum of 1 to `n`, each half in a thread of its own.
+export fn sum(n: i64) -> i64 uses threads {
+    let half = n / 2
+    let low = spawn(|| -> i64 { add(1, half) })
+    let high = spawn(|| -> i64 { add(half + 1, n) })
+    low.join() + high.join()
+}
+
+fn add(from: i64, to: i64) -> i64 {
+    let mut total: i64 = 0
+    for i in from..to + 1 { total += i }
+    total
+}
+
+/// Calls JavaScript `turns` times, each with what the last one answered.
+export fn run_loop(turns: i64) -> i64 uses threads, ffi {
+    let mut n: i64 = 0
+    for _ in 0..turns {
+        let next = unsafe { trial_turn(n) }
+        n = next
+    }
+    n
+}

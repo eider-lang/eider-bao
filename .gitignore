@@ -9,3 +9,6 @@ codecs/out/
 codecs/work.*/
 tls/out/
 tls/work.*/
+engine/windows/work/
+engine/windows/out/
+engine/windows/trial/out/

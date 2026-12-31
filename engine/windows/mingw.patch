@@ -1,0 +1,120 @@
+diff --git a/Source/JavaScriptCore/CMakeLists.txt b/Source/JavaScriptCore/CMakeLists.txt
+index 14cfc582..a0085336 100644
+--- a/Source/JavaScriptCore/CMakeLists.txt
++++ b/Source/JavaScriptCore/CMakeLists.txt
+@@ -223,7 +223,7 @@ set(OFFLINE_ASM_FORMAT_ARGS "")
+ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
+     list(APPEND OFFLINE_ASM_FORMAT_ARGS --binary-format=ELF)
+ endif ()
+-if (MSVC AND NOT ENABLE_C_LOOP)
++if (WIN32 AND NOT ENABLE_C_LOOP)
+     list(APPEND OFFLINE_ASM_FORMAT_ARGS --platform=Windows)
+ endif ()
+ if (USE_APPLE_INTERNAL_SDK)
+diff --git a/Source/JavaScriptCore/assembler/MacroAssemblerX86_64.cpp b/Source/JavaScriptCore/assembler/MacroAssemblerX86_64.cpp
+index 8f66ef86..26012901 100644
+--- a/Source/JavaScriptCore/assembler/MacroAssemblerX86_64.cpp
++++ b/Source/JavaScriptCore/assembler/MacroAssemblerX86_64.cpp
+@@ -231,7 +231,7 @@ static_assert(sizeof(Probe::State) == PROBE_SIZE, "Probe::State::size's matches
+     "movaps " STRINGIZE_VALUE_OF(PROBE_CPU_XMM15_VECTOR_OFFSET) "(%rbp), %xmm15" "\n"
+ #endif // !OS(DARWIN)
+ 
+-#if COMPILER(MSVC)
++#if OS(WINDOWS) // COFF has no such directive
+ #define ASM_PREVIOUS_SECTION
+ #else
+ #define ASM_PREVIOUS_SECTION ".previous" "\n"
+diff --git a/Source/JavaScriptCore/assembler/PerfLog.cpp b/Source/JavaScriptCore/assembler/PerfLog.cpp
+index 20668b6e..abc55495 100644
+--- a/Source/JavaScriptCore/assembler/PerfLog.cpp
++++ b/Source/JavaScriptCore/assembler/PerfLog.cpp
+@@ -49,7 +49,7 @@
+ #include <unistd.h>
+ #endif
+ 
+-#if OS(WINDOWS)
++#if OS(WINDOWS) && COMPILER(MSVC) // MinGW has these two
+ #include <io.h>
+ 
+ inline static int open(const char* filename, int oflag, int pmode)
+diff --git a/Source/JavaScriptCore/runtime/ProfilerSupport.cpp b/Source/JavaScriptCore/runtime/ProfilerSupport.cpp
+index d1388620..f27c0572 100644
+--- a/Source/JavaScriptCore/runtime/ProfilerSupport.cpp
++++ b/Source/JavaScriptCore/runtime/ProfilerSupport.cpp
+@@ -43,7 +43,7 @@
+ #include <unistd.h>
+ #endif
+ 
+-#if OS(WINDOWS)
++#if OS(WINDOWS) && COMPILER(MSVC) // MinGW has these
+ #include <io.h>
+ 
+ inline static int open(const char* filename, int oflag, int pmode)
+diff --git a/Source/JavaScriptCore/shell/CMakeLists.txt b/Source/JavaScriptCore/shell/CMakeLists.txt
+index 368d4380..057b4240 100644
+--- a/Source/JavaScriptCore/shell/CMakeLists.txt
++++ b/Source/JavaScriptCore/shell/CMakeLists.txt
+@@ -15,7 +15,7 @@ if (WTF_OS_MACOS)
+ endif ()
+ 
+ if (WIN32)
+-    list(APPEND jsc_LIBRARIES Winmm)
++    list(APPEND jsc_LIBRARIES winmm)
+ endif ()
+ 
+ if (ENABLE_FUZZILLI)
+diff --git a/Source/WTF/wtf/CurrentTime.cpp b/Source/WTF/wtf/CurrentTime.cpp
+index f4b97e56..b1c51391 100644
+--- a/Source/WTF/wtf/CurrentTime.cpp
++++ b/Source/WTF/wtf/CurrentTime.cpp
+@@ -118,7 +118,7 @@ static double highResUpTime()
+         if (tickCount >= tickCountLast)
+             tickCountElapsed = (tickCount - tickCountLast);
+         else {
+-            __int64 tickCountLarge = tickCount + 0x100000000I64;
++            __int64 tickCountLarge = tickCount + 0x100000000LL;
+             tickCountElapsed = tickCountLarge - tickCountLast;
+         }
+ 
+diff --git a/Source/WTF/wtf/PlatformJSCOnly.cmake b/Source/WTF/wtf/PlatformJSCOnly.cmake
+index 09d0dff8..4233a501 100644
+--- a/Source/WTF/wtf/PlatformJSCOnly.cmake
++++ b/Source/WTF/wtf/PlatformJSCOnly.cmake
+@@ -23,7 +23,7 @@ if (WIN32)
+         win/Win32Handle.cpp
+     )
+     list(APPEND WTF_LIBRARIES
+-        DbgHelp
++        dbghelp
+         shlwapi
+         synchronization
+         winmm
+diff --git a/Source/WTF/wtf/win/PathWalker.h b/Source/WTF/wtf/win/PathWalker.h
+index 4641828b..edd65b93 100644
+--- a/Source/WTF/wtf/win/PathWalker.h
++++ b/Source/WTF/wtf/win/PathWalker.h
+@@ -25,7 +25,7 @@
+ 
+ #pragma once
+ 
+-#include <Windows.h>
++#include <windows.h>
+ #include <wtf/Forward.h>
+ #include <wtf/Noncopyable.h>
+ 
+diff --git a/Source/WTF/wtf/win/ThreadingWin.cpp b/Source/WTF/wtf/win/ThreadingWin.cpp
+index e4a29127..8840d311 100644
+--- a/Source/WTF/wtf/win/ThreadingWin.cpp
++++ b/Source/WTF/wtf/win/ThreadingWin.cpp
+@@ -132,9 +132,11 @@ void Thread::initializeCurrentThreadInternal(const char* szThreadName)
+     info.dwThreadID = GetCurrentThreadId();
+     info.dwFlags = 0;
+ 
++#if COMPILER(MSVC) // MinGW's compiler has no __try; debuggers there do without the name
+     __try {
+         RaiseException(MS_VC_EXCEPTION, 0, sizeof(info) / sizeof(ULONG_PTR), reinterpret_cast<ULONG_PTR*>(&info));
+     } __except(EXCEPTION_CONTINUE_EXECUTION) { }
++#endif
+ 
+     initializeCurrentThreadEvenIfNonWTFCreated();
+ }

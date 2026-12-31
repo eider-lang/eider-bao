@@ -1,0 +1,71 @@
+# The Windows trial (engine/windows): whether the engine works there, built with the compiler that Eider uses, and in one program
+# with Eider. bao itself does not build for Windows yet.
+name: Windows trial
+on:
+  push:
+    branches: [bundler]
+    paths: ['engine/windows/**', 'engine/pin.sh', 'engine/patches/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  EIDER_VERSION: 0.12.4
+  MINGW: '20261215'
+jobs:
+  engine: # on Linux, which is faster at it
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: engine
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: engine/windows/out
+          key: engine-windows-x64-${{ hashFiles('engine/pin.sh', 'engine/patches/*', 'engine/windows/build.sh', 'engine/windows/*.patch') }}
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy ninja-build ruby clang
+          engine/windows/build.sh
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.engine.outputs.cache-hit != 'true'
+        with:
+          path: engine/windows/out
+          key: engine-windows-x64-${{ hashFiles('engine/pin.sh', 'engine/patches/*', 'engine/windows/build.sh', 'engine/windows/*.patch') }}
+      - run: tar -czf engine.tgz -C engine/windows out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine
+          path: engine.tgz
+          compression-level: 0
+          retention-days: 3
+  trial:
+    needs: engine
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: engine
+      - name: Install the compiler and Eider
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar -xzf engine.tgz -C engine/windows
+          cd "$(cygpath "$RUNNER_TEMP")"
+          curl -fsSL --retry 5 -o mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$MINGW/llvm-mingw-$MINGW-ucrt-x86_64.zip"
+          echo "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797  mingw.zip" | sha256sum --check
+          unzip -q mingw.zip
+          export PATH="$PWD/llvm-mingw-$MINGW-ucrt-x86_64/bin:$PATH"
+          cygpath -w "$PWD/llvm-mingw-$MINGW-ucrt-x86_64/bin" >> "$GITHUB_PATH"
+          curl -fsSL --retry 5 -o install.ps1 "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.ps1"
+          powershell -ExecutionPolicy Bypass -File install.ps1 -Version "$EIDER_VERSION" -ToolchainVersion "$EIDER_VERSION"
+          cygpath -w "$(cygpath "$USERPROFILE")/.eider/bin" >> "$GITHUB_PATH"
+      - run: engine/windows/trial/run.sh
