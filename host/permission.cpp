@@ -679,8 +679,8 @@ std::string confinePermissions(const std::string& program, const std::string& en
             if (std::error_code none; !std::filesystem::exists(folder + "/tsconfig.json", none))
                 continue;
             for (auto& one : std::filesystem::directory_iterator(folder + "/", failed))
-                if (std::string name = one.path().filename(); name.starts_with("tsconfig") && name.ends_with(".json"))
-                    reads.push_back(one.path());
+                if (std::string name = one.path().filename().string(); name.starts_with("tsconfig") && name.ends_with(".json"))
+                    reads.push_back(one.path().generic_string());
         }
         confined = confine(wish);
         if (how == "only")

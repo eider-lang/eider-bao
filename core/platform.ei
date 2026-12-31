@@ -1,4 +1,4 @@
-//! What core/linux/system.ei and core/macos/system.ei answer.
+//! What core/linux, core/macos and core/windows answer.
 
 /// The numbers of the options of a UDP socket, for IPv4 and for IPv6
 pub type Multicast = { ttl: i32, hops: i32, loops: i32, interface: i32, join: i32, leave: i32, join_source: i32, leave_source: i32 }

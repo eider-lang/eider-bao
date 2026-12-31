@@ -20,8 +20,8 @@ grep -q "define AWSLC_VERSION_NUMBER_STRING \"$AWSLC_VERSION\"" "$new/source/inc
 sed -n '/^add_library(/,/^)/p' "$new/source/ssl/CMakeLists.txt" | grep -oE '[a-z0-9_]+\.(cc|c)$' | while read -r name; do
   printf '%s\0%s\0' "$new/source/ssl/$name" "$new/objects/${name%.*}.o"
 done | xargs -0 -n 2 -P "${BAO_JOBS:-$(nproc)}" sh -c \
-  'exec clang++ -x c++ -std=c++17 -O2 -DNDEBUG -DBORINGSSL_IMPLEMENTATION -DOPENSSL_NO_ASM -fPIC -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -w -I "$1/source/include" -I "$1/source/third_party/fiat" -c "$2" -o "$3"' sh "$new"
-ar rcs "$new/out/lib/libssl.a" "$new"/objects/*.o
+  'exec clang++ -x c++ -std=c++17 -O2 -DNDEBUG -DBORINGSSL_IMPLEMENTATION -DOPENSSL_NO_ASM -DWIN32_LEAN_AND_MEAN -DNOCRYPT -DNOMINMAX -fPIC -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -w -I "$1/source/include" -I "$1/source/third_party/fiat" -c "$2" -o "$3"' sh "$new"
+"${AR:-ar}" rcs "$new/out/lib/libssl.a" "$new"/objects/*.o
 cp -r "$new/source/include" "$new/out/include"
 echo "$stamp" > "$new/out/STAMP"
 rm -rf "$here/out"

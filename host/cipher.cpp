@@ -2,6 +2,7 @@
 // or rarely used algorithms. The work is done by the library under that package, AWS-LC, whose
 // headers do not come with the toolchain, so the functions are declared here.
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <span>

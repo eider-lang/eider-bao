@@ -1,10 +1,9 @@
-# The Windows trial (engine/windows): whether the engine works there, built with the compiler that Eider uses, and in one program
-# with Eider. bao itself does not build for Windows yet.
-name: Windows trial
+# bao for Windows, of which not everything works yet. The engine is built on Linux, with the compiler that Eider uses on Windows.
+name: Windows
 on:
   push:
     branches: [bundler]
-    paths: ['engine/windows/**', 'engine/pin.sh', 'engine/patches/**', '.github/workflows/windows.yml']
+    paths-ignore: ['**.md', 'host/unix/**', 'host/linux/**', 'host/macos/**', 'js/linux/**', 'js/macos/**', 'scripts/linux/**', 'scripts/macos/**', 'tests/**', '.github/workflows/[a-v]*.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +17,8 @@ jobs:
   engine: # on Linux, which is faster at it
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    outputs:
+      same: ${{ steps.engine.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: engine
@@ -42,7 +43,7 @@ jobs:
           path: engine.tgz
           compression-level: 0
           retention-days: 3
-  trial:
+  build:
     needs: engine
     runs-on: windows-2025
     timeout-minutes: 40
@@ -68,4 +69,10 @@ jobs:
           curl -fsSL --retry 5 -o install.ps1 "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.ps1"
           powershell -ExecutionPolicy Bypass -File install.ps1 -Version "$EIDER_VERSION" -ToolchainVersion "$EIDER_VERSION"
           cygpath -w "$(cygpath "$USERPROFILE")/.eider/bin" >> "$GITHUB_PATH"
-      - run: engine/windows/trial/run.sh
+      - name: Test a new engine by itself
+        if: needs.engine.outputs.same != 'true'
+        run: engine/windows/trial/run.sh
+      - name: Build bao
+        run: scripts/build.sh
+      - name: Try bao
+        run: tests/windows.sh

@@ -51,7 +51,8 @@ while read -r file; do
     host/cipher.cpp|host/crypto*) suite test.sh; named 'crypto|webcrypto|tls|https' ;;
     host/tls.cpp|tls/*) suite test.sh; named 'tls|https|http2' ;;
     core/lookup.ei) suite test.sh; named dns ;;
-    core/datagram.ei|host/udp.cpp) suite test.sh; named 'dgram|cluster' ;;
+    host/windows/*|core/windows/*|js/windows/*|scripts/windows/*|tests/windows*) ;; # only Windows can test them: .github/workflows/windows.yml
+    core/datagram.ei|host/unix/network.cpp) suite test.sh; named 'dgram|cluster' ;;
     core/address.ei) suite test.sh; named 'dgram|dns' ;;
     core/upgrade.ei) suite installer/run.sh ;;
     core/emit.ei|core/link.ei|core/print.ei|core/shape.ei|core/names.ei|core/build.ei) suite test.sh bundle/run.sh ;;

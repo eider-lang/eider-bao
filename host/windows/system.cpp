@@ -1,0 +1,535 @@
+// What bao needs of Windows (host/system.h). A descriptor is one of Eider's, which has a table of its own over the system's
+// handles and sockets, so all work with them goes through the core of Eider (its core/ABI.md).
+#include "native.h"
+#include "confine.h"
+#include "system.h"
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <iphlpapi.h>
+#include <lmcons.h>
+#include <mstcpip.h>
+#include <mutex>
+#include <psapi.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
+#include <unordered_map>
+#include <winternl.h>
+
+extern "C" {
+void ec_in_clear(void);
+void ec_in_set(const uint8_t*, uint64_t);
+int64_t ec_out_len(void);
+int64_t ec_out_copy(uint8_t*, uint64_t, int64_t);
+int64_t ec_cwd(void);
+int64_t ec_self_path(void);
+int64_t ec_fd_close(int32_t);
+int64_t ec_read_fd(int32_t, int64_t);
+int64_t ec_fd_nonblock(int32_t, int32_t);
+int64_t ec_fd_wait(int32_t, int32_t, int64_t);
+int64_t ec_sock_pair(int32_t);
+int64_t ec_sock_recv(int32_t, int64_t, int32_t);
+int64_t ec_sock_send(int32_t);
+int64_t ec_sock_shutdown(int32_t, int32_t);
+int64_t ec_sock_name(int32_t, int32_t);
+int64_t ec_sock_setopt(int32_t, int32_t, int64_t);
+int64_t ec_poll_new(void);
+int64_t ec_poll_ctl(int32_t, int32_t, int32_t, int32_t, int64_t);
+int64_t ec_poll_wait(int32_t, int32_t, int64_t);
+int64_t ec_waker_new(void);
+int64_t ec_waker_wake(int32_t);
+int64_t ec_kill(int32_t, int32_t);
+int64_t ec_term_size(int32_t);
+int64_t ec_term_raw(int32_t, int64_t);
+void ec_term_end(int64_t);
+int64_t ec_time_mono_ns(void);
+}
+
+namespace bao {
+
+const char* const systemName = "win32";
+
+static std::string text(std::wstring_view wide)
+{
+    std::string out(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), static_cast<int>(out.size()), nullptr, nullptr);
+    return out;
+}
+
+static std::string path(std::wstring_view wide)
+{
+    if (wide.starts_with(L"\\\\?\\"))
+        wide.remove_prefix(4);
+    std::string out = text(wide);
+    for (char& c : out)
+        c = c == '\\' ? '/' : c;
+    return out;
+}
+
+// What the core's last call on this thread answers.
+static std::string taken()
+{
+    std::string out(static_cast<size_t>(ec_out_len()), '\0');
+    ec_out_copy(reinterpret_cast<uint8_t*>(out.data()), out.size(), 0);
+    return out;
+}
+static int32_t descriptorIn(const std::string& out, size_t at)
+{
+    int32_t fd = -1;
+    memcpy(&fd, out.data() + at, sizeof fd);
+    return fd;
+}
+static int failed(int64_t n) // sets errno, as the system's own calls do elsewhere
+{
+    if (n >= 0)
+        return static_cast<int>(n);
+    errno = static_cast<int>(-n);
+    return -1;
+}
+
+void suitCPUs() { }
+Confined confine(const Wish&) { return { { }, "only Linux has Landlock" }; }
+
+std::string ownPath()
+{
+    std::wstring name(32768, L'\0');
+    name.resize(GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size())));
+    return path(name);
+}
+
+std::string signalName(int number)
+{
+    switch (number) {
+    case 1: return "HUP";
+    case 2: return "INT";
+    case 3: return "QUIT";
+    case 9: return "KILL";
+    case 15: return "TERM";
+    case 21: return "BREAK";
+    case 28: return "WINCH";
+    }
+    return "";
+}
+
+void leaveNoCore() { }
+
+double residentBytes()
+{
+    PROCESS_MEMORY_COUNTERS counters { };
+    counters.cb = sizeof counters;
+    return K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters) ? static_cast<double>(counters.WorkingSetSize) : 0;
+}
+
+std::string usage(bool thread)
+{
+    FILETIME created, exited, kernel { }, user { };
+    if (thread)
+        GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
+    else
+        GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+    auto microseconds = [](FILETIME t) { return static_cast<long long>((static_cast<unsigned long long>(t.dwHighDateTime) << 32 | t.dwLowDateTime) / 10); };
+    PROCESS_MEMORY_COUNTERS memory { };
+    memory.cb = sizeof memory;
+    IO_COUNTERS io { };
+    if (!thread) {
+        K32GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof memory);
+        GetProcessIoCounters(GetCurrentProcess(), &io);
+    }
+    std::string out;
+    for (long long one : { microseconds(user), microseconds(kernel), static_cast<long long>(memory.PeakWorkingSetSize / 1024), 0LL, 0LL, 0LL, 0LL, static_cast<long long>(memory.PageFaultCount), 0LL,
+             static_cast<long long>(io.ReadOperationCount), static_cast<long long>(io.WriteOperationCount), 0LL, 0LL, 0LL, 0LL, 0LL })
+        out += (out.empty() ? "" : " ") + std::to_string(one);
+    return out;
+}
+
+int64_t nanoseconds() { return ec_time_mono_ns(); }
+
+// ---- This process
+
+void prepareProcess()
+{
+    SetConsoleOutputCP(CP_UTF8);
+    _set_fmode(0x8000); // no line ends of its own
+    for (FILE* file : { stdin, stdout, stderr })
+        _setmode(_fileno(file), 0x8000);
+}
+
+std::string workingDirectory()
+{
+    if (ec_cwd() < 0)
+        return "";
+    return taken();
+}
+
+bool isAbsolute(std::string_view path)
+{
+    auto slash = [](char c) { return c == '/' || c == '\\'; };
+    return (!path.empty() && slash(path[0])) || (path.size() > 2 && path[1] == ':' && slash(path[2]));
+}
+
+std::vector<std::string> variables()
+{
+    std::vector<std::string> all;
+    wchar_t* block = GetEnvironmentStringsW();
+    for (wchar_t* at = block; at && *at; at += wcslen(at) + 1)
+        if (*at != L'=') // where each drive's directory is
+            all.push_back(text(at));
+    FreeEnvironmentStringsW(block);
+    return all;
+}
+void forgetVariable(const char* name)
+{
+    SetEnvironmentVariableA(name, nullptr);
+    _putenv_s(name, "");
+}
+
+std::string userLine()
+{
+    wchar_t name[UNLEN + 1], home[32768];
+    DWORD size = UNLEN + 1;
+    if (!GetUserNameW(name, &size))
+        return "";
+    DWORD n = GetEnvironmentVariableW(L"USERPROFILE", home, 32768);
+    return text(name) + "::-1:-1::" + text({ home, n < 32768 ? n : 0 }) + ":";
+}
+
+int64_t identity(std::string_view which)
+{
+    if (which == "pid")
+        return GetCurrentProcessId();
+    if (which != "ppid")
+        return -1;
+    int64_t parent = 0;
+    HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    PROCESSENTRY32W one { };
+    one.dwSize = sizeof one;
+    for (BOOL more = Process32FirstW(all, &one); more && !parent; more = Process32NextW(all, &one))
+        if (one.th32ProcessID == GetCurrentProcessId())
+            parent = one.th32ParentProcessID;
+    CloseHandle(all);
+    return parent;
+}
+
+std::string groups() { return ""; }
+int becomeUser(std::string_view, const std::vector<std::variant<uint32_t, std::string>>&) { return ENOSYS; }
+int fileMask(int mask)
+{
+    int before = 0;
+    _umask_s(mask < 0 ? 0 : mask & 0600, &before);
+    if (mask < 0)
+        _umask_s(before, &mask);
+    return before;
+}
+int becomeProgram(const std::string&, std::string, std::string) { return ENOSYS; } // no program becomes another one here
+int sendSignal(int process, int number)
+{
+    int64_t n = ec_kill(process, number);
+    return n < 0 ? static_cast<int>(-n) : 0;
+}
+
+static void (*interrupted)();
+static BOOL WINAPI pressed(DWORD what)
+{
+    auto handler = interrupted;
+    if (what != CTRL_C_EVENT || !handler)
+        return FALSE;
+    handler();
+    return TRUE;
+}
+void onInterrupt(void (*handler)())
+{
+    bool before = interrupted;
+    interrupted = handler;
+    if (before != !!handler)
+        SetConsoleCtrlHandler(pressed, !!handler);
+}
+
+// ---- Terminals
+
+bool isTerminal(int fd) { return ec_term_size(fd) >= 0; }
+int terminalSize(int fd, bool columns)
+{
+    int64_t size = ec_term_size(fd);
+    return size < 0 ? 0 : static_cast<int>(columns ? size % 65536 : size / 65536);
+}
+void outputAsErrors() { _dup2(2, 1); }
+
+static int rawTerminal = -1;
+static int64_t rawNumber = 0;
+void restoreTerminal()
+{
+    if (rawTerminal < 0)
+        return;
+    rawTerminal = -1;
+    ec_term_end(rawNumber);
+}
+int rawInput(int fd, bool on)
+{
+    if (rawTerminal == fd && on)
+        return 0;
+    if (on || rawTerminal == fd)
+        restoreTerminal();
+    if (!on)
+        return 0;
+    ec_in_clear();
+    int64_t n = ec_term_raw(fd, 0);
+    if (n < 0)
+        return static_cast<int>(-n);
+    rawTerminal = fd;
+    rawNumber = n;
+    return 0;
+}
+
+// ---- Descriptors
+
+// A waker is two of them here, and goes by the one to read from.
+static std::mutex wakersLock;
+static std::unordered_map<int, int> wakers;
+
+int openPair(int pair[2])
+{
+    if (failed(ec_sock_pair(1)) < 0)
+        return -1;
+    std::string both = taken();
+    pair[0] = descriptorIn(both, 0);
+    pair[1] = descriptorIn(both, 4);
+    return 0;
+}
+void closeDescriptor(int fd)
+{
+    int other = -1;
+    {
+        std::lock_guard guard(wakersLock);
+        if (auto at = wakers.find(fd); at != wakers.end()) {
+            other = at->second;
+            wakers.erase(at);
+        }
+    }
+    ec_fd_close(fd);
+    if (other >= 0 && other != fd)
+        ec_fd_close(other);
+}
+void neverBlock(int fd) { ec_fd_nonblock(fd, 1); }
+
+static int64_t soFar(int64_t n)
+{
+    if (n >= 0)
+        return n;
+    errno = static_cast<int>(-n);
+    return errno == EAGAIN || errno == EWOULDBLOCK ? kLater : kFailed;
+}
+int64_t receiveSome(int socket, void* out, size_t most)
+{
+    int64_t n = soFar(ec_sock_recv(socket, static_cast<int64_t>(most), 0));
+    if (n > 0)
+        ec_out_copy(static_cast<uint8_t*>(out), static_cast<uint64_t>(n), 0);
+    return n;
+}
+int64_t sendSome(int socket, const void* data, size_t size)
+{
+    ec_in_set(static_cast<const uint8_t*>(data), size);
+    return soFar(ec_sock_send(socket));
+}
+void endSending(int socket) { ec_sock_shutdown(socket, 1); }
+void breakConnection(int fd) { ec_sock_shutdown(fd, 2); } // with what is left unread, closing it resets it
+
+int familyOfSocket(int fd)
+{
+    if (ec_sock_name(fd, 0) < 0)
+        return -1;
+    std::string at = taken();
+    return at.empty() ? -1 : at[0] == 4 || at[0] == 6 ? at[0] : 0;
+}
+int64_t adoptDatagram(int) { return -EINVAL; }
+
+int openWaker()
+{
+    if (failed(ec_waker_new()) < 0)
+        return -1;
+    std::string both = taken();
+    int fd = descriptorIn(both, 0);
+    std::lock_guard guard(wakersLock);
+    wakers[fd] = descriptorIn(both, 4);
+    return fd;
+}
+void wake(int waker)
+{
+    std::lock_guard guard(wakersLock);
+    if (auto at = wakers.find(waker); at != wakers.end())
+        ec_waker_wake(at->second);
+}
+void clearWaker(int waker)
+{
+    while (ec_read_fd(waker, 4096) == 4096) { }
+}
+bool waitForWaker(int waker, double milliseconds) { return ec_fd_wait(waker, 1, static_cast<int64_t>(milliseconds)) > 0; }
+
+int openPoller() { return failed(ec_poll_new()); }
+bool watchSocket(int poller, int fd, uint64_t tag, bool writing) { return ec_poll_ctl(poller, 0, fd, 1 | (writing ? 2 : 0) | 4, static_cast<int64_t>(tag)) >= 0; }
+void forgetSocket(int poller, int fd) { ec_poll_ctl(poller, 2, fd, 0, 0); }
+int waitForSockets(int poller, Happened* out, int most, int milliseconds)
+{
+    int n = failed(ec_poll_wait(poller, most < 64 ? most : 64, milliseconds));
+    if (n <= 0)
+        return n;
+    std::string events = taken();
+    for (int i = 0; i < n; i++) {
+        uint32_t flags;
+        memcpy(&out[i].tag, events.data() + 16 * i, 8);
+        memcpy(&flags, events.data() + 16 * i + 8, 4);
+        out[i].readable = flags & 1;
+        out[i].hung = flags & (4 | 8 | 16);
+    }
+    return n;
+}
+
+int64_t networkInterfaces(std::string& answer)
+{
+    ULONG size = 65536;
+    std::string room(size, '\0');
+    auto* first = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(room.data());
+    ULONG error;
+    while ((error = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, first, &size)) == ERROR_BUFFER_OVERFLOW) {
+        room.resize(size);
+        first = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(room.data());
+    }
+    if (error)
+        return error == ERROR_NO_DATA ? 0 : -EIO;
+    for (auto* one = first; one; one = one->Next) {
+        if (one->OperStatus != IfOperStatusUp)
+            continue;
+        char mac[18] = "00:00:00:00:00:00";
+        if (auto* at = one->PhysicalAddress; one->PhysicalAddressLength == 6)
+            snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", at[0], at[1], at[2], at[3], at[4], at[5]);
+        std::string name = text(one->FriendlyName);
+        for (char& c : name)
+            c = c == ' ' ? '\1' : c; // js/node/os.js
+        for (auto* it = one->FirstUnicastAddress; it; it = it->Next) {
+            auto* at = it->Address.lpSockaddr;
+            bool six = at->sa_family == AF_INET6;
+            char shown[INET6_ADDRSTRLEN] = "", mask[INET6_ADDRSTRLEN] = "";
+            uint8_t bits[16] = { };
+            for (int i = 0; i < it->OnLinkPrefixLength && i < 128; i++)
+                bits[i / 8] |= static_cast<uint8_t>(128 >> i % 8);
+            inet_ntop(at->sa_family, six ? static_cast<void*>(&reinterpret_cast<sockaddr_in6*>(at)->sin6_addr) : &reinterpret_cast<sockaddr_in*>(at)->sin_addr, shown, sizeof shown);
+            inet_ntop(at->sa_family, bits, mask, sizeof mask);
+            answer += name + " " + shown + " " + mask + " " + mac + (one->IfType == IF_TYPE_SOFTWARE_LOOPBACK ? " 1 " : " 0 ") + std::to_string(six ? reinterpret_cast<sockaddr_in6*>(at)->sin6_scope_id : 0) + "\n";
+        }
+    }
+    return 0;
+}
+
+std::string readAll(const char* path);
+
+// ---- Files: core/windows/files.ei has the calls themselves
+
+int64_t fileCall(int, std::string&, const std::string&, std::string&) { return -ENOSYS; }
+int openNotifier() { errno = ENOSYS; return -1; }
+int watchFile(int, const char*) { errno = ENOSYS; return -1; }
+int unwatchFile(int, int) { errno = ENOSYS; return -1; }
+
+static std::string registry(const wchar_t* key, const wchar_t* name)
+{
+    wchar_t value[512];
+    DWORD size = sizeof value;
+    return RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, nullptr, value, &size) ? "" : text({ value, size / sizeof(wchar_t) - 1 });
+}
+
+// By the names of Linux's files, and in their form.
+std::string systemText(const std::string& path)
+{
+    static constexpr auto kVersion = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    if (path == "/proc/sys/kernel/osrelease")
+        return "10.0." + registry(kVersion, L"CurrentBuildNumber");
+    if (path == "/proc/sys/kernel/version")
+        return registry(kVersion, L"ProductName");
+    if (path == "/proc/sys/kernel/hostname") {
+        wchar_t name[256];
+        DWORD size = 256;
+        return GetComputerNameExW(ComputerNamePhysicalDnsHostname, name, &size) ? text({ name, size }) : "";
+    }
+    if (path == "/proc/loadavg")
+        return "0 0 0"; // as Node answers here
+    if (path == "/proc/uptime")
+        return std::to_string(static_cast<double>(GetTickCount64()) / 1000);
+    if (path == "/proc/meminfo") {
+        MEMORYSTATUSEX memory { };
+        memory.dwLength = sizeof memory;
+        GlobalMemoryStatusEx(&memory);
+        return "MemTotal: " + std::to_string(memory.ullTotalPhys / 1024) + " kB\nMemAvailable: " + std::to_string(memory.ullAvailPhys / 1024) + " kB\n";
+    }
+    std::string all;
+    if (path == "/proc/cpuinfo" || path == "/proc/stat") {
+        static constexpr auto kProcessor = L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0";
+        SYSTEM_INFO system;
+        GetSystemInfo(&system);
+        if (path == "/proc/cpuinfo") {
+            DWORD speed = 0, size = sizeof speed;
+            RegGetValueW(HKEY_LOCAL_MACHINE, kProcessor, L"~MHz", RRF_RT_REG_DWORD, nullptr, &speed, &size);
+            std::string one = "model name\t: " + registry(kProcessor, L"ProcessorNameString") + "\ncpu MHz\t: " + std::to_string(speed) + "\n";
+            for (DWORD i = 0; i < system.dwNumberOfProcessors; i++)
+                all += one;
+            return all;
+        }
+        std::vector<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION> times(system.dwNumberOfProcessors);
+        ULONG size = 0;
+        NtQuerySystemInformation(SystemProcessorPerformanceInformation, times.data(), static_cast<ULONG>(times.size() * sizeof times[0]), &size);
+        for (size_t i = 0; i < size / sizeof times[0]; i++) {
+            auto hundredths = [](LARGE_INTEGER t) { return std::to_string(t.QuadPart / 100000); };
+            LARGE_INTEGER kernel = times[i].KernelTime; // idle time is in it
+            kernel.QuadPart -= times[i].IdleTime.QuadPart;
+            all += "cpu" + std::to_string(i) + " " + hundredths(times[i].UserTime) + " 0 " + hundredths(kernel) + " " + hundredths(times[i].IdleTime) + " 0 0\n";
+        }
+        return all;
+    }
+    if (path == "/proc/self/cmdline") {
+        int count = 0;
+        wchar_t** words = CommandLineToArgvW(GetCommandLineW(), &count);
+        for (int i = 0; i < count; i++)
+            all += text(words[i]) + '\0';
+        LocalFree(words);
+    }
+    return all;
+}
+std::string systemAuthorities()
+{
+    // Eider's name for those that Windows trusts.
+    return readAll("/dev/eider/roots.pem");
+}
+
+} // namespace bao
+
+extern "C" {
+int64_t ec_read_file(void);
+int32_t bao_errno() { return errno; }
+void bao_widen(int32_t) { }
+void bao_started(int32_t) { }
+uint32_t getuid() { return 0; }
+uint32_t getgid() { return 0; }
+
+// As in host/unix/network.cpp.
+void bao_tune(int32_t fd, const uint8_t* p, uint64_t n)
+{
+    std::string how(reinterpret_cast<const char*>(p), n);
+    int values[4] = {};
+    if (how.size() > 1)
+        sscanf(how.c_str() + 1, "%d %d %d %d", &values[0], &values[1], &values[2], &values[3]);
+    if (how[0] == 'n')
+        ec_sock_setopt(fd, 3, values[0]);
+    else if (how[0] == 'k')
+        ec_sock_setopt(fd, 4, values[0]);
+    else if (how[0] == 'r')
+        bao::breakConnection(fd);
+    else if (how[0] == 'x')
+        ec_sock_shutdown(fd, 2);
+}
+}
+
+namespace bao {
+std::string readAll(const char* path)
+{
+    ec_in_set(reinterpret_cast<const uint8_t*>(path), strlen(path));
+    return ec_read_file() < 0 ? "" : taken();
+}
+}

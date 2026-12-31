@@ -31,7 +31,7 @@ for source in "${sources[@]}"; do
   printf '%s\0%s\0' "$source" "$new/objects/${object//\//-}.o"
 done | xargs -0 -n 2 -P "${BAO_JOBS:-$(nproc)}" sh -c \
   'exec clang -O2 -DNDEBUG -fPIC -ffunction-sections -fdata-sections -DZSTD_MULTITHREAD -I "$1/zlib" -I "$1/brotli/c/include" -I "$1/zstd/lib" -c "$2" -o "$3"' sh "$new"
-ar rcs "$new/out/lib/libcodecs.a" "$new"/objects/*.o
+"${AR:-ar}" rcs "$new/out/lib/libcodecs.a" "$new"/objects/*.o
 
 cp "$zlib"/zlib.h "$zlib"/zconf.h "$zstd"/zstd.h "$zstd"/zstd_errors.h "$new/out/include/"
 cp -r "$brotli/include/brotli" "$new/out/include/"

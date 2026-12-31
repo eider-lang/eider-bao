@@ -1,11 +1,12 @@
-//! What differs between the systems. core/linux/system.ei and core/macos/system.ei each say it for one;
+//! What differs between the systems. core/linux, core/macos and core/windows each say it for one;
 //! no other file asks which system it is.
 import core.sys
 import bao_core.platform
 import bao_core.linux.system as linux
 import bao_core.macos.system as macos
+import bao_core.windows.system as windows
 
-pub fn here() -> platform.System { if sys.OS == "macos" { macos.system() } else { linux.system() } }
+pub fn here() -> platform.System { if sys.OS == "macos" { macos.system() } else if sys.OS == "windows" { windows.system() } else { linux.system() } }
 
 /// The numbers of signals in std.signal, which are Linux's, are the system's own but for these:
 /// (std.signal's, the system's).

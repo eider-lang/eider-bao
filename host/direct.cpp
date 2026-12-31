@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <ctime>
 #include <memory>
@@ -301,10 +302,14 @@ const std::string& dateNow(Direct& d)
     if (t != d.dateAt) {
         static constexpr const char *kDays[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" },
             *kMonths[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-        tm parts;
-        gmtime_r(&t, &parts);
+        using namespace std::chrono;
+        sys_seconds now { seconds(t) };
+        auto day = floor<days>(now);
+        year_month_day date { day };
+        hh_mm_ss time { now - day };
         char text[64];
-        snprintf(text, sizeof text, "%s, %02d %s %d %02d:%02d:%02d GMT", kDays[parts.tm_wday], parts.tm_mday, kMonths[parts.tm_mon], parts.tm_year + 1900, parts.tm_hour, parts.tm_min, parts.tm_sec);
+        snprintf(text, sizeof text, "%s, %02u %s %d %02d:%02d:%02d GMT", kDays[weekday { day }.c_encoding()], unsigned(date.day()), kMonths[unsigned(date.month()) - 1], int(date.year()),
+            int(time.hours().count()), int(time.minutes().count()), int(time.seconds().count()));
         d.date = text;
         d.dateAt = t;
     }

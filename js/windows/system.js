@@ -1,0 +1,20 @@
+// What JavaScript sees of Windows. js/linux/system.js has the same names; the build takes one of them.
+const SIGNALS = { __proto__: null, SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGABRT: 22, SIGFPE: 8, SIGKILL: 9, SIGSEGV: 11, SIGTERM: 15, SIGBREAK: 21, SIGWINCH: 28 };
+// How a file is opened.
+const OPENING = { O_CREAT: 256, O_EXCL: 1024, O_TRUNC: 512, O_APPEND: 8 };
+const system = {
+  type: 'Windows_NT', trees: true, // watching a directory tells of all that is in it
+  machines: { x64: 'x86_64', arm64: 'arm64' }, browser: () => 'Win32',
+  // The numbers that differ from those of Linux, which all of bao knows: those of its C library.
+  errors: {
+    __proto__: null, EDEADLK: 36, ENAMETOOLONG: 38, ENOLCK: 39, ENOSYS: 40, ENOTEMPTY: 41, EILSEQ: 42, EADDRINUSE: 100, EADDRNOTAVAIL: 101, EAFNOSUPPORT: 102, EALREADY: 103, EBADMSG: 104,
+    ECANCELED: 105, ECONNABORTED: 106, ECONNREFUSED: 107, ECONNRESET: 108, EDESTADDRREQ: 109, EHOSTUNREACH: 110, EIDRM: 111, EINPROGRESS: 112, EISCONN: 113, ELOOP: 114, EMSGSIZE: 115,
+    ENETDOWN: 116, ENETRESET: 117, ENETUNREACH: 118, ENOBUFS: 119, ENODATA: 120, ENOLINK: 121, ENOMSG: 122, ENOPROTOOPT: 123, ENOSR: 124, ENOSTR: 125, ENOTCONN: 126, ENOTSOCK: 128, ENOTSUP: 129,
+    EOPNOTSUPP: 130, EOVERFLOW: 132, EPROTO: 134, EPROTONOSUPPORT: 135, EPROTOTYPE: 136, ETIME: 137, ETIMEDOUT: 138, ETXTBSY: 139, EWOULDBLOCK: 140,
+  },
+  dlopen: { },
+  // What the system says about itself, by the names of Linux's files: host/windows/system.cpp makes the texts.
+  text: (path) => __bao_system(path),
+  // Unix sockets: the longest path, whether there are ones without a file, and a path from the current folder that is short.
+  sockets: { longest: 107, abstract: false, fromHere: (path) => path },
+};

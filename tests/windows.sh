@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# What works of bao on Windows so far, in Git's shell; to be replaced by the tests for all systems (tests/test.sh) as more does.
+cd "$(dirname "$0")/.." || exit 1
+bao=$PWD/build/bao; [ -f "$bao.exe" ] && bao=$bao.exe
+bad=0
+try() { # what is expected, then bao's arguments
+  local want=$1 got code; shift
+  got=$(timeout 30 "$bao" "$@" 2>&1); code=$?
+  got=${got//$'\r'/}
+  if [ "$got" = "$want" ] && [ $code = 0 ]; then echo "ok   $*"; else echo "FAIL $* ($code): $(head -c 1500 <<< "$got")"; bad=1; fi
+}
+try "$(sed -n 's/^version = "\(.*\)"/\1/p' core/eider.toml | head -1)" -p 'process.versions.bao'
+try 2 -p '1 + 1'
+try win32 -p 'process.platform'
+try 'later' -e 'setTimeout(() => console.log("later"), 20)'
+try 'a promise' -e 'console.log(await new Promise((done) => setImmediate(done, "a promise")))'
+try '5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03' -p 'require("crypto").createHash("sha256").update("hello\n").digest("hex")'
+try hello -p 'require("zlib").gunzipSync(require("zlib").gzipSync("hello")).toString()'
+try true -p 'os.cpus().length > 0 && os.totalmem() > os.freemem() && os.uptime() > 0 && os.hostname().length > 0'
+try '{"a":1}' -e 'const s = require("http").createServer((q, r) => r.end(`{"a":1}`)).listen(0, async () => { console.log(await (await fetch(`http://127.0.0.1:${s.address().port}`)).text()); s.close(); })'
+try hello tests/windows/hello.ts
+exit $bad

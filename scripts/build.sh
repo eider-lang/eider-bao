@@ -17,17 +17,21 @@ eider=${EIDER:-eider}
 out=$root/build
 engine=$root/engine/out
 mkdir -p "$out/obj"
-# What differs is in a folder for each system: host/linux and host/macos, and so in core, js and scripts.
+# What differs is in a folder for each system: host/linux, host/macos and host/windows, and so in core, js and scripts.
+# host/unix is for the first two.
 case $(uname -s) in
   Linux) system=linux ;;
   Darwin) system=macos; . "$root/scripts/macos/setup.sh" ;;
-  *) echo "bao builds on Linux and macOS" >&2; exit 1 ;;
+  MINGW* | MSYS*) system=windows ;; # not all of bao works there yet
+  *) echo "bao builds on Linux, macOS and Windows" >&2; exit 1 ;;
 esac
 . "$root/scripts/$system/link.sh"
 
 # The published engine if there is one for this pin; BAO_ENGINE=source compiles it in any case.
-[ "${BAO_ENGINE:-}" = source ] || "$root/engine/fetch.sh" || true
-"$root/engine/build.sh"
+if [ "${BAO_ENGINE:-}" != there ]; then
+  [ "${BAO_ENGINE:-}" = source ] || "$root/engine/fetch.sh" || true
+  "$root/engine/build.sh"
+fi
 "$root/codecs/build.sh"
 "$root/tls/build.sh"
 
@@ -52,10 +56,12 @@ esac
   echo '};'
 } > "$out/prelude.h"
 
+folders=("$root/host/$system")
+[ "$system" = windows ] || folders+=("$root/host/unix")
 flags=(-std=c++23 -O2 -DNDEBUG -fno-exceptions -fno-rtti -fno-strict-aliasing
   -DBUILDING_JSCONLY__ -DSTATICALLY_LINKED_WITH_JavaScriptCore -DSTATICALLY_LINKED_WITH_WTF
   -DSTATICALLY_LINKED_WITH_bmalloc -DPAS_BMALLOC=1
-  -isystem "$engine/include" -isystem "$engine/include/JavaScriptCore" -isystem "$root/codecs/out/include" -isystem "$root/tls/out/include" -I "$root/host" -I "$root/host/unix" -I "$root/host/$system" -I "$out" "${system_flags[@]}")
+  -isystem "$engine/include" -isystem "$engine/include/JavaScriptCore" -isystem "$root/codecs/out/include" -isystem "$root/tls/out/include" -I "$root/host" "${folders[@]/#/-I}" -I "$out" "${system_flags[@]}")
 # An object is kept while its key is the same: the compiler, the flags, the libraries' headers (their stamps), and the files here
 # that it was compiled from (obj/*.d, which clang writes).
 common=$({ clang++ --version; printf '%s\n' "${flags[@]}"; cat "$engine/STAMP" "$root/codecs/out/STAMP" "$root/tls/out/STAMP"; } | sha256sum)
@@ -72,7 +78,9 @@ compile() { # source name
 }
 objects=(); jobs=(); compiled=0
 most=${BAO_JOBS:-$(nproc)} # compilers at a time: each needs up to 1 GB
-for src in "$root"/host/*.cpp "$root/host/unix"/*.cpp "$root/host/$system"/*.cpp; do
+sources=("$root"/host/*.cpp)
+for folder in "${folders[@]}"; do sources+=("$folder"/*.cpp); done
+for src in "${sources[@]}"; do
   name=${src#"$root/host/"}; name=${name%.cpp}; name=${name//\//-}; obj=$out/obj/$name.o
   objects+=("$obj")
   if [ -f "$obj" ] && [ -f "$out/obj/$name.key" ] && [ "$(key "$name")" = "$(cat "$out/obj/$name.key")" ]; then continue; fi
@@ -86,6 +94,7 @@ echo "compiled $compiled of ${#objects[@]} C++ files"
 
 # The primitives under TLS and the packages' checksums come with the toolchain.
 toolchain=$(cd "$root/core" && "$eider" toolchain show --json | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
+[ "$system" != windows ] || toolchain=$(cygpath "${toolchain//\\\\//}")
 crypto=("$toolchain"/lib/crypto/*/libeider_crypto.a)
 [ -f "${crypto[0]}" ] || { echo "no crypto library in the toolchain at $toolchain" >&2; exit 1; }
 # libssl works only with the libcrypto of its own release.
