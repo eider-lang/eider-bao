@@ -5,7 +5,7 @@ name: Portable build
 on:
   push:
     branches: [main, bundler]
-    paths: [engine/**, scripts/build.sh, .github/workflows/portable.yml]
+    paths: [engine/**, '!engine/windows/**', scripts/build.sh, .github/workflows/portable.yml]
   workflow_dispatch:
 permissions:
   contents: read

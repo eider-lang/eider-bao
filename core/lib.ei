@@ -91,7 +91,7 @@ export fn upgrade() uses io, fs, net, clock, threads, ffi {
 }
 
 /// `bao build` (build.ei), as for `install`.
-export fn build() uses io, fs, clock, ffi {
+export fn build() uses io, fs, clock, ffi, threads {
     let text = loop.text(0)
     let mut arguments = bytes.split(text, 0)
     let last = arguments.pop()

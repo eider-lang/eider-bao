@@ -69,6 +69,11 @@ const copied = [at('copy', 'deep'), at('src', 'deep')].map((name) => Math.round(
 console.log(Math.abs(copied[0] - copied[1]) <= 1);
 say(() => fs.cpSync(at('src'), at('copy'), { recursive: true, force: false, errorOnExist: true }));
 using directory = fs.opendirSync(at('src'));
+// a declaration in the other places where one can begin; not using a = here
+{ const ends = [], end = (name) => ({ [Symbol.dispose]() { ends.push(name); } });
+  { using one = end('one'); /* and */ using two = end('two'); {using three = end('three');} }
+  for (const n of [4, 5]) { await using x = { async [Symbol.asyncDispose]() { ends.push(n); } }; }
+  console.log('using', ends.join()); }
 const names = [];
 for (let one = directory.readSync(); one; one = directory.readSync()) names.push(one.name);
 console.log(names.sort());

@@ -499,7 +499,7 @@ impl Emitter {
                 }
             }
             // A module that was not there when the bundle was made
-            if n.k == syntax.CALL && !known.contains(i) && self.l.opt.browser && unit.t.nodes[n.a as usize].k == syntax.IDENT && self.l.is_free(m, n.a, "require") {
+            if n.k == syntax.CALL && !known.contains(i) && self.l.opt.browser && unit.t.nodes[n.a as usize].k == syntax.IDENT && link.is_free(unit.t, unit.n, n.a, "require") {
                 p.replaced.insert(n.a, self.use("__missing"))
             }
         }

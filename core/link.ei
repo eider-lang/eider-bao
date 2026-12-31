@@ -10,8 +10,11 @@
 // still run in the order in which the program says, not when their file is there.
 import core.sys
 import std.bytes
+import std.chan
 import std.fs
 import std.path
+import std.task
+import std.time
 import json
 import bao_core.names
 import bao_core.packages
@@ -94,7 +97,12 @@ pub type Linker = {
     texts: List[List[print.Text]], // for each module, by symbol
     roots: List[Root],
     root_of: Map[i32, i32], // which of `roots` a module is
+    ready: Map[List[u8], Bundled], // files that were read ahead and are not in `all` yet
+    places: Map[List[u8], Place], // where their specifiers lead
 }
+
+// Where a specifier leads: to a file, or to nothing, which a package says of some in browsers.
+pub type Place = | At(List[u8]) | Nothing(List[u8])
 
 const NODE: str = " assert assert/strict async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns dns/promises domain events fs fs/promises http http2 https inspector module net os path path/posix path/win32 perf_hooks process punycode querystring readline readline/promises repl stream stream/consumers stream/promises stream/web string_decoder sys timers timers/promises tls trace_events tty url util util/types v8 vm wasi worker_threads zlib "
 
@@ -156,19 +164,185 @@ fn title(file: List[u8]) -> List[u8] {
     if out.len() == 0 { b("module") } else { out }
 }
 
+fn is_external(opt: Options, specifier: List[u8]) -> bool {
+    for e in opt.external {
+        if bytes.eq(e, specifier) || bytes.starts_with(specifier, bytes.concat(e, b("/"))) { return true }
+        if e.len() > 0 && e[e.len() - 1] == 42 && bytes.starts_with(specifier, bytes.slice(e, 0, e.len() - 1)) { return true }
+    }
+    if bytes.starts_with(specifier, b("https://")) || bytes.starts_with(specifier, b("http://")) || bytes.starts_with(specifier, b("data:")) { return true }
+    if opt.browser { return false }
+    if bytes.starts_with(specifier, b("node:")) || bytes.starts_with(specifier, b("bao:")) { return true }
+    bytes.find(NODE.bytes(), say(List[b(" "), specifier, b(" ")]), 0).is_some()
+}
+
+// Where `specifier` leads in the file `referrer`, or in none for a program.
+fn locate(opt: Options, specifier: List[u8], referrer: List[u8], require: bool) -> Result[Place, List[u8]] uses fs, ffi {
+    let mut wanted = specifier.copy()
+    if opt.browser && referrer.len() > 0 {
+        // `browser` in package.json may name another module, or none
+        match browser_map(referrer, wanted)? {
+            Some(other) => {
+                if other.len() == 0 { return Ok(Nothing(specifier)) }
+                wanted = other
+            }
+            None => {}
+        }
+    }
+    let file = resolve.resolve_path(wanted, referrer, packages.want(require, opt.browser))?
+    if opt.browser {
+        match browser_map(file, file)? {
+            Some(other) => { return if other.len() == 0 { Ok(Nothing(file)) } else { Ok(At(resolve.resolve_path(other, file, packages.want(require, true))?)) } }
+            None => {}
+        }
+    }
+    Ok(At(file))
+}
+
+fn string_of(t: syntax.Tree, i: i32) -> List[u8] {
+    let text = t.text(i)
+    if t.nodes[i as usize].k == syntax.STR { unquoted(text) } else { names.plain(text) }
+}
+
+/// Whether node `i` is `name` and nothing in the module has that name.
+pub fn is_free(t: syntax.Tree, n: names.Names, i: i32, name: str) -> bool {
+    let s = t.nodes[i as usize].a
+    s >= 0 && n.symbols[s as usize].scope < 0 && is(n.symbols[s as usize].name, name)
+}
+
+// What node `i` asks for, if it is `import()` or `require()` of a string.
+fn asked_at(t: syntax.Tree, n: names.Names, i: i32) -> Option[(How, List[u8])] {
+    let c = t.nodes[i as usize]
+    let mut how = Require
+    let mut argument = -1
+    if c.k == syntax.IMPORT_CALL {
+        if c.d < 0 { return None }
+        how = Dynamic
+        argument = t.kid(c.a, 0)
+    } else {
+        if c.k != syntax.CALL || t.nodes[c.a as usize].k != syntax.IDENT || !is_free(t, n, c.a, "require") || t.count(c.b) == 0 { return None }
+        argument = t.kid(c.b, 0)
+    }
+    if t.nodes[argument as usize].k != syntax.STR { return None }
+    Some((how, string_of(t, argument)))
+}
+
+// Finds what each name means, and cuts out what can never run.
+fn prepared(from: Bundled, opt: Options) -> Bundled {
+    let mut m = from.copy()
+    let common = m.kind == Common
+    let outside = if common { List[b("exports"), b("module")] } else { List.new() }
+    let (t, n) = names.bind(m.t, outside)
+    let (cut, changed) = shape.fold(t, n, opt.define)
+    let (mut t2, mut n2) = if changed { names.bind(cut, outside) } else { (cut, n) }
+    if opt.rewrite && !m.data {
+        let (t3, n3) = names.bind(shorten.shorten(t2, n2), outside)
+        t2 = t3
+        n2 = n3
+    }
+    let name = title(m.file)
+    m.t = t2
+    m.n = n2
+    m.waits = m.n.waits
+    m.runs = m.n.add(bytes.concat(if common { b("require_") } else { b("init_") }, name))
+    m.object = m.n.add(if common { bytes.concat(b("import_"), name) } else { bytes.concat(name, b("_exports")) })
+    if common && opt.split { m.sets = m.n.add(bytes.concat(b("set_"), name)) }
+    m
+}
+
+// ---- Reading ahead
+//
+// What a module is by itself does not depend on the others, so threads read all files of a program
+// before the linker goes through them in their order. What fails here is left to the linker, which
+// tries it again and says what is wrong.
+
+type Read = { file: List[u8], m: Option[Bundled], leads: List[(List[u8], Place)] }
+
+const READERS: usize = 8
+
+fn place_key(referrer: List[u8], specifier: List[u8], require: bool) -> List[u8] { say(List[referrer, List[0 as u8, if require { 1 } else { 0 }], specifier]) }
+
+fn read_one(file: List[u8], opt: Options) -> Read uses fs, ffi {
+    let m = match read_module(file) {
+        Ok(m) => prepared(m, opt)
+        Err(_) => { return Read(file, None, List.new()) }
+    }
+    let mut asks: List[(List[u8], bool)] = List.new()
+    if m.kind == Es {
+        let list = m.t.nodes[m.t.root as usize].a
+        for k in 0..m.t.count(list) {
+            let s = m.t.nodes[m.t.kid(list, k) as usize]
+            if (s.k == syntax.IMPORT || s.k == syntax.EXPORT || s.k == syntax.EXPORT_ALL) && s.b >= 0 { asks.push((string_of(m.t, s.b), false)) }
+        }
+    }
+    for i in 0..m.t.nodes.len() as i32 {
+        let k = m.t.nodes[i as usize].k
+        if k != syntax.IMPORT_CALL && k != syntax.CALL { continue }
+        if let Some((how, specifier)) = asked_at(m.t, m.n, i) { asks.push((specifier, how == Require)) }
+    }
+    let mut leads: List[(List[u8], Place)] = List.new()
+    for (specifier, require) in asks {
+        if is_external(opt, specifier) { continue }
+        match locate(opt, specifier, file, require) {
+            Ok(p) => { leads.push((place_key(file, specifier, require), p)) }
+            Err(_) => {}
+        }
+    }
+    Read(file, Some(m), leads)
+}
+
+impl Linker {
+    fn read_ahead(inout self, entry: List[u8]) uses fs, ffi, io, clock, threads {
+        if is_external(self.opt, entry) { return }
+        let first = match locate(self.opt, entry, List.new(), false) {
+            Ok(At(file)) => file
+            _ => { return }
+        }
+        let opt = self.opt.copy()
+        let jobs: chan.Channel[List[u8]] = chan.unbounded()
+        let done: chan.Channel[Read] = chan.unbounded()
+        let mut readers: List[Task[()]] = List.new()
+        let mut seen: Map[List[u8], bool] = Map.new()
+        seen.insert(first, true)
+        let mut waiting: usize = 0
+        let mut next = Some(read_one(first, opt))
+        while let Some(r) = next {
+            for (key, place) in r.leads {
+                self.places.insert(key, place)
+                match place {
+                    At(file) => {
+                        if seen.contains(file) || self.known.contains(file) { continue }
+                        seen.insert(file, true)
+                        let _sent = jobs.try_send(file)
+                        waiting += 1
+                    }
+                    Nothing(_) => {}
+                }
+            }
+            if let Some(m) = r.m { self.ready.insert(r.file, m) }
+            while readers.len() < waiting && readers.len() < READERS {
+                readers.push(task.spawn_thread(|| -> () {
+                    while true {
+                        match jobs.recv(time.never()) {
+                            chan.Value(file) => { let _sent = done.try_send(read_one(file, opt)) }
+                            _ => { return }
+                        }
+                    }
+                }))
+            }
+            if waiting == 0 { break }
+            waiting -= 1
+            next = match done.recv(time.never()) {
+                chan.Value(r) => Some(r)
+                _ => None
+            }
+        }
+        jobs.close()
+        for r in readers { r.join() }
+    }
+}
+
 impl Linker {
     // ---- The modules
-
-    fn is_external(self, specifier: List[u8]) -> bool {
-        for e in self.opt.external {
-            if bytes.eq(e, specifier) || bytes.starts_with(specifier, bytes.concat(e, b("/"))) { return true }
-            if e.len() > 0 && e[e.len() - 1] == 42 && bytes.starts_with(specifier, bytes.slice(e, 0, e.len() - 1)) { return true }
-        }
-        if bytes.starts_with(specifier, b("https://")) || bytes.starts_with(specifier, b("http://")) || bytes.starts_with(specifier, b("data:")) { return true }
-        if self.opt.browser { return false }
-        if bytes.starts_with(specifier, b("node:")) || bytes.starts_with(specifier, b("bao:")) { return true }
-        bytes.find(NODE.bytes(), say(List[b(" "), specifier, b(" ")]), 0).is_some()
-    }
 
     fn external(inout self, specifier: List[u8]) -> i32 {
         let key = bytes.concat(List[1 as u8], specifier)
@@ -181,30 +355,16 @@ impl Linker {
 
     // The module for `specifier` in module `from`, read if it is new. None if there is none.
     fn module_for(inout self, specifier: List[u8], from: i32, require: bool) -> Result[i32, List[u8]] uses fs, ffi {
-        if self.is_external(specifier) { return Ok(self.external(specifier)) }
+        if is_external(self.opt, specifier) { return Ok(self.external(specifier)) }
         let referrer = if from < 0 { List.new() } else { self.all[from as usize].file }
-        let mut wanted = specifier.copy()
-        if self.opt.browser && from >= 0 {
-            // `browser` in package.json may name another module, or none
-            match browser_map(referrer, wanted)? {
-                Some(other) => {
-                    if other.len() == 0 { return Ok(self.nothing(specifier)) }
-                    wanted = other
-                }
-                None => {}
-            }
+        let place = match self.places.get(place_key(referrer, specifier, require)) {
+            Some(p) => p
+            None => locate(self.opt, specifier, referrer, require)?
         }
-        let file = resolve.resolve_path(wanted, referrer, packages.want(require, self.opt.browser))?
-        if self.opt.browser {
-            match browser_map(file, file)? {
-                Some(other) => {
-                    if other.len() == 0 { return Ok(self.nothing(file)) }
-                    return self.module_at(resolve.resolve_path(other, file, packages.want(require, true))?)
-                }
-                None => {}
-            }
+        match place {
+            At(file) => self.module_at(file)
+            Nothing(name) => Ok(self.nothing(name))
         }
-        self.module_at(file)
     }
 
     // An empty module, for what a package leaves out in browsers.
@@ -214,10 +374,9 @@ impl Linker {
         let mut m = bundled(name, Common)
         m.t = syntax.parse(List.new(), false).unwrap()
         m.pure = true
-        self.all.push(m)
+        self.all.push(prepared(m, self.opt))
         let i = self.all.len() as i32 - 1
         self.known.insert(key, i)
-        self.prepare(i, true)
         i
     }
 
@@ -225,43 +384,23 @@ impl Linker {
         if let Some(i) = self.known.get(file) { return Ok(i) }
         let i = self.all.len() as i32
         watched(file, false)
-        let m = read_module(file)?
+        let ahead = self.ready.get(file)
+        self.ready.remove(file)
+        let m = match ahead {
+            Some(m) => m
+            None => prepared(read_module(file)?, self.opt)
+        }
         self.known.insert(file, i)
-        let common = m.kind == Common
         self.all.push(m)
-        self.prepare(i, common)
         self.follow(i)?
         Ok(i)
-    }
-
-    // Finds what each name means, and cuts out what can never run.
-    fn prepare(inout self, i: i32, common: bool) {
-        let outside = if common { List[b("exports"), b("module")] } else { List.new() }
-        let (t, n) = names.bind(self.all[i as usize].t, outside)
-        let (cut, changed) = shape.fold(t, n, self.opt.define)
-        let (mut t2, mut n2) = if changed { names.bind(cut, outside) } else { (cut, n) }
-        if self.opt.rewrite && !self.all[i as usize].data {
-            let (t3, n3) = names.bind(shorten.shorten(t2, n2), outside)
-            t2 = t3
-            n2 = n3
-        }
-        let name = title(self.all[i as usize].file)
-        self.all[i as usize].t = t2
-        self.all[i as usize].n = n2
-        self.all[i as usize].waits = self.all[i as usize].n.waits
-        self.all[i as usize].runs = self.symbol(i, bytes.concat(if common { b("require_") } else { b("init_") }, name))
-        self.all[i as usize].object = self.symbol(i, if common { bytes.concat(b("import_"), name) } else { bytes.concat(name, b("_exports")) })
-        if common && self.opt.split { self.all[i as usize].sets = self.symbol(i, bytes.concat(b("set_"), name)) }
     }
 
     fn symbol(inout self, i: i32, name: List[u8]) -> i32 { self.all[i as usize].n.add(name) }
 
     fn node(self, m: i32, i: i32) -> syntax.Node { self.all[m as usize].t.nodes[i as usize] }
 
-    fn string(self, m: i32, i: i32) -> List[u8] {
-        let text = self.all[m as usize].t.text(i)
-        if self.node(m, i).k == syntax.STR { unquoted(text) } else { names.plain(text) }
-    }
+    fn string(self, m: i32, i: i32) -> List[u8] { string_of(self.all[m as usize].t, i) }
 
     fn cannot(self, m: i32, node: i32, what: List[u8]) -> List[u8] {
         resolve.failure(self.all[m as usize].file, self.all[m as usize].t.src, self.node(m, node).s as usize, String.from_bytes(what).unwrap_or(String.from("Not found")))
@@ -272,19 +411,12 @@ impl Linker {
         if self.all[m as usize].kind == Es { self.statements(m)? }
         let count = self.all[m as usize].t.nodes.len() as i32
         for i in 0..count {
-            let n = self.node(m, i)
-            let mut how = Require
-            let mut argument = -1
-            if n.k == syntax.IMPORT_CALL {
-                if n.d < 0 { continue }
-                how = Dynamic
-                argument = self.all[m as usize].t.kid(n.a, 0)
-            } else if n.k == syntax.CALL && self.node(m, n.a).k == syntax.IDENT && self.is_free(m, n.a, "require") {
-                if self.all[m as usize].t.count(n.b) == 0 { continue }
-                argument = self.all[m as usize].t.kid(n.b, 0)
-            } else { continue }
-            if self.node(m, argument).k != syntax.STR { continue }
-            let specifier = self.string(m, argument)
+            let k = self.node(m, i).k
+            if k != syntax.IMPORT_CALL && k != syntax.CALL { continue }
+            let (how, specifier) = match asked_at(self.all[m as usize].t, self.all[m as usize].n, i) {
+                Some(x) => x
+                None => { continue }
+            }
             let picks = if how == Dynamic { self.picked(m, i) } else { None }
             match self.module_for(specifier, m, how == Require) {
                 Ok(to) => { self.all[m as usize].deps.push(Dep(i, to, how, picks)) }
@@ -379,11 +511,6 @@ impl Linker {
             if n.k == syntax.TRY && n.s < at && at < self.node(m, n.a).e { return true }
         }
         false
-    }
-
-    fn is_free(self, m: i32, i: i32, name: str) -> bool {
-        let s = self.node(m, i).a
-        s >= 0 && self.all[m as usize].n.symbols[s as usize].scope < 0 && is(self.all[m as usize].n.symbols[s as usize].name, name)
     }
 
     fn import_from(inout self, m: i32, node: i32) -> Result[i32, List[u8]] uses fs, ffi {
@@ -931,9 +1058,10 @@ impl Linker {
 
 /// Reads programs from their first files, given with the names of their output, and leaves only what
 /// they need. Several make sense only with `split`.
-pub fn link(entries: List[(List[u8], List[u8])], opt: Options) -> Result[Linker, List[u8]] uses fs, ffi {
-    let mut l = Linker(opt, List.new(), Map.new(), List.new(), List.new(), List.new(), Map.new(), List.new(), List.new(), Map.new())
+pub fn link(entries: List[(List[u8], List[u8])], opt: Options) -> Result[Linker, List[u8]] uses fs, ffi, io, clock, threads {
+    let mut l = Linker(opt, List.new(), Map.new(), List.new(), List.new(), List.new(), Map.new(), List.new(), List.new(), Map.new(), Map.new(), Map.new())
     for (entry, name) in entries {
+        l.read_ahead(entry)
         let first = match l.module_for(entry, -1, false) {
             Ok(m) => m
             Err(e) => {

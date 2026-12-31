@@ -24,17 +24,23 @@ type Reader = {
     word: List[u8], // the token before, if it is a word
     out: Scan,
     required: List[(List[u8], List[u8])], // variable, specifier: `var a = require("b")`
+    brief: bool, // ends once the file is known to be an ES module
 }
 
-fn is(a: List[u8], b: str) -> bool { bytes.eq(a, sys.lit(b)) }
+fn is(a: List[u8], b: str) -> bool { a.len() == b.len() && bytes.eq(a, sys.lit(b)) }
 fn word_byte(b: u8) -> bool { bytes.is_ident(b) || b == 36 || b >= 128 }
 
-// Words after which an expression starts.
+// Words after which an expression starts. By length, as this is asked of every word.
 fn before_value(w: List[u8]) -> bool {
-    for k in List["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"] {
-        if is(w, k) { return true }
+    match w.len() {
+        2 => is(w, "in") || is(w, "of") || is(w, "do")
+        3 => is(w, "new")
+        4 => is(w, "void") || is(w, "case") || is(w, "else")
+        5 => is(w, "throw") || is(w, "yield") || is(w, "await")
+        6 => is(w, "return") || is(w, "typeof") || is(w, "delete")
+        10 => is(w, "instanceof")
+        _ => false
     }
-    false
 }
 
 impl Reader {
@@ -346,7 +352,7 @@ impl Reader {
         if n > 1 && self.src[0] == 35 && self.src[1] == 33 { self.at = bytes.find_byte(self.src, 10, 0).unwrap_or(n) }
         while true {
             self.at = self.skip(self.at)
-            if self.at >= n { return }
+            if self.at >= n || (self.brief && self.out.esm) { return }
             let c = self.src[self.at]
             if word_byte(c) {
                 let start = self.at
@@ -407,8 +413,13 @@ impl Reader {
     }
 }
 
-pub fn scan(src: List[u8]) -> Scan {
-    let mut r = Reader(src, 0, List.new(), 0, true, List.new(), Scan(false, false, List.new(), List.new()), List.new())
+pub fn scan(src: List[u8]) -> Scan { read(src, false) }
+
+/// The same, but of an ES module only that it is one, which its first import says.
+pub fn scan_kind(src: List[u8]) -> Scan { read(src, true) }
+
+fn read(src: List[u8], brief: bool) -> Scan {
+    let mut r = Reader(src, 0, List.new(), 0, true, List.new(), Scan(false, false, List.new(), List.new()), List.new(), brief)
     r.run()
     r.out
 }
