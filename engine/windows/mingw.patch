@@ -118,3 +118,29 @@ index e4a29127..8840d311 100644
  
      initializeCurrentThreadEvenIfNonWTFCreated();
  }
+diff --git a/Source/bmalloc/libpas/src/libpas/pas_thread.h b/Source/bmalloc/libpas/src/libpas/pas_thread.h
+index 1c08f6a3..0b52c73a 100644
+--- a/Source/bmalloc/libpas/src/libpas/pas_thread.h
++++ b/Source/bmalloc/libpas/src/libpas/pas_thread.h
+@@ -36,6 +36,21 @@
+ 
+ #define pthread_t uintptr_t
+ 
++/* Under names of their own: a program may have the real ones too, which take other types. */
++#define pthread_create pas_pthread_create
++#define pthread_detach pas_pthread_detach
++#define pthread_getname_np pas_pthread_getname_np
++#define pthread_self pas_pthread_self
++#define sched_yield pas_sched_yield
++#define pthread_once pas_pthread_once
++#define pthread_mutex_init pas_pthread_mutex_init
++#define pthread_cond_init pas_pthread_cond_init
++#define pthread_cond_broadcast pas_pthread_cond_broadcast
++#define pthread_cond_wait pas_pthread_cond_wait
++#define pthread_cond_timedwait pas_pthread_cond_timedwait
++#define pthread_mutex_lock pas_pthread_mutex_lock
++#define pthread_mutex_unlock pas_pthread_mutex_unlock
++
+ /* Threads */
+ 
+ typedef INIT_ONCE pthread_once_t;
