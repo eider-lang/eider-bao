@@ -41,22 +41,15 @@
 #include <cstdio>
 #include <unicode/ucnv.h>
 #include <unicode/ucnv_cb.h>
-#include <csignal>
+#include <chrono>
 #include <ctime>
 #include <algorithm>
-#include <fcntl.h>
 #include <filesystem>
-#include <grp.h>
-#include <pwd.h>
-#include <sys/stat.h>
 #include <fstream>
 #include <iterator>
-#include <sys/ioctl.h>
-#include <termios.h>
-#include <sys/resource.h>
-#include <unistd.h>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 
 #include "baocore.h"
 #include "prelude.h"
@@ -614,13 +607,10 @@ void GlobalObject::uncaughtException(JSGlobalObject* globalObject, Exception* ex
     printError(globalObject, exception->value());
 }
 
-// Ends the process as abort() does. Where the limit for core dumps is 0 there is none: the system
-// would still write out all that the engine has reserved if a program gets the dumps.
+// Ends the process as abort() does.
 [[noreturn]] void abortProgram()
 {
-    struct rlimit limit { };
-    if (!getrlimit(RLIMIT_CORE, &limit) && !limit.rlim_cur)
-        leaveNoCore();
+    leaveNoCore();
     abort();
 }
 
@@ -1171,9 +1161,7 @@ JSC_DEFINE_HOST_FUNCTION(onTimer, (JSGlobalObject* globalObject, CallFrame* call
 // __bao_timer(id, milliseconds): counts from this call, not from the end of the turn
 JSC_DEFINE_HOST_FUNCTION(timer, (JSGlobalObject*, CallFrame* callFrame))
 {
-    timespec now;
-    clock_gettime(kClock, &now);
-    int64_t at = now.tv_sec * 1'000'000'000LL + now.tv_nsec + static_cast<int64_t>(callFrame->argument(1).asNumber() * 1e6);
+    int64_t at = nanoseconds() + static_cast<int64_t>(callFrame->argument(1).asNumber() * 1e6);
     queue({ .kind = Op::TimerStart, .id = callFrame->argument(0).asAnyInt(), .number = at });
     return JSValue::encode(jsUndefined());
 }
@@ -1255,7 +1243,7 @@ JSC_DEFINE_HOST_FUNCTION(queueOnly, (JSGlobalObject* globalObject, CallFrame* ca
     // child process that gets the same one has made it block again by then.
     if (constexpr int kAdopt = 22; callFrame->argument(1).asInt32() == kAdopt) {
         int fd = static_cast<int>(callFrame->argument(2).asAnyInt() / 4);
-        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+        neverBlock(fd);
     }
     queue({ .kind = static_cast<Op::Kind>(callFrame->argument(1).asInt32()), .id = callFrame->argument(0).asAnyInt(), .number = callFrame->argument(2).asAnyInt(),
         .first = std::move(first), .second = std::move(second) });
@@ -1486,7 +1474,7 @@ JSC_DEFINE_HOST_FUNCTION(signalWanted, (JSGlobalObject*, CallFrame* callFrame))
 // __bao_kill(process, signal): 0, or the system's error number
 JSC_DEFINE_HOST_FUNCTION(killProcess, (JSGlobalObject*, CallFrame* callFrame))
 {
-    return JSValue::encode(jsNumber(::kill(callFrame->argument(0).asInt32(), callFrame->argument(1).asInt32()) ? errno : 0));
+    return JSValue::encode(jsNumber(sendSignal(callFrame->argument(0).asInt32(), callFrame->argument(1).asInt32())));
 }
 
 // __bao_transpile(settings, text): JavaScript, see core/resolve.ei
@@ -1798,9 +1786,7 @@ JSC_DEFINE_HOST_FUNCTION(randomBytes, (JSGlobalObject*, CallFrame* callFrame))
 
 double monotonic()
 {
-    timespec t;
-    clock_gettime(kClock, &t);
-    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
+    return nanoseconds() / 1e6;
 }
 
 // __bao_now(): milliseconds on the monotonic clock
@@ -1810,11 +1796,7 @@ JSC_DEFINE_HOST_FUNCTION(now, (JSGlobalObject*, CallFrame*))
 }
 
 static const double processStart = monotonic();
-static const double processStartTime = [] {
-    timespec t;
-    clock_gettime(CLOCK_REALTIME, &t);
-    return t.tv_sec * 1e3 + t.tv_nsec / 1e6;
-}();
+static const double processStartTime = std::chrono::duration<double, std::milli>(std::chrono::system_clock::now().time_since_epoch()).count();
 
 // __bao_milestones(): [start of the process, of this engine, of the loop, end of the loop, idle, rounds, turns,
 // the time of day when the process started]
@@ -1831,13 +1813,12 @@ JSC_DEFINE_HOST_FUNCTION(milestones, (JSGlobalObject* globalObject, CallFrame*))
 JSC_DEFINE_HOST_FUNCTION(arguments, (JSGlobalObject* globalObject, CallFrame*))
 {
     std::vector<String> texts;
-    char path[4096];
     std::string own = ownPath();
     texts.push_back(own.empty() ? "bao"_str : fromUTF8(own));
     std::string file = state().file;
-    if (!file.starts_with('/') && getcwd(path, sizeof path))
-        file = std::string(path) + "/" + file;
-    texts.push_back(fromUTF8(std::filesystem::path(file).lexically_normal().string()));
+    if (!isAbsolute(file))
+        file = workingDirectory() + "/" + file;
+    texts.push_back(fromUTF8(std::filesystem::path(file).lexically_normal().generic_string()));
     for (auto& argument : state().arguments)
         texts.push_back(fromUTF8(argument));
     return JSValue::encode(textArray(globalObject, texts));
@@ -1847,8 +1828,8 @@ JSC_DEFINE_HOST_FUNCTION(arguments, (JSGlobalObject* globalObject, CallFrame*))
 JSC_DEFINE_HOST_FUNCTION(environment, (JSGlobalObject* globalObject, CallFrame*))
 {
     std::vector<String> texts;
-    for (char** entry = environ; *entry; entry++)
-        texts.push_back(fromUTF8(*entry));
+    for (auto& entry : variables())
+        texts.push_back(fromUTF8(entry));
     return JSValue::encode(textArray(globalObject, texts));
 }
 
@@ -1859,18 +1840,13 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
     auto scope = DECLARE_THROW_SCOPE(vm);
     String name = callFrame->argument(0).toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, { });
-    char path[4096];
+    auto text = [&](const std::string& it) { return JSValue::encode(it.empty() ? jsUndefined() : JSValue(jsString(vm, fromUTF8(it)))); };
     if (name == "cwd"_s)
-        return getcwd(path, sizeof path) ? JSValue::encode(jsString(vm, fromUTF8(path))) : JSValue::encode(jsUndefined());
+        return text(workingDirectory());
     if (name == "eval"_s) // what the program is called that has no file
         return JSValue::encode(state().evalPath.empty() ? jsUndefined() : JSValue(jsString(vm, fromUTF8(state().evalPath))));
-    if (name == "user"_s) { // its line of /etc/passwd
-        passwd entry { }, *found = nullptr;
-        char text[4096];
-        if (getpwuid_r(getuid(), &entry, text, sizeof text, &found) || !found)
-            return JSValue::encode(jsUndefined());
-        return JSValue::encode(jsString(vm, fromUTF8(std::string(entry.pw_name) + "::" + std::to_string(entry.pw_uid) + ":" + std::to_string(entry.pw_gid) + "::" + entry.pw_dir + ":" + entry.pw_shell)));
-    }
+    if (name == "user"_s) // its line of /etc/passwd
+        return text(userLine());
     if (name == "env"_s)
         return JSValue::encode(jsString(vm, fromUTF8(state().envFiles)));
     if (name == "options"_s) {
@@ -1883,64 +1859,27 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
         return JSValue::encode(jsBoolean(!state().testFile.empty()));
     if (name == "arch"_s)
         return JSValue::encode(jsNontrivialString(vm, bao_arm() ? "arm64"_s : "x64"_s));
-    if (name == "pid"_s)
-        return JSValue::encode(jsNumber(getpid()));
     if (name.startsWith("tty"_s))
-        return JSValue::encode(jsBoolean(isatty(parseInteger<int>(StringView(name).substring(3)).value_or(-1))));
-    if (name == "uid"_s)
-        return JSValue::encode(jsNumber(getuid()));
-    if (name == "gid"_s)
-        return JSValue::encode(jsNumber(getgid()));
-    if (name == "euid"_s)
-        return JSValue::encode(jsNumber(geteuid()));
-    if (name == "egid"_s)
-        return JSValue::encode(jsNumber(getegid()));
-    if (name == "ppid"_s)
-        return JSValue::encode(jsNumber(getppid()));
-    if (name == "groups"_s) {
-        std::vector<gid_t> all(std::max(getgroups(0, nullptr), 0));
-        all.resize(std::max(getgroups(all.size(), all.data()), 0));
-        std::string text;
-        for (gid_t one : all)
-            text += (text.empty() ? "" : " ") + std::to_string(one);
-        return JSValue::encode(jsString(vm, fromUTF8(text)));
-    }
-    if (name == "usage"_s || name == "threadusage"_s) { // in the order of process.resourceUsage
-        rusage u;
-        if (name == "usage"_s)
-            processUsage(u);
-        else
-            threadUsage(u);
-        auto microseconds = [](timeval t) { return static_cast<long>(t.tv_sec * 1000000L + t.tv_usec); };
-        std::string text;
-        for (long one : { microseconds(u.ru_utime), microseconds(u.ru_stime), u.ru_maxrss, u.ru_ixrss, u.ru_idrss, u.ru_isrss, u.ru_minflt, u.ru_majflt, u.ru_nswap,
-                 u.ru_inblock, u.ru_oublock, u.ru_msgsnd, u.ru_msgrcv, u.ru_nsignals, u.ru_nvcsw, u.ru_nivcsw })
-            text += (text.empty() ? "" : " ") + std::to_string(one);
-        return JSValue::encode(jsString(vm, fromUTF8(text)));
-    }
+        return JSValue::encode(jsBoolean(isTerminal(parseInteger<int>(StringView(name).substring(3)).value_or(-1))));
+    if (name == "usage"_s || name == "threadusage"_s) // in the order of process.resourceUsage
+        return text(usage(name != "usage"_s));
     if (name.startsWith("columns"_s) || name.startsWith("rows"_s)) { // of the terminal at a descriptor
         bool columns = name.startsWith("columns"_s);
-        winsize size;
-        if (ioctl(parseInteger<int>(StringView(name).substring(columns ? 7 : 4)).value_or(1), TIOCGWINSZ, &size))
-            return JSValue::encode(jsUndefined());
-        int all = columns ? size.ws_col : size.ws_row;
+        int all = terminalSize(parseInteger<int>(StringView(name).substring(columns ? 7 : 4)).value_or(1), columns);
         return JSValue::encode(all ? jsNumber(all) : jsUndefined());
     }
+    if (name == "groups"_s)
+        return JSValue::encode(jsString(vm, fromUTF8(groups())));
+    if (auto number = identity(utf8(name)); number >= 0)
+        return JSValue::encode(jsNumber(number));
     if (name == "heapLimit"_s)
         return JSValue::encode(jsNumber(static_cast<double>(memoryLimit())));
     if (name == "heap"_s) { // capacity, what is in use, what is kept outside of it
         auto& heap = globalObject->vm().heap;
         return JSValue::encode(jsString(globalObject->vm(), makeString(heap.capacity(), ' ', heap.size() ? heap.size() - std::min(heap.size(), heap.extraMemorySize()) : heap.capacity(), ' ', heap.extraMemorySize())));
     }
-    if (name == "rss"_s) {
-        // Now, where the system says it; else the most so far.
-        double now = residentBytes();
-        if (now)
-            return JSValue::encode(jsNumber(now));
-        rusage usage;
-        processUsage(usage);
-        return JSValue::encode(jsNumber(usage.ru_maxrss * 1024.0));
-    }
+    if (name == "rss"_s)
+        return JSValue::encode(jsNumber(residentBytes()));
     if (name == "platform"_s)
         return JSValue::encode(jsString(vm, fromUTF8(systemName)));
     if (name == "authorities"_s)
@@ -1954,48 +1893,9 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
 
 // __bao_raw(descriptor, on): whether a terminal gives each key as it is pressed and shows nothing by
 // itself. Answers 0 or the system's error number. The end of the program puts it back.
-static int rawTerminal = -1;
-static termios terminalBefore;
-void restoreTerminal()
-{
-    if (rawTerminal >= 0)
-        tcsetattr(std::exchange(rawTerminal, -1), TCSANOW, &terminalBefore);
-}
 JSC_DEFINE_HOST_FUNCTION(setRaw, (JSGlobalObject*, CallFrame* callFrame))
 {
-    int fd = callFrame->argument(0).asInt32();
-    if (!callFrame->argument(1).isTrue()) {
-        if (rawTerminal == fd)
-            restoreTerminal();
-        return JSValue::encode(jsNumber(0));
-    }
-    if (rawTerminal == fd)
-        return JSValue::encode(jsNumber(0));
-    restoreTerminal();
-    termios now;
-    if (tcgetattr(fd, &now))
-        return JSValue::encode(jsNumber(errno));
-    terminalBefore = now;
-    now.c_iflag &= ~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
-    now.c_oflag |= ONLCR;
-    now.c_cflag |= CS8;
-    now.c_lflag &= ~(ECHO | ICANON | IEXTEN | ISIG);
-    now.c_cc[VMIN] = 1;
-    now.c_cc[VTIME] = 0;
-    if (tcsetattr(fd, TCSADRAIN, &now))
-        return JSValue::encode(jsNumber(errno));
-    rawTerminal = fd;
-    // Also when somebody ends the program from outside.
-    for (int which : { SIGTERM, SIGHUP }) {
-        struct sigaction action;
-        if (sigaction(which, nullptr, &action) || action.sa_handler != SIG_DFL)
-            continue;
-        action = { };
-        action.sa_flags = SA_RESETHAND | SA_NODEFER;
-        action.sa_handler = [](int number) { restoreTerminal(); raise(number); };
-        sigaction(which, &action, nullptr);
-    }
-    return JSValue::encode(jsNumber(0));
+    return JSValue::encode(jsNumber(rawInput(callFrame->argument(0).asInt32(), callFrame->argument(1).isTrue())));
 }
 
 // __bao_identity(what, ...ids): who the process is from now on. An id is a number or a name. Answers 0,
@@ -2005,43 +1905,18 @@ JSC_DEFINE_HOST_FUNCTION(setIdentity, (JSGlobalObject* globalObject, CallFrame* 
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     String what = callFrame->argument(0).toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, { });
-    bool user = what.endsWith("uid"_s);
-    std::vector<id_t> ids;
-    std::string first;
+    std::vector<std::variant<uint32_t, std::string>> ids;
     for (size_t i = 1; i < callFrame->argumentCount(); ++i) {
         JSValue value = callFrame->argument(i);
         if (value.isNumber()) {
-            id_t id = static_cast<id_t>(value.asNumber());
-            ids.push_back(id);
-            if (i == 1 && what == "initgroups"_s) {
-                passwd* found = getpwuid(id);
-                if (!found)
-                    return JSValue::encode(jsNumber(-1));
-                first = found->pw_name;
-            }
+            ids.emplace_back(static_cast<uint32_t>(value.asNumber()));
             continue;
         }
         std::string name = utf8(value.toWTFString(globalObject));
         RETURN_IF_EXCEPTION(scope, { });
-        if (i == 1 && what == "initgroups"_s) {
-            first = name;
-            ids.push_back(0);
-        } else if (user) {
-            passwd* found = getpwnam(name.c_str());
-            if (!found)
-                return JSValue::encode(jsNumber(-static_cast<int>(i)));
-            ids.push_back(found->pw_uid);
-        } else {
-            group* found = getgrnam(name.c_str());
-            if (!found)
-                return JSValue::encode(jsNumber(-static_cast<int>(i)));
-            ids.push_back(found->gr_gid);
-        }
+        ids.emplace_back(std::move(name));
     }
-    int failed = what == "setuid"_s ? setuid(ids[0]) : what == "seteuid"_s ? seteuid(ids[0]) : what == "setgid"_s ? setgid(ids[0]) : what == "setegid"_s ? setegid(ids[0])
-        : what == "setgroups"_s                    ? setgroups(ids.size(), ids.data())
-                                                   : initgroups(first.c_str(), ids[1]);
-    return JSValue::encode(jsNumber(failed ? errno : 0));
+    return JSValue::encode(jsNumber(becomeUser(utf8(what), ids)));
 }
 
 // __bao_collect(): frees what is not used any more, now
@@ -2077,14 +1952,9 @@ JSC_DEFINE_HOST_FUNCTION(notify, (JSGlobalObject* globalObject, CallFrame* callF
 }
 
 // __bao_umask(mask): the mask before; without a mask it stays
-JSC_DEFINE_HOST_FUNCTION(fileMask, (JSGlobalObject*, CallFrame* callFrame))
+JSC_DEFINE_HOST_FUNCTION(maskOfFiles, (JSGlobalObject*, CallFrame* callFrame))
 {
-    mode_t before;
-    if (callFrame->argument(0).isInt32())
-        before = umask(callFrame->argument(0).asInt32());
-    else
-        umask(before = umask(0));
-    return JSValue::encode(jsNumber(before));
+    return JSValue::encode(jsNumber(fileMask(callFrame->argument(0).isInt32() ? callFrame->argument(0).asInt32() : -1)));
 }
 
 // __bao_timezone(name): dates are told in this zone from now on; undefined for that of the system
@@ -2101,7 +1971,7 @@ JSC_DEFINE_HOST_FUNCTION(setTimeZone, (JSGlobalObject* globalObject, CallFrame* 
 
 // __bao_exec(file, arguments, environment): becomes another program, or answers the system's error number.
 // The last two are texts in which each part ends with a zero
-JSC_DEFINE_HOST_FUNCTION(becomeProgram, (JSGlobalObject* globalObject, CallFrame* callFrame))
+JSC_DEFINE_HOST_FUNCTION(execute, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     std::string given[3];
@@ -2114,29 +1984,7 @@ JSC_DEFINE_HOST_FUNCTION(becomeProgram, (JSGlobalObject* globalObject, CallFrame
         return { };
     }
     RETURN_IF_EXCEPTION(scope, { });
-    std::vector<char*> lists[2];
-    for (int i = 0; i < 2; ++i) {
-        std::string& text = given[i + 1];
-        for (size_t at = 0; at < text.size(); at = text.find('\0', at) + 1)
-            lists[i].push_back(text.data() + at);
-        lists[i].push_back(nullptr);
-    }
-    int flags[3];
-    for (int fd = 0; fd < 3; ++fd) {
-        flags[fd] = fcntl(fd, F_GETFD);
-        if (flags[fd] >= 0)
-            fcntl(fd, F_SETFD, flags[fd] & ~FD_CLOEXEC);
-    }
-    sigset_t none, before;
-    sigemptyset(&none);
-    pthread_sigmask(SIG_SETMASK, &none, &before);
-    execve(given[0].c_str(), lists[0].data(), lists[1].data());
-    int error = errno;
-    pthread_sigmask(SIG_SETMASK, &before, nullptr);
-    for (int fd = 0; fd < 3; ++fd)
-        if (flags[fd] >= 0)
-            fcntl(fd, F_SETFD, flags[fd]);
-    return JSValue::encode(jsNumber(error));
+    return JSValue::encode(jsNumber(becomeProgram(given[0], given[1], given[2])));
 }
 
 // __bao_exit(code): ends the process, or the worker
@@ -2225,10 +2073,10 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_on_ticks"_s, onTicks, 1);
     add("__bao_tick"_s, tick, 0);
     add("__bao_identity"_s, setIdentity, 2);
-    add("__bao_umask"_s, fileMask, 1);
+    add("__bao_umask"_s, maskOfFiles, 1);
     add("__bao_inotify"_s, notify, 2);
     add("__bao_collect"_s, collectGarbage, 0);
-    add("__bao_exec"_s, becomeProgram, 3);
+    add("__bao_exec"_s, execute, 3);
     add("__bao_timezone"_s, setTimeZone, 1);
     add("__bao_buffers"_s, onBuffers, 1);
     add("__bao_byte_length"_s, byteLength, 1);

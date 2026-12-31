@@ -1,5 +1,8 @@
 // What the shared code needs of Linux by its own names. host/macos/native.h has the same.
 #pragma once
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <netpacket/packet.h>
 #include <sys/socket.h>

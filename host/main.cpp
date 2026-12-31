@@ -13,14 +13,12 @@
 #include <wtf/MainThread.h>
 #include <algorithm>
 #include <cerrno>
-#include <csignal>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <fcntl.h>
-#include <sched.h>
-#include <unistd.h>
 
 #include "baocore.h"
 #include "prelude.h"
@@ -300,8 +298,7 @@ static void allowPrograms(const std::string& name)
 {
     if (!eider_resolve_module(name.c_str(), "", 0))
         bao::allowReading(bao::state().result);
-    char folder[PATH_MAX];
-    std::string here = std::string(getcwd(folder, sizeof folder) ? folder : "") + "/_";
+    std::string here = bao::workingDirectory() + "/_";
     for (size_t i = 0; i < bao::nodeOptions.size(); i++) {
         std::string_view option = bao::nodeOptions[i];
         std::string module;
@@ -348,29 +345,22 @@ static constexpr std::string_view kCompiled { "\0bao program 1\0\0", 16 };
 static bool readProgram()
 {
     std::string path = bao::ownPath();
-    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0)
-        return false;
+    std::ifstream file(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary | std::ios::ate);
     char end[24];
-    off_t size = lseek(fd, 0, SEEK_END);
-    bool ok = size > 24 && pread(fd, end, 24, size - 24) == 24 && std::string_view(end + 8, 16) == kCompiled;
+    int64_t size = file ? static_cast<int64_t>(file.tellg()) : 0;
+    bool ok = size > 24 && file.seekg(size - 24).read(end, 24) && std::string_view(end + 8, 16) == kCompiled;
     uint64_t length = 0;
     for (int i = 8; ok && i--;)
         length = length << 8 | static_cast<uint8_t>(end[i]);
     ok = ok && length <= static_cast<uint64_t>(size - 24);
     if (ok) {
         std::string source(length, '\0');
-        for (size_t at = 0; ok && at < length;) {
-            ssize_t got = pread(fd, source.data() + at, length - at, size - 24 - static_cast<off_t>(length - at));
-            ok = got > 0 || (got < 0 && errno == EINTR);
-            at += got > 0 ? static_cast<size_t>(got) : 0;
-        }
+        ok = !!file.seekg(size - 24 - static_cast<int64_t>(length)).read(source.data(), static_cast<std::streamsize>(length));
         if (ok)
             bao::program = { path + ".js", std::move(source) };
         else
             fputs("error: cannot read the program in this executable\n", stderr);
     }
-    close(fd);
     return ok;
 }
 
@@ -390,23 +380,13 @@ static std::string readInput()
 
 int main(int argc, char** argv)
 {
-    // A program that is started without one of these must not find another file there.
-    for (int fd = 0; fd < 3; fd++)
-        if (fcntl(fd, F_GETFD) < 0)
-            open("/dev/null", O_RDWR);
-    // Writing to a pipe that nobody reads is an error, not the end. A handler, as programs that
-    // are started would inherit that the signal is ignored.
-    struct sigaction nothing { };
-    nothing.sa_handler = [](int) { };
-    nothing.sa_flags = SA_RESTART;
-    sigaction(SIGPIPE, &nothing, nullptr);
-    sigaction(SIGXFSZ, &nothing, nullptr); // a file that may not grow is an error of the write
+    bao::prepareProcess();
     std::vector<std::string> arguments(argv + std::min(argc, 1), argv + argc);
     std::string called = argc ? argv[0] : "";
     // A program that was compiled gets all the arguments. With BAO_AS_BAO, which `fork` and Bao.build set,
     // its executable is bao, and the first argument says what to run.
     bool asBao = getenv("BAO_AS_BAO");
-    unsetenv("BAO_AS_BAO");
+    bao::forgetVariable("BAO_AS_BAO");
     if (readProgram()) {
         // `fork` puts options before the program's path.
         auto path = std::find(arguments.begin(), arguments.end(), bao::program.path);
@@ -607,10 +587,10 @@ int main(int argc, char** argv)
         runProgram("node:bao:nodetest", { arguments.begin() + static_cast<ptrdiff_t>(at), arguments.end() });
     }
     // A program can come from standard input; without one there is a prompt.
-    if (!eval && at == arguments.size() && !watch && !check && isatty(STDIN_FILENO))
+    if (!eval && at == arguments.size() && !watch && !check && bao::isTerminal(0))
         interactive = true;
     bool piped = false;
-    if (!eval && !interactive && at == arguments.size() && !watch && !isatty(STDIN_FILENO)) {
+    if (!eval && !interactive && at == arguments.size() && !watch && !bao::isTerminal(0)) {
         code = readInput();
         eval = piped = true;
     }
@@ -671,8 +651,7 @@ int main(int argc, char** argv)
         runProgram("node:bao:check", { "[stdin]", std::move(code) });
     }
     if (eval) {
-        char here[4096];
-        bao::state().evalPath = std::string(getcwd(here, sizeof here) ? here : "") + "/[eval].tsx";
+        bao::state().evalPath = bao::workingDirectory() + "/[eval].tsx";
         bao::state().evalSource = std::move(code);
         if (dash)
             rest.insert(rest.begin(), "-"); // it is in process.argv, as in Node
@@ -720,7 +699,7 @@ int main(int argc, char** argv)
         runProgram("node:bao:runner", std::move(rest));
     }
     if (command == "node:bao:testfile") { // what that starts for each file
-        dup2(STDERR_FILENO, STDOUT_FILENO); // so that what tests print stays between their results
+        bao::outputAsErrors(); // so that what tests print stays between their results
         if (!rest.empty())
             bao::state().testFile = rest[0];
         bao::state().coverage = !rest.empty() && rest.back() == "--coverage";

@@ -17,7 +17,6 @@
 #include <wtf/Lock.h>
 #include <wtf/RunLoop.h>
 #include <memory>
-#include <unistd.h>
 
 using namespace JSC;
 
@@ -548,8 +547,7 @@ bool bao_worker_begin(int64_t id)
         Worker& worker = workers[id];
         file = worker.file;
         if (worker.eval) {
-            char here[4096];
-            s->evalPath = std::string(getcwd(here, sizeof here) ? here : "") + "/[eval].tsx";
+            s->evalPath = workingDirectory() + "/[eval].tsx";
             s->evalSource = std::move(worker.source);
             file = "[eval].tsx";
         }
@@ -618,7 +616,7 @@ int64_t bao_worker_end()
     }
     dropEngine();
     for (int fd : s.files)
-        close(fd);
+        closeDescriptor(fd);
     // The task that watches this descriptor sees that nobody listens any more.
     wake(s.engineFd);
     return code;
@@ -637,7 +635,7 @@ int64_t bao_worker_code(int64_t id)
     if (outcome.empty())
         return -1000;
     if (outcome.mapped().fd >= 0)
-        close(outcome.mapped().fd);
+        closeDescriptor(outcome.mapped().fd);
     return outcome.mapped().code;
 }
 
@@ -646,7 +644,7 @@ void bao_worker_gone()
 {
     RunLoop::setWakeUpCallback([] { });
     if (state().engineFd >= 0)
-        close(state().engineFd);
+        closeDescriptor(state().engineFd);
     delete std::exchange(current, nullptr);
 }
 

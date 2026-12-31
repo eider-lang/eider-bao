@@ -171,7 +171,6 @@ bool watchEngine(); // false if the process may open no more files
 // Loads and evaluates the program's module, as the first turn.
 void start(const char* file);
 [[noreturn]] void finish(int code);
-void restoreTerminal(); // from raw mode
 
 // host/memory.cpp
 void limitMemory();

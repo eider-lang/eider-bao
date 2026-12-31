@@ -48,3 +48,5 @@ for (const options of [{ stdio: 'inherit' }, { stdio: ['ipc', 'ipc', 'ipc'] }]) 
 try { fork(file, { stdio: ['pipe', 'pipe', 'pipe'] }); } catch (error) { console.log(error.code); }
 const missing = fork('nothing.js', { cwd: '/no/such/directory' });
 console.log((await once(missing, 'error'))[0].code);
+// A shell that ignores Ctrl-C for a program in the background does not make it deaf to it.
+console.log(String(spawnSync('sh', ['-c', `trap '' INT; "$0" -e 'process.kill(process.pid, "SIGINT")'; echo $?`, process.execPath]).stdout).trim());

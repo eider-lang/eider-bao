@@ -4,6 +4,7 @@
 #include "host.h"
 #include "confine.h"
 #include "system.h"
+#include "native.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -13,14 +14,8 @@
 #include <optional>
 #include <set>
 #include <vector>
-#include <arpa/inet.h>
 #include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
 #include <climits>
-#include <unistd.h>
 #include <JavaScriptCore/Error.h>
 #include <JavaScriptCore/JSCInlines.h>
 
@@ -64,9 +59,8 @@ Confined confined; // what the kernel holds of it
 std::string plain(std::string_view path)
 {
     std::string from;
-    if (!path.starts_with('/')) {
-        char here[4096];
-        from = getcwd(here, sizeof here) ? here : "/";
+    if (!isAbsolute(path)) {
+        from = workingDirectory();
         from += '/';
     }
     from += path;
@@ -341,8 +335,8 @@ Rule ruleOf(const std::string& text)
         return { path, true };
     }
     std::string path = plain(text);
-    struct stat s;
-    if (!stat(path.c_str(), &s) && S_ISDIR(s.st_mode))
+    std::error_code none;
+    if (std::filesystem::is_directory(path, none))
         return { path.ends_with('/') ? path : path + "/", true };
     return { path, false };
 }
@@ -573,7 +567,7 @@ JSObject* refusedOperation(JSGlobalObject* globalObject, int kind, int64_t numbe
     }
     if (kind == kAdopt && number / 4 > 2) { // pipes, and what connects a program with its parent, are none of these
         int family = familyOfSocket(static_cast<int>(number / 4));
-        if (family == AF_INET || family == AF_INET6)
+        if (family > 0)
             return check(globalObject, { Net, "" });
     }
     return nullptr;
@@ -612,9 +606,9 @@ void allowReading(const std::string& path)
 {
     std::lock_guard guard(lock);
     rules[FileRead].push_back({ plain(path), false });
-    char real[PATH_MAX];
-    if (realpath(path.c_str(), real))
-        rules[FileRead].push_back({ real, false });
+    std::error_code failed;
+    if (auto real = std::filesystem::canonical(path, failed); !failed)
+        rules[FileRead].push_back({ real.generic_string(), false });
 }
 
 // Has the kernel hold it as well, before there is a second thread. It gets no less than what the rules allow, or the
@@ -682,7 +676,7 @@ std::string confinePermissions(const std::string& program, const std::string& en
             reads.push_back(folder + "/package.json");
             reads.push_back(folder + "/node_modules/@tsconfig");
             std::error_code failed;
-            if (access((folder + "/tsconfig.json").c_str(), F_OK))
+            if (std::error_code none; !std::filesystem::exists(folder + "/tsconfig.json", none))
                 continue;
             for (auto& one : std::filesystem::directory_iterator(folder + "/", failed))
                 if (std::string name = one.path().filename(); name.starts_with("tsconfig") && name.ends_with(".json"))

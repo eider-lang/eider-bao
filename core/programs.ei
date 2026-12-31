@@ -347,7 +347,8 @@ fn net_error(status: i64) -> ioerror.Error { ioerror.from_status("receive", stat
 
 /// Listens on a socket that is there already: as `shared_port`.
 pub fn given_port(s: i32) -> Result[i64, ioerror.Error] uses io, net {
-    net.listen(s, 1024)? // again changes nothing
+    // Again changes nothing; and what is no socket is a wrong argument.
+    if let Err(e) = net.listen(s, 1024) { return Err(ioerror.from_status("listen", -(EINVAL as i64))) }
     fd.set_nonblocking(s, true)?
     Ok(s as i64 * 65536 + net.local_addr(s)?.port as i64)
 }

@@ -1,4 +1,4 @@
-#include "system.h"
+#include "unix.h"
 
 #include <cerrno>
 #include <csignal>
@@ -37,9 +37,9 @@ std::string signalName(int number)
 }
 
 void endWithParent() { prctl(PR_SET_PDEATHSIG, SIGTERM); }
-void leaveNoCore() { prctl(PR_SET_DUMPABLE, 0); }
+void noCore() { prctl(PR_SET_DUMPABLE, 0); }
 
-double residentBytes()
+double residentNow()
 {
     long all = 0, resident = 0;
     FILE* file = fopen("/proc/self/statm", "re");
@@ -87,7 +87,7 @@ int familyOfSocket(int fd)
 {
     int family = 0;
     socklen_t size = sizeof family;
-    return getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &family, &size) ? -1 : family;
+    return getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &family, &size) ? -1 : family == AF_INET ? 4 : family == AF_INET6 ? 6 : 0;
 }
 
 int openWaker() { return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK); }

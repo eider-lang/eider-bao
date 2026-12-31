@@ -1,13 +1,14 @@
-// What Linux and macOS do in different ways. host/linux and host/macos each have all of these functions;
-// the build takes one of the folders. No other file of host/ asks which system it is.
+// What the systems do in different ways: host/linux, host/macos and host/windows have these functions, and host/unix those
+// that Linux and macOS share. The build takes the folders of one system. No other file of host/ asks which system it is.
 #pragma once
 #include <cstdint>
 #include <string>
-#include <sys/resource.h>
-#include <sys/types.h>
-#include <netdb.h>
+#include <string_view>
+#include <variant>
+#include <vector>
 
-#include "native.h" // of host/linux or host/macos, which the build has on its path
+struct sockaddr;
+struct addrinfo;
 
 namespace bao {
 
@@ -16,25 +17,61 @@ void suitCPUs(); // once, before there are other threads
 
 std::string ownPath(); // of this executable; empty if the system does not say
 std::string signalName(int number); // without SIG; empty for a number that is no signal
-void endWithParent(); // in a child, before it becomes another program
-void leaveNoCore();
-double residentBytes(); // 0 if the system does not say
-void threadUsage(rusage&);
-void processUsage(rusage&); // ru_maxrss is in units of 1024 bytes
+void leaveNoCore(); // if the limit for core dumps is 0
+double residentBytes(); // now, or where the system does not say that, the most so far
+std::string usage(bool thread); // what the process or this thread has used: 16 numbers in the order of process.resourceUsage
+int64_t nanoseconds(); // on the clock of Eider's time.mono_ns
+
+// This process
+void prepareProcess(); // first of all
+std::string workingDirectory(); // with `/` between its parts; empty if it is gone
+bool isAbsolute(std::string_view path);
+std::vector<std::string> variables(); // "NAME=value"
+void forgetVariable(const char* name);
+std::string userLine(); // as in /etc/passwd; empty for an unknown one
+int64_t identity(std::string_view which); // pid, ppid, uid, euid, gid or egid; -1 for another one
+std::string groups();
+// setuid, seteuid, setgid, setegid, setgroups or initgroups. An id is a number or a name. Answers 0, the system's error
+// number, or -1 for a first name that does not exist, -2 for a second one and so on.
+int becomeUser(std::string_view what, const std::vector<std::variant<uint32_t, std::string>>& ids);
+int fileMask(int mask); // the umask before; with -1 it stays
+// Each part of the last two ends with a NUL. Does not return, or answers the system's error number.
+int becomeProgram(const std::string& file, std::string arguments, std::string variables);
+int sendSignal(int process, int number); // 0 or the system's error number
+void onInterrupt(void (*handler)()); // when Ctrl+C is pressed; nullptr for what was before
+
+// Terminals
+bool isTerminal(int fd);
+int terminalSize(int fd, bool columns); // 0 for none
+// Whether it gives each key as it is pressed and shows nothing by itself. Answers 0 or the system's error number. The end
+// of the program puts it back.
+int rawInput(int fd, bool on);
+void restoreTerminal();
+void outputAsErrors(); // what goes to the output comes where errors do
 // The text that Linux has in one of its files on the system, with those lines that bao reads.
 std::string systemText(const std::string& path);
 std::string systemAuthorities(); // the certificates that this system trusts, as PEM text
 
 // Descriptors that programs which are started do not get.
 int openPair(int pair[2]); // two sockets of this machine
-void quiet(int fd); // writing to a socket whose other side has gone is an error, and no signal
+void closeDescriptor(int fd);
+void neverBlock(int fd); // and writing to a socket whose other side has gone is an error, and no signal
+// What there is, and what there is room for: how many bytes, 0 at the end, or one of these. errno says why it failed.
+constexpr int64_t kLater = -1, kFailed = -2;
+int64_t receiveSome(int socket, void* out, size_t most);
+int64_t sendSome(int socket, const void* data, size_t size);
+void endSending(int socket);
 void breakConnection(int fd); // the other side hears of a reset, not of an end
-int familyOfSocket(int fd); // -1 if it is not one
+int familyOfSocket(int fd); // 4 or 6, 0 for another one, -1 if it is no socket
+int64_t adoptDatagram(int fd); // a socket from elsewhere: 4 or 6 if it is one for UDP, or minus the system's error number
+// One line for each address: name, address, netmask, MAC, 1 for one that only this machine has, scope.
+int64_t networkInterfaces(std::string& answer);
 
 // A descriptor that can be read from when another thread has said so, until it is cleared.
 int openWaker();
 void wake(int waker); // also from a signal's handler
 void clearWaker(int waker);
+bool waitForWaker(int waker, double milliseconds); // false if it was not woken
 
 // Hears once of each time that something becomes possible for a socket.
 struct Happened {
@@ -51,12 +88,10 @@ bool mayConnect(const sockaddr*);
 void nameResolved(const char* name, const addrinfo* found);
 
 // Files. Below 0 is minus the system's error number.
-int64_t describeFile(int at, const char* path, bool follow, std::string& answer); // see host/files.cpp
-int syncData(int fd);
+int64_t fileCall(int call, std::string& path, const std::string& data, std::string& answer); // for core/files.ei
 int openNotifier(); // the system's messages about files, as a descriptor
 int watchFile(int notifier, const char* path);
 int unwatchFile(int notifier, int number);
-int cloneFile(int from, int to); // both share their blocks until one changes; not 0 if they cannot
 
 } // namespace bao
 

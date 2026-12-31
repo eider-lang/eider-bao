@@ -1,5 +1,5 @@
 #include "confine.h"
-#include "system.h"
+#include "unix.h"
 
 #include <CoreServices/CoreServices.h>
 #include <Security/Security.h>
@@ -57,9 +57,9 @@ std::string signalName(int number)
 }
 
 void endWithParent() { } // the system has nothing for it
-void leaveNoCore() { }
+void noCore() { }
 
-double residentBytes()
+double residentNow()
 {
     mach_task_basic_info info;
     mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
@@ -275,7 +275,7 @@ int familyOfSocket(int fd)
 {
     sockaddr_storage at { };
     socklen_t size = sizeof at;
-    return getsockname(fd, reinterpret_cast<sockaddr*>(&at), &size) ? -1 : at.ss_family;
+    return getsockname(fd, reinterpret_cast<sockaddr*>(&at), &size) ? -1 : at.ss_family == AF_INET ? 4 : at.ss_family == AF_INET6 ? 6 : 0;
 }
 
 // A queue can itself be waited for.

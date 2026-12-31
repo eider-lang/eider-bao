@@ -6,7 +6,6 @@
 #include <csignal>
 #include <cstdlib>
 #include <string>
-#include <unistd.h>
 #include <unordered_set>
 #include <JavaScriptCore/ArrayBuffer.h>
 #include <JavaScriptCore/HeapIterationScope.h>
@@ -80,11 +79,11 @@ size_t memoryLimit() { return limit ? limit : available; }
 [[noreturn]] static void outOfMemory(size_t kept)
 {
     char text[320];
-    int n = snprintf(text, sizeof text,
+    snprintf(text, sizeof text,
         "\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n"
         "The program still uses %.0f MB after a garbage collection, and --max-old-space-size allows %.0f MB.\n",
         std::ceil(static_cast<double>(kept) / kMB), static_cast<double>(limit) / kMB);
-    [[maybe_unused]] ssize_t written = write(STDERR_FILENO, text, static_cast<size_t>(n));
+    fputs(text, stderr);
     signal(SIGABRT, SIG_DFL);
     abort();
 }

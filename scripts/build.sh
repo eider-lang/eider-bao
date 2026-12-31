@@ -55,7 +55,7 @@ esac
 flags=(-std=c++23 -O2 -DNDEBUG -fno-exceptions -fno-rtti -fno-strict-aliasing
   -DBUILDING_JSCONLY__ -DSTATICALLY_LINKED_WITH_JavaScriptCore -DSTATICALLY_LINKED_WITH_WTF
   -DSTATICALLY_LINKED_WITH_bmalloc -DPAS_BMALLOC=1
-  -isystem "$engine/include" -isystem "$engine/include/JavaScriptCore" -isystem "$root/codecs/out/include" -isystem "$root/tls/out/include" -I "$root/host" -I "$root/host/$system" -I "$out" "${system_flags[@]}")
+  -isystem "$engine/include" -isystem "$engine/include/JavaScriptCore" -isystem "$root/codecs/out/include" -isystem "$root/tls/out/include" -I "$root/host" -I "$root/host/unix" -I "$root/host/$system" -I "$out" "${system_flags[@]}")
 # An object is kept while its key is the same: the compiler, the flags, the libraries' headers (their stamps), and the files here
 # that it was compiled from (obj/*.d, which clang writes).
 common=$({ clang++ --version; printf '%s\n' "${flags[@]}"; cat "$engine/STAMP" "$root/codecs/out/STAMP" "$root/tls/out/STAMP"; } | sha256sum)
@@ -72,8 +72,8 @@ compile() { # source name
 }
 objects=(); jobs=(); compiled=0
 most=${BAO_JOBS:-$(nproc)} # compilers at a time: each needs up to 1 GB
-for src in "$root"/host/*.cpp "$root/host/$system"/*.cpp; do
-  name=$(basename "${src%.cpp}"); obj=$out/obj/$name.o
+for src in "$root"/host/*.cpp "$root/host/unix"/*.cpp "$root/host/$system"/*.cpp; do
+  name=${src#"$root/host/"}; name=${name%.cpp}; name=${name//\//-}; obj=$out/obj/$name.o
   objects+=("$obj")
   if [ -f "$obj" ] && [ -f "$out/obj/$name.key" ] && [ "$(key "$name")" = "$(cat "$out/obj/$name.key")" ]; then continue; fi
   while [ "$(jobs -rp | wc -l)" -ge "$most" ]; do wait -n || true; done

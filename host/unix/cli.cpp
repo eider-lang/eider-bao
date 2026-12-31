@@ -1,6 +1,6 @@
 // Running other programs: package.json's scripts, and this one again when its files change.
 #include "host.h"
-#include "system.h"
+#include "unix.h"
 
 #include <cinttypes>
 #include <cerrno>

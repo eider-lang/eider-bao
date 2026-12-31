@@ -15,11 +15,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <csignal>
 #include <optional>
-#include <poll.h>
 #include <thread>
-#include <unistd.h>
 
 namespace JSC {
 // From CodeCache.h, which is not among the headers that the engine installs.
@@ -302,22 +299,17 @@ public:
         vm.ensureTerminationException();
         if (interruptible) {
             m_outer = interruptible_.exchange(this);
-            struct sigaction action { };
-            action.sa_handler = [](int) {
-                int saved = errno;
+            onInterrupt([] {
                 if (Watch* watch = interruptible_.load())
                     watch->tell(Interrupted);
-                errno = saved;
-            };
-            sigaction(SIGINT, &action, &m_before);
+            });
         }
         m_thread = std::thread([this, limit] {
-            pollfd ready { m_waker, POLLIN, 0 };
             double end = monotonic() + limit;
             for (;;) {
                 double left = limit > 0 ? end - monotonic() : 1e9;
-                int n = left <= 0 ? 0 : poll(&ready, 1, static_cast<int>(std::ceil(std::min(left, 1e9))));
-                if (n < 0 || (!n && limit <= 0))
+                bool n = left > 0 && waitForWaker(m_waker, std::ceil(std::min(left, 1e9)));
+                if (!n && (limit <= 0 || end - monotonic() > 0))
                     continue;
                 if (n) {
                     clearWaker(m_waker);
@@ -342,10 +334,11 @@ public:
         tell(Done);
         m_thread.join();
         if (m_interruptible) {
-            sigaction(SIGINT, &m_before, nullptr);
+            if (!m_outer)
+                onInterrupt(nullptr);
             interruptible_ = m_outer;
         }
-        close(m_waker);
+        closeDescriptor(m_waker);
         if (m_why != Why::Not && !state().stopping)
             m_vm.clearHasTerminationRequest();
         return m_why;
@@ -364,7 +357,6 @@ private:
     int m_waker;
     std::atomic<int> m_told { 0 };
     Watch* m_outer { nullptr };
-    struct sigaction m_before;
     Why m_why { Why::Not };
     std::thread m_thread;
 };

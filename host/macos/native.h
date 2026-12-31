@@ -1,6 +1,9 @@
 // What the shared code needs of macOS by its own names. host/linux/native.h has the same.
 #pragma once
 #include <net/if_dl.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/mount.h>
 #include <sys/param.h>

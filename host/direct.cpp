@@ -19,8 +19,6 @@
 #include <ctime>
 #include <memory>
 #include <string_view>
-#include <sys/socket.h>
-#include <unistd.h>
 
 extern "C" {
 void bao_request(int64_t, int64_t, const uint8_t*, uint64_t, const uint8_t*, uint64_t, const uint8_t*, uint64_t, const uint8_t*, uint64_t);
@@ -89,18 +87,13 @@ struct Direct {
 
     ~Direct()
     {
-        close(poller);
-        close(waker);
+        closeDescriptor(poller);
+        closeDescriptor(waker);
     }
 };
 thread_local std::unique_ptr<Direct> direct;
 
-int64_t now()
-{
-    timespec t;
-    clock_gettime(kClock, &t);
-    return t.tv_sec * kSecond + t.tv_nsec;
-}
+int64_t now() { return nanoseconds(); }
 
 constexpr auto kToken = [] {
     std::array<bool, 256> is {};
@@ -260,14 +253,14 @@ void serve(Direct& d, Connection& c)
             return;
         }
         static thread_local char piece[65536];
-        ssize_t n = recv(c.fd, piece, sizeof piece, MSG_DONTWAIT);
+        int64_t n = receiveSome(c.fd, piece, sizeof piece);
         if (n > 0) {
             c.in.assign(piece, n);
             // Less than there was room for is all there was; what comes later is told of again.
             c.readable = c.ended || n == sizeof piece;
-        } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+        } else if (n == kLater)
             c.readable = false;
-        else if (n == 0 || errno != EINTR)
+        else
             return release(d, c, Over::Close);
     }
 }
@@ -403,12 +396,10 @@ bool respondDirectly(int64_t id, int32_t how, std::string_view headers, std::str
         return false; // core/loop.ei gives it to the task (bao_direct_pass)
     size_t sent = 0;
     while (sent < d.out.size()) {
-        ssize_t n = send(c.fd, d.out.data() + sent, d.out.size() - sent, MSG_DONTWAIT | MSG_NOSIGNAL);
+        int64_t n = sendSome(c.fd, d.out.data() + sent, d.out.size() - sent);
         if (n > 0)
             sent += n;
-        else if (n < 0 && errno == EINTR)
-            continue;
-        else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+        else if (n == kLater) {
             // The client reads slowly, for which its task can wait.
             release(d, c, last ? Over::Linger : Over::GoOn, d.out.substr(sent), c.in.substr(c.from + c.size));
             return true;

@@ -2,13 +2,13 @@
 // AWS-LC's libssl as node:tls (host/tls.cpp), but on the socket itself and from Eider's tasks: any
 // thread may call these, and no call waits.
 #include "system.h"
+#include "native.h"
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
 
 #include <algorithm>
-#include <arpa/inet.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

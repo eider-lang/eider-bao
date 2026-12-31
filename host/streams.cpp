@@ -12,10 +12,7 @@
 #include <JavaScriptCore/JSCInlines.h>
 #include <cstring>
 #include <deque>
-#include <fcntl.h>
 #include <memory>
-#include <sys/socket.h>
-#include <unistd.h>
 
 extern "C" {
 void bao_event(int64_t, int32_t, const uint8_t*, uint64_t);
@@ -60,7 +57,7 @@ struct Streams {
     {
         for (auto& [id, s] : all)
             if (s->fd >= 0)
-                close(s->fd);
+                closeDescriptor(s->fd);
     }
 };
 thread_local std::unique_ptr<Streams> streams;
@@ -88,7 +85,7 @@ void drop(Stream& s)
 {
     if (s.fd < 0)
         return;
-    close(s.fd);
+    closeDescriptor(s.fd);
     s.fd = -1;
     s.broken = true;
     queue(s);
@@ -99,13 +96,11 @@ size_t push(Stream& s, const char* p, size_t n)
 {
     size_t sent = 0;
     while (sent < n) {
-        ssize_t k = send(s.fd, p + sent, n - sent, MSG_DONTWAIT | MSG_NOSIGNAL);
+        int64_t k = sendSome(s.fd, p + sent, n - sent);
         if (k > 0)
             sent += k;
-        else if (k < 0 && errno == EINTR)
-            continue;
         else {
-            s.broken = !(k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
+            s.broken = k != kLater;
             break;
         }
     }
@@ -116,7 +111,7 @@ void shut(Stream& s)
 {
     s.ending = false;
     s.shut = true;
-    shutdown(s.fd, SHUT_WR);
+    endSending(s.fd);
     if (s.ended)
         drop(s);
 }
@@ -155,8 +150,7 @@ bool add(int64_t id, int fd, std::string&& greeting)
 {
     if (!streams)
         return false;
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    quiet(fd);
+    neverBlock(fd);
     if (!watchSocket(streams->poller, fd, kStream | (static_cast<uint64_t>(id) & (kStream - 1)), true))
         return false;
     auto s = std::make_unique<Stream>();
@@ -210,11 +204,8 @@ bool turn(Stream& s)
     if (!s.asked || !s.readable || s.ended)
         return false;
     static thread_local char piece[65536];
-    ssize_t n;
-    do
-        n = recv(s.fd, piece, sizeof piece, MSG_DONTWAIT);
-    while (n < 0 && errno == EINTR);
-    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+    int64_t n = receiveSome(s.fd, piece, sizeof piece);
+    if (n == kLater) {
         s.readable = false;
         return false;
     }
