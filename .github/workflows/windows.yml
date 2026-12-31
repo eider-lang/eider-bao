@@ -62,7 +62,7 @@ jobs:
           cd "$(cygpath "$RUNNER_TEMP")"
           curl -fsSL --retry 5 -o mingw.zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$MINGW/llvm-mingw-$MINGW-ucrt-x86_64.zip"
           echo "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797  mingw.zip" | sha256sum --check
-          unzip -q mingw.zip
+          "$SYSTEMROOT/System32/tar.exe" -xf mingw.zip # which reads zip files; there is no unzip
           export PATH="$PWD/llvm-mingw-$MINGW-ucrt-x86_64/bin:$PATH"
           cygpath -w "$PWD/llvm-mingw-$MINGW-ucrt-x86_64/bin" >> "$GITHUB_PATH"
           curl -fsSL --retry 5 -o install.ps1 "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.ps1"
