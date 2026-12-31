@@ -152,7 +152,6 @@ int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
     answer.pop_back();
     return 0;
 }
-ssize_t copyPart(int from, int to, size_t most) { return copy_file_range(from, nullptr, to, nullptr, most, 0); }
 int syncData(int fd) { return fdatasync(fd); }
 int openNotifier() { return inotify_init1(IN_CLOEXEC | IN_NONBLOCK); }
 int watchFile(int notifier, const char* path)

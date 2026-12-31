@@ -386,11 +386,6 @@ int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
     answer.pop_back();
     return 0;
 }
-ssize_t copyPart(int, int, size_t)
-{
-    errno = ENOSYS;
-    return -1;
-}
 int syncData(int fd) { return fsync(fd); }
 // ---- Messages about files, made of FSEvents' in the form that Linux's inotify has, which node:fs reads. One
 // watch tells of a whole tree, with names from its root.

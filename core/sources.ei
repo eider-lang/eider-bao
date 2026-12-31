@@ -107,12 +107,23 @@ pub fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.F
     Ok(())
 }
 
-/// A copy of a directory (host/files.cpp), without its node_modules and .git if `project`.
-pub fn copy(from: List[u8], to: List[u8], project: bool) -> Result[(), manifest.Failure] uses io, fs, ffi {
-    match files.run(51, from, manifest.say(List[b(if project { "1" } else { "0" }), to])) {
+/// A copy of a directory, without its node_modules and .git if `project`. Links and what is neither a file nor a directory stay behind.
+pub fn copy(from: List[u8], to: List[u8], project: bool) -> Result[(), manifest.Failure] uses fs {
+    match copy_tree(from, to, project) {
         Ok(_) => Ok(())
         Err(e) => Err(manifest.say(List[b("cannot copy "), from, b(": "), e.message.bytes()]))
     }
+}
+
+fn copy_tree(from: List[u8], to: List[u8], project: bool) -> Result[bool, ioerror.Error] uses fs {
+    fs.mkdir_all(to)?
+    for e in fs.list_kinds(from)? {
+        if project && (e.name == b("node_modules") || e.name == b(".git")) { continue }
+        let source = fs.join(from, e.name)
+        let target = fs.join(to, e.name)
+        if e.kind == fs.Dir { copy_tree(source, target, false)? } else if e.kind == fs.File { fs.copy_new(source, target)? }
+    }
+    Ok(true)
 }
 
 /// Puts a package in its place.

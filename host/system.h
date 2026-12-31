@@ -62,7 +62,6 @@ void nameResolved(const char* name, const addrinfo* found);
 
 // Files. Below 0 is minus the system's error number.
 int64_t describeFile(int at, const char* path, bool follow, std::string& answer); // see host/files.cpp
-ssize_t copyPart(int from, int to, size_t most); // without the bytes passing through here; -1 and ENOSYS if it cannot
 int syncData(int fd);
 int openNotifier(); // the system's messages about files, as a descriptor
 int watchFile(int notifier, const char* path);

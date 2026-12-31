@@ -1,4 +1,4 @@
-# The TLS library under node:tls: libssl of AWS-LC, whose libcrypto comes with the Eider toolchain.
+# The TLS library under node:tls: libssl of AWS-LC, and its libcrypto.
 # Both have to be of the same release, so change this with the toolchain (core/crypto/awslc/PIN of
 # eider-lang names its release); tls/build.sh checks that they agree. The source is the package of
 # aws-lc-rs, which has the same files as the release and is much smaller.
