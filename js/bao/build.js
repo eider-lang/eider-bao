@@ -8,7 +8,7 @@ const resultOf = async (answer, outdir) => {
   for (let i = 0; i < answer.outputs.length; i += 3) {
     for (const [path, kind] of [[answer.outputs[i], answer.outputs[i + 2]], [answer.outputs[i + 1], 'sourcemap']]) {
       if (!path) continue;
-      const type = kind === 'sourcemap' ? 'application/json;charset=utf-8' : 'text/javascript;charset=utf-8', file = Bao.file(path, { type });
+      const type = kind === 'sourcemap' ? 'application/json;charset=utf-8' : kind === 'asset' ? 'application/octet-stream' : 'text/javascript;charset=utf-8', file = Bao.file(path, { type });
       outputs.push(Object.assign(outdir === undefined ? new Blob([await file.bytes()], { type }) : file, { path, kind }));
     }
   }

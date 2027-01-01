@@ -3,6 +3,7 @@
 # with clang; then how addons are bundled and when a program may load them.
 #   tests/addons/run.sh [regex of tests]     --all: those in `left` too, and which of them pass
 set -uo pipefail
+ulimit -c 0 # some end with a fatal error, and writing down all their memory can take minutes
 here=$(cd "$(dirname "$0")" && pwd) root=$(cd "$(dirname "$0")/../.." && pwd)
 bao=$(realpath "${BAO:-$root/build/bao}")
 tests=${BAO_NODE_TESTS:-$HOME/.cache/bao-node-tests}

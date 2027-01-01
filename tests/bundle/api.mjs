@@ -1,5 +1,5 @@
 // Bao.build, and what `bao build` says when it cannot.
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 const dir = await mkdtemp(join(tmpdir(), 'bundle-'));
@@ -41,8 +41,9 @@ try {
   let last = next();
   const watching = await Bao.build({ entrypoints: [at('w.ts')], watch: true, onBuild: (result) => told(result) });
   console.log(...seen(await last));
+  // In one step, as a build in between would count as an answer too.
   for (const [name, text] of [['b.ts', 'export const b = "changed";'], ['w.ts', 'const = 1;'], ['w.ts', 'import "./later";'], ['later.ts', 'console.log("later");']]) {
-    last = next(); await writeFile(at(name), text); console.log(name, ...seen(await last));
+    last = next(); await writeFile(at('new'), text); await rename(at('new'), at(name)); console.log(name, ...seen(await last));
   }
   console.log((await (await last).outputs[0].text()).includes('later')); await watching.stop();
   await Bao.build({ entrypoints: [at('w.ts')], watch: true, format: 'none' }).catch((error) => console.log(error.message));
