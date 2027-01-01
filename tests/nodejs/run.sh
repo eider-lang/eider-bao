@@ -4,6 +4,7 @@
 #   tests/nodejs/run.sh [regex of names]     only some of them
 #   tests/nodejs/run.sh --fetch            only gets the tests
 #   LIST=file tests/nodejs/run.sh          only those that are in the file
+#   PART=1 PARTS=4 tests/nodejs/run.sh     a quarter of them
 #   tests/nodejs/run.sh --all [regex]        every test, those that fail too, and how many pass for
 #                                            each module; writes `passing` and RESULTS.md again when
 #                                            there is no regex. `left` has the reason for each that fails
@@ -14,6 +15,7 @@ tests=${BAO_NODE_TESTS:-$HOME/.cache/bao-node-tests}
 if [ "$(cat "$tests/version" 2>/dev/null)" != "$version, module-hooks" ]; then
   mkdir -p "$tests"
   git -C "$tests" init -q
+  git -C "$tests" config core.longpaths true # for Windows
   git -C "$tests" sparse-checkout set --no-cone /test/parallel /test/module-hooks /test/common /test/fixtures
   git -C "$tests" fetch -q --depth 1 --filter=blob:none https://github.com/nodejs/node.git "refs/tags/$version" && git -C "$tests" checkout -q FETCH_HEAD || exit 1
   echo "$version, module-hooks" > "$tests/version"
@@ -22,11 +24,13 @@ fi
 all=; [ "${1:-}" = --all ] && { all=1; shift; }
 out=$(mktemp -d "${TMPDIR:-/tmp}/XXXXXX"); trap 'rm -rf "$out"' EXIT
 export out bao=${BAO:-$here/../../build/bao} limit=${LIMIT:-20}
+[ -f "$bao.exe" ] && bao=$bao.exe
 bao=$(realpath "$bao")
 cd "$tests/test/parallel"
 # Those about Node's insides, its options and V8 say nothing of bao.
 if [ -n "$all" ]; then
   ls . ../module-hooks | grep -E '^test-.*\.m?js$' | while read -r f; do at=$f; [ -e "$f" ] || at=../module-hooks/$f; grep -qE 'internal/|internalBinding|expose.internals|allow-natives|Flags:.*--(experimental|test|inspect|v8|harmony|stack|max|no-)|%[A-Z][a-zA-Z]+\(|expose_gc|expose-gc|getHeapSnapshot' <(sed "s/--experimental-bench//" "$at") || echo "$f"; done | cat - "$here/passing" | LC_ALL=C sort -u
+elif [ -n "${PART:-}" ]; then awk -v part="$PART" -v of="${PARTS:-1}" 'NR % of == part % of' "$here/passing"
 elif [ -n "${LIST:-}" ]; then grep -xFf "$LIST" "$here/passing"
 else cat "$here/passing"; fi | grep -E "${1:-.}" > "$out/list"
 # Each in a process namespace of its own where that is allowed, so that nothing stays behind.
@@ -89,9 +93,9 @@ if [ -n "$all" ]; then
 fi
 # These skip themselves where the machine lacks something, as CI's do: an interface with a link-local
 # address, and h2load.
-# On macOS also those that are about Linux.
+# On the other systems also those that are about Linux.
 skipping="test-dgram-udp6-link-local-address.js test-http2-tls-disconnect.js"
-if [ "$(uname)" = Darwin ]; then
+if [ "$(uname)" != Linux ]; then
   skipping=$(sed -n 's/^skip //p' "$out/results")
   # It wants no trace of a regular expression from before it. Loading its `common` leaves one, which another hides only on Linux.
   sed -i 's/^1 test-startup-empty-regexp-statics.mjs$/skip test-startup-empty-regexp-statics.mjs/' "$out/results"; skipping+=" test-startup-empty-regexp-statics.mjs"

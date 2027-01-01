@@ -76,3 +76,29 @@ jobs:
         run: scripts/build.sh
       - name: Try bao
         run: tests/windows.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bao-windows
+          path: build/bao.exe
+          retention-days: 3
+  node: # how many of Node's own tests pass; not all have to yet
+    needs: build
+    if: always() && needs.build.result != 'skipped'
+    runs-on: windows-2025
+    timeout-minutes: 50
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: bao-windows
+          path: build
+      - run: PART=${{ matrix.part }} PARTS=4 JOBS=6 LIMIT=15 BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh
