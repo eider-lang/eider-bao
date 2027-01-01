@@ -270,11 +270,17 @@ static bool hasPermissionModel()
     return std::any_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& one) { return one == "--permission" || one == "--experimental-permission" || one == "--permission-audit"; });
 }
 
-// What the project allows the program, if its package.json says so. With the model on already, by an option or by the
-// program that started this one, package.json does not count: it could allow more than that.
+// With the model on already, by an option or by the program that started this one, what was declared for the program
+// does not count: it could allow more than that.
+static bool choosesPermissions()
+{
+    return hasPermissionModel() || std::find(bao::nodeOptions.begin(), bao::nodeOptions.end(), "--no-permission") != bao::nodeOptions.end();
+}
+
+// What the project allows the program, if its package.json says so.
 static void addProjectPermissions(const std::string& program)
 {
-    if (hasPermissionModel() || std::find(bao::nodeOptions.begin(), bao::nodeOptions.end(), "--no-permission") != bao::nodeOptions.end())
+    if (choosesPermissions())
         return;
     if (!isFile(program))
         return;
@@ -296,7 +302,9 @@ static void addProjectPermissions(const std::string& program)
 // With the permission model, the program may be read, and what is loaded before it.
 static void allowPrograms(const std::string& name)
 {
-    if (!eider_resolve_module(name.c_str(), "", 0))
+    if (name == bao::program.path)
+        bao::allowReading(name); // it is in this executable
+    else if (!eider_resolve_module(name.c_str(), "", 0))
         bao::allowReading(bao::state().result);
     std::string here = bao::workingDirectory() + "/_";
     for (size_t i = 0; i < bao::nodeOptions.size(); i++) {
@@ -339,10 +347,11 @@ static void allowPrograms(const std::string& name)
 
 bao::Program bao::program;
 
-// What `bao build --compile` appends (core/build.ei): the program, its length in 8 bytes, the least first, and this.
-static constexpr std::string_view kCompiled { "\0bao program 1\0\0", 16 };
+// What `bao build --compile` appends (core/build.ei): the permissions of the program, each with a NUL after it, one more
+// NUL, the program, the length of all that in 8 bytes, the least first, and this.
+static constexpr std::string_view kCompiled { "\0bao program 2\0\0", 16 };
 
-static bool readProgram()
+static bool readProgram(std::vector<std::string>& permissions)
 {
     std::string path = bao::ownPath();
     std::ifstream file(std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())), std::ios::binary | std::ios::ate);
@@ -356,8 +365,19 @@ static bool readProgram()
     if (ok) {
         std::string source(length, '\0');
         ok = !!file.seekg(size - 24 - static_cast<int64_t>(length)).read(source.data(), static_cast<std::streamsize>(length));
+        size_t from = 0;
+        for (size_t to; ok && (to = source.find('\0', from)) != from; from = to + 1) {
+            ok = to != source.npos;
+            if (!ok)
+                break;
+            std::string option = source.substr(from, to - from);
+            // Paths are as seen from the folder of this executable.
+            if (size_t value = option.find('=') + 1; option.starts_with("--allow-fs-") && value && option.substr(value) != "*" && !bao::isAbsolute(option.substr(value)))
+                option.insert(value, path.substr(0, path.rfind('/') + 1));
+            permissions.push_back(std::move(option));
+        }
         if (ok)
-            bao::program = { path + ".js", std::move(source) };
+            bao::program = { path + ".js", source.substr(from + 1) };
         else
             fputs("error: cannot read the program in this executable\n", stderr);
     }
@@ -433,7 +453,7 @@ int main(int argc, char** argv)
     // its executable is bao, and the first argument says what to run.
     bool asBao = getenv("BAO_AS_BAO");
     bao::forgetVariable("BAO_AS_BAO");
-    if (readProgram()) {
+    if (std::vector<std::string> permissions; readProgram(permissions)) {
         // `fork` puts options before the program's path.
         auto path = std::find(arguments.begin(), arguments.end(), bao::program.path);
         bool own = !asBao || (path != arguments.end() && (path == arguments.begin() || arguments[0].starts_with('-')));
@@ -442,8 +462,11 @@ int main(int argc, char** argv)
             arguments.erase(arguments.begin(), path + 1);
         }
         readEnvironmentOptions();
-        if (own)
+        if (own) {
+            if (!choosesPermissions())
+                bao::nodeOptions.insert(bao::nodeOptions.begin(), permissions.begin(), permissions.end());
             runProgram(bao::program.path, std::move(arguments));
+        }
     }
     // Packages' commands ask for Node, and may give it options that mean nothing here.
     bool node = called == "node" || called.ends_with("/node");

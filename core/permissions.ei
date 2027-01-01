@@ -10,33 +10,42 @@ import bao_core.manifest
 import bao_core.packages
 import bao_core.resolve
 
+/// For the host: answers 1 if there are none, 2 and why if they are wrong.
+pub fn options(program: List[u8]) -> i32 uses fs, ffi {
+    match of(program, false) {
+        Ok(Some(all)) => resolve.done(0, all)
+        Ok(None) => resolve.done(1, List.new())
+        Err(why) => resolve.done(2, why)
+    }
+}
+
 /// The options for a program, each ended by a NUL: `--permission` and one `--allow-...` for each thing. They come from the first
 /// package.json above it that has any, so one for a part of the project without them changes nothing. Paths are as
-/// seen from there. Answers 1 if there are none, also for a program of a package in node_modules; 2 and why if they are wrong.
-pub fn options(program: List[u8]) -> i32 uses fs, ffi {
+/// seen from there, or stay as they are `written`. There are none for a program of a package in node_modules.
+pub fn of(program: List[u8], written: bool) -> Result[Option[List[u8]], List[u8]] uses fs {
     let file = match fs.canonical(program) {
         Ok(f) => f
-        Err(_) => { return resolve.done(1, List.new()) }
+        Err(_) => { return Ok(None) }
     }
-    if bytes.find(file, "/node_modules/".bytes(), 0).is_some() { return resolve.done(1, List.new()) }
+    if bytes.find(file, "/node_modules/".bytes(), 0).is_some() { return Ok(None) }
     for dir in packages.parents(file) {
         let at = path.join(dir, "package.json".bytes())
         match manifest.read_json(at) {
             Ok(Some(d)) => {
                 if let Some(bao) = json.field(d, d.root, "bao") {
                     if let Some(wanted) = json.field(d, bao, "permissions") {
-                        return match read(d, wanted, dir) {
-                            Ok(all) => resolve.done(0, all)
-                            Err(why) => resolve.done(2, bytes.concat(at, bytes.concat(": bao.permissions".bytes(), why)))
+                        return match read(d, wanted, if written { List.new() } else { dir }) {
+                            Ok(all) => Ok(Some(all))
+                            Err(why) => Err(bytes.concat(at, bytes.concat(": bao.permissions".bytes(), why)))
                         }
                     }
                 }
             }
             Ok(None) => {}
-            Err(why) => { return resolve.done(2, why) }
+            Err(why) => { return Err(why) }
         }
     }
-    resolve.done(1, List.new())
+    Ok(None)
 }
 
 fn read(d: json.Doc, wanted: u32, dir: List[u8]) -> Result[List[u8], List[u8]] {
@@ -81,7 +90,7 @@ fn read(d: json.Doc, wanted: u32, dir: List[u8]) -> Result[List[u8], List[u8]] {
         for one in texts { fits = fits && one.len() > 0 && bytes.find_byte(one, 0, 0).is_none() }
         if !fits { return Err(bytes.concat(label, " must be true, false, a text or a list of texts".bytes())) }
         for one in texts {
-            let whole = files && !bytes.eq(one, "*".bytes()) && one[0] != 47
+            let whole = files && dir.len() > 0 && !bytes.eq(one, "*".bytes()) && path.is_relative(one)
             option(inout out, name, bytes.concat("=".bytes(), if whole { path.join(dir, one) } else { one }))
         }
     }

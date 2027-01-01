@@ -10,6 +10,7 @@ import std.time
 import json
 import bao_core.files
 import bao_core.emit
+import bao_core.permissions
 import bao_core.runner
 import bao_core.link
 import bao_core.system
@@ -95,7 +96,7 @@ fn build(program: List[(List[u8], List[u8])], opt: link.Options, as_json: bool) 
 }
 
 // What host/main.cpp looks for at the end of its own file.
-fn mark() -> List[u8] { say(List[List[0 as u8], b("bao program 1"), List[0 as u8, 0]]) }
+fn mark() -> List[u8] { say(List[List[0 as u8], b("bao program 2"), List[0 as u8, 0]]) }
 
 fn u64_at(data: List[u8], at: usize) -> usize {
     let mut n: usize = 0
@@ -103,13 +104,16 @@ fn u64_at(data: List[u8], at: usize) -> usize {
     n
 }
 
-/// This executable with the program at its end, in place of another that may be there.
-fn compiled(js: List[u8]) -> Result[List[u8], ioerror.Error] uses fs, ffi {
+/// This executable with the program at its end, in place of another that may be there. Before the program comes what
+/// it is `allowed`, options that each end with a NUL, and one more NUL.
+fn compiled(js: List[u8], allowed: List[u8]) -> Result[List[u8], ioerror.Error] uses fs, ffi {
     let mut out = fs.read(files.own_path())?
     let size = out.len()
     if size > 24 && bytes.eq(bytes.slice(out, size - 16, size), mark()) { out = bytes.slice(out, 0, size - 24 - u64_at(out, size - 24)) }
+    bytes.append(inout out, allowed)
+    out.push(0)
     bytes.append(inout out, js)
-    let mut n = js.len()
+    let mut n = allowed.len() + 1 + js.len()
     for i in 0..8 {
         out.push((n % 256) as u8)
         n = n / 256
@@ -239,6 +243,15 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
     // Packages have a part for development that a small program does not want.
     if !has && (opt.browser || opt.rename) { opt.define.push((b("process.env.NODE_ENV"), b(if opt.rename { "\"production\"" } else { "\"development\"" }))) }
     let printed = is(outfile, "-")
+    // The executable holds its program to what package.json allows, wherever it is.
+    let mut allowed: List[u8] = List.new()
+    if compile {
+        match permissions.of(entries[0], true) {
+            Ok(Some(all)) => { allowed = all }
+            Ok(None) => {}
+            Err(why) => { fail_as(why, as_json) }
+        }
+    }
     for name in ["package.json", "tsconfig.json"] { link.watched(path.join(root, b(name)), false) }
     let mut report: List[u8] = List.new()
     let mut modules: usize = 0
@@ -278,7 +291,7 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
         let mut size = js.len()
         let mut written: Result[bool, ioerror.Error] = Ok(true)
         if compile {
-            written = match compiled(js) {
+            written = match compiled(js, allowed) {
                 Ok(all) => {
                     size = all.len()
                     put_executable(file, all)
@@ -303,6 +316,6 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
         }
     } }
     if as_json && runner.outdated() { env.exit(0) }
-    if as_json { io.out(say(List[List[123 as u8], b("\"success\":true,\"outputs\":["), outputs, b("],\"logs\":["), logs, List[93 as u8, 125, 10]])) } else if !printed { io.out(say(List[report, b("Bundled "), bytes.from_u64(modules as u64), b(" modules in "), bytes.from_i64(time.mono_ms() - started), b(" ms\n")])) }
+    if as_json { io.out(say(List[List[123 as u8], b("\"success\":true,\"outputs\":["), outputs, b("],\"logs\":["), logs, List[93 as u8, 125, 10]])) } else if !printed { io.out(say(List[report, b(if allowed.len() > 0 { "  with the permissions of package.json; its paths are as seen from the executable\n" } else { "" }), b("Bundled "), bytes.from_u64(modules as u64), b(" modules in "), bytes.from_i64(time.mono_ms() - started), b(" ms\n")])) }
     env.exit(0)
 }

@@ -92,6 +92,18 @@ echo secret > "$tmp/secret"
 denied=$(printf '%s ERR_ACCESS_DENIED %s\n' read FileSystemRead write FileSystemWrite copy FileSystemRead spawn ChildProcess spawnSync ChildProcess serve Net fetch Net Worker WorkerThreads native FileSystemRead)
 check "--permission" "$denied" "$("$bao" --permission "$tmp/denied.mjs" 2>&1)"
 check "--permission: node:os, node:zlib" "true true true" "$("$bao" --permission -e "const os = require('os'), zlib = require('zlib'); zlib.gzip('a', (e, z) => zlib.gunzip(z, (e, a) => console.log([os.hostname(), os.totalmem() && os.cpus().length, String(a) === 'a'].map(Boolean).join(' '))))" 2>&1)"
+# A parent that is not bao: the script from standard input, messages over a socket, and the end when the parent hangs up (as Eider Alloy does it).
+cat > "$tmp/parent.py" <<'END'
+import os, socket, subprocess, sys
+ours, theirs = socket.socketpair()
+script = b"const fs = require('fs'), may = (name) => { try { return fs.readFileSync(name, 'utf8').trim(); } catch (e) { return e.code; } };" \
+         b"process.on('message', (m) => process.send([m, may(process.env.AT + '/open/a'), may(process.env.AT + '/secret')])); process.on('disconnect', () => process.exit(7));"
+child = subprocess.Popen([sys.argv[1], '--permission', f'--allow-fs-read={sys.argv[2]}/open', '-'], stdin=subprocess.PIPE, pass_fds=[theirs.fileno()], env={**os.environ, 'AT': sys.argv[2], 'NODE_CHANNEL_FD': str(theirs.fileno())})
+theirs.close(); child.stdin.write(script); child.stdin.close()
+ours.sendall(b'{"x":1}\n'); print(ours.makefile().readline().strip()); ours.shutdown(socket.SHUT_RDWR); print(child.wait(20))
+END
+mkdir -p "$tmp/open"; echo open > "$tmp/open/a"
+check "a parent that is not bao" '[{"x":1},"open","ERR_ACCESS_DENIED"] 7' "$(timeout 30 python3 -I "$tmp/parent.py" "$bao" "$(realpath "$tmp")" 2>&1 | paste -sd' ')"
 check "--allow-fs-read" "read allowed" "$("$bao" --permission --allow-fs-read="$tmp/" "$tmp/denied.mjs" 2>&1 | head -1)"
 # Only some of the network: by name, by address, for one port, and no way to the machine's own network by a name
 # that only `*` allows, which is the machine's own here.

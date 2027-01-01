@@ -311,7 +311,8 @@ Rule ruleOf(const std::string& text)
     }
     std::string path = plainPath(text);
     std::error_code none;
-    if (std::filesystem::is_directory(path, none))
+    // With a slash at its end it is a folder that the program may make first.
+    if (slashed(text).ends_with('/') || std::filesystem::is_directory(path, none))
         return { path.ends_with('/') ? path : path + "/", true };
     return { path, false };
 }

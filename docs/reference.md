@@ -35,7 +35,8 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
 - **Executables.** `bao build main.ts --compile --outfile app` writes one file with the program and bao
   in it (about 80 MB on x86-64), which runs where there is no bao. All arguments are the program's, and it reads no
   `.env` files. Files that the program opens, and those of workers, are not in it: `import.meta.url` is
-  beside the executable, so put them there. It runs on the systems that the `bao` it was made with runs
+  beside the executable, so put them there. If `package.json` has permissions for the program, the executable keeps it to them, and a path that is not absolute is as
+  seen from the folder of the executable. It runs on the systems that the `bao` it was made with runs
   on. Before you give one to others, read [NOTICE.md](../NOTICE.md).
 - **Tests.** `bao test` runs each test file in a process of its own, several at a time. `bao:test`
   has Jest's `test`, `describe`, `expect`, mocks, fake timers and snapshots, which are globals too;
@@ -133,6 +134,7 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
 - **Permissions of a project.** `package.json` can say what the project's programs may do, and then every `bao main.ts` holds to it, without options:
   `"bao": { "permissions": { "fs-read": ["."], "fs-write": ["data"], "net": ["api.example.com:443"], "child-process": true, "worker": true } }`.
   The names are those of the options, a list or `true` for all, and paths are as seen from that `package.json`, the first one above the program that has any.
+  A folder that the program makes itself needs a slash at its end, as in `"data/"`, here and in the options.
   Options add to them, `--no-permission` turns them off, and with `--permission` only the options count. Programs that this one starts with bao have the same
   permissions. They do not hold for `bao test`, `-e`, or a command in `node_modules`. Do not let a program write its own `package.json`.
 - **Memory.** `--max-old-space-size=<MB>` ends a program that still uses more after a garbage collection, with a message and by `SIGABRT`, as Node does;

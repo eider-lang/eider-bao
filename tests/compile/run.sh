@@ -21,6 +21,20 @@ grep -q "$tmp/bin/app.js:" "$tmp/error" || { fail 'the place of an error'; cat "
 "$tmp/bin/app" worker > /dev/null & BAO_AS_BAO=1 "$tmp/bin/app" build "$here/app/greet.ts" --compile --outfile "$tmp/bin/app" > /dev/null || fail 'made again'; wait
 size=$(($(stat -c %s "$tmp/bin/app") - $(stat -c %s "$bao")))
 [ "$size" -gt 0 ] && [ "$size" -lt 1000 ] || fail "the program before is still in it ($size bytes)"
+# It is held to what package.json allows, with paths beside the executable, and so is what it forks.
+mkdir -p "$tmp/held" "$tmp/bin/data"; echo '{ "bao": { "permissions": { "fs-read": ["data"], "fs-write": ["new/"], "child-process": true } } }' > "$tmp/held/package.json"
+cat > "$tmp/held/main.ts" <<'END'
+import fs from 'node:fs';
+import { fork } from 'node:child_process';
+const at = import.meta.dirname, may = (work: () => unknown) => { try { work(); return 1; } catch (error: any) { return error.code === 'ERR_ACCESS_DENIED' ? 0 : error.code; } };
+console.log([may(() => fs.readdirSync(`${at}/data`)), may(() => fs.readFileSync(`${at}/beside.txt`)), may(() => fs.writeFileSync(`${at}/data/x`, '')), may(() => fs.mkdirSync(`${at}/new/er`, { recursive: true })), may(() => fs.writeFileSync(`${at}/new/er/x`, ''))].join(''));
+if (process.argv[2]) fork(import.meta.filename);
+END
+"$bao" build "$tmp/held/main.ts" --compile --outfile "$tmp/bin/held" > "$tmp/log" || { fail 'build with permissions'; cat "$tmp/log"; }
+held=$(cd "$tmp/else" && ../bin/held again 2> /dev/null | paste -sd' '; NODE_OPTIONS=--no-permission ../bin/held 2> /dev/null)
+[ "$held" = $'10011 10011\n11111' ] || fail "permissions: $held"
+echo '{ "bao": { "permissions": { "nett": true } } }' > "$tmp/held/package.json"
+[[ $("$bao" build "$tmp/held/main.ts" --compile --outfile "$tmp/bin/wrong" 2>&1) == *'bao.permissions.nett is not a permission' ]] || fail 'a mistake in the permissions'
 echo 'console.log(1)' > "$tmp/a.js"
 (cd "$tmp" && "$bao" build a.js --compile > /dev/null && [ "$(./a)" = 1 ]) || fail 'the default name'
 for wrong in "--splitting" "--target browser" "--format cjs"; do
