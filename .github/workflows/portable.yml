@@ -20,7 +20,7 @@ jobs:
       image: almalinux:9
       options: --init
     env:
-      EIDER_VERSION: 0.12.9
+      EIDER_VERSION: 0.13.1
     steps:
       - name: Install build tools
         run: |

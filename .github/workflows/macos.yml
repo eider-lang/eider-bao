@@ -15,7 +15,7 @@ jobs:
     runs-on: xcode-27 # macOS 27. WebKit needs the compiler of Xcode 26.4 or newer
     timeout-minutes: 120
     env:
-      EIDER_VERSION: 0.12.9
+      EIDER_VERSION: 0.13.1
     outputs:
       built: ${{ steps.bao.outputs.artifact-id }}
     steps:

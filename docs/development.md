@@ -52,7 +52,7 @@ Before you propose or add a feature, check it against [the tenets](../TENETS.md)
 ## Building
 
 Linux on x86-64 or ARM (aarch64), tested on Fedora and AlmaLinux, or a Mac with Apple silicon. Needs an [Eider](https://github.com/eider-lang/eider-lang)
-toolchain of the 0.12 series, clang, CMake, Ninja, Ruby, Python 3, Perl, make and curl. For Windows, the engine is built on Linux and the rest on
+toolchain of the 0.13 series, clang, CMake, Ninja, Ruby, Python 3, Perl, make and curl. For Windows, the engine is built on Linux and the rest on
 Windows with LLVM-MinGW: `.github/workflows/windows.yml` has the steps.
 
 On a Mac that is Xcode 26.4 or newer, and `brew install bash coreutils cmake ninja`; for the tests also
