@@ -81,7 +81,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with: { name: bao-macos, path: build }
-      - run: brew install -q bash
+      - name: Install Eider, for the files of it that tests import
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          brew install -q bash
+          curl -fsSL --retry 5 -o /tmp/install.sh "https://raw.githubusercontent.com/eider-lang/eider-lang/v$EIDER_VERSION/install.sh"
+          sh /tmp/install.sh --version "$EIDER_VERSION" --toolchain-version "$EIDER_VERSION"
       - name: Test
         run: $(brew --prefix)/bin/bash scripts/macos/test.sh
   # For engine/fetch.sh, once per stamp, as portable.yml does it for Linux. The checksum that it prints goes into engine/prebuilt by hand.
