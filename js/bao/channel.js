@@ -103,6 +103,7 @@ class Pipe {
   // Nothing is lost when a program sends and then exits: what fits is written at once. `done`
   // runs when all of it is; the answer is whether that was so at once, or an error.
   write(message, gift, done) {
+    if (!this.#open) return closed(); // the descriptor may be another one's by now
     const bytes = this.#form.write(message);
     if (!this.#waiting.length) {
       let sent;
@@ -119,7 +120,7 @@ class Pipe {
   }
   #flush() {
     if (this.#writing || !this.#waiting.length) return;
-    const { bytes, gift, done } = this.#waiting[0];
+    const { bytes, gift, done } = this.#waiting[0], ended = !this.#open;
     this.#writing = true;
     const next = (error) => {
       this.#writing = false;
@@ -128,6 +129,7 @@ class Pipe {
       done(error);
       this.#flush();
     };
+    if (ended) return void process.nextTick(next, closed());
     operation(FILE, SEND, `${this.#fd} 1 ${gift}`, bytes).then(() => next(null), (error) => next(errno.failure(errno.numberIn(error), 'write')));
   }
   #hold(on) { if (this.#held !== on) { this.#held = on; if (this.#look) __bao_hold(this.#look, on); } }

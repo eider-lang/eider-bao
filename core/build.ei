@@ -10,6 +10,7 @@ import std.time
 import json
 import bao_core.files
 import bao_core.emit
+import bao_core.runner
 import bao_core.link
 import bao_core.system
 
@@ -24,9 +25,11 @@ fn say(parts: List[List[u8]]) -> List[u8] {
 
 const HELP: str = "usage: bao build <file>... [options]\n\nPuts each program in one file with all its modules, without what it does not use.\n\n  --outdir <directory>    Where the files go (default: dist)\n  --outfile <file>        The name of the only file; - prints it\n  --target <target>       bao (the default), node or browser\n  --format <format>       esm (the default), cjs or iife\n  --compile               One executable of the program with bao in it (default: named like the file,\n                          in this directory)\n  --minify                As short as possible; also --minify-whitespace,\n                          --minify-syntax and --minify-identifiers\n  --sourcemap [<kind>]    linked (the default), inline or external\n  --watch                 Builds again when a file changes\n  --splitting             Files of their own for what import() loads and what several files need\n  --external <name>       Leaves a module to be imported when the program runs; may have a *\n  --define <name>=<value> JavaScript to put in place of a global name, such as process.env.NODE_ENV\n"
 
-// With `--json`, for Bao.build, the answer is on the standard output.
+// With `--json`, for Bao.build, the answer is on the standard output. There is none for files that somebody is writing: the
+// next build has it.
 fn fail_as(text: List[u8], report: bool) uses io, fs {
     if report {
+        if runner.outdated() { env.exit(1) }
         io.out(say(List[List[123 as u8], b("\"success\":false,\"outputs\":[],\"logs\":["), json.quote(text), List[93 as u8, 125, 10]]))
         env.exit(1)
     }
@@ -299,6 +302,7 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
             bytes.append(inout report, say(List[b("  "), name, b("  "), kilobytes(output.map.len()), b("\n")]))
         }
     } }
+    if as_json && runner.outdated() { env.exit(0) }
     if as_json { io.out(say(List[List[123 as u8], b("\"success\":true,\"outputs\":["), outputs, b("],\"logs\":["), logs, List[93 as u8, 125, 10]])) } else if !printed { io.out(say(List[report, b("Bundled "), bytes.from_u64(modules as u64), b(" modules in "), bytes.from_i64(time.mono_ms() - started), b(" ms\n")])) }
     env.exit(0)
 }

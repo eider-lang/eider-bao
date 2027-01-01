@@ -358,6 +358,28 @@ pub fn loaded(file: List[u8], missing: bool, building: bool) uses io, fs {
     let told = fs.append(list, say(List[at, List[0 as u8], look(at), b("\n")]))
 }
 
+/// Whether a file changed since this program loaded it, which `watch` sees too and starts the program again.
+pub fn outdated() -> bool uses io, fs {
+    let list = match env.get(b(LIST)) {
+        Some(f) => f
+        None => { return false }
+    }
+    let mut seen: Map[List[u8], bool] = Map.new()
+    for line in bytes.split(fs.read(list).unwrap_or(List.new()), 10) {
+        match bytes.find_byte(line, 0, 0) {
+            Some(split) => {
+                let file = bytes.slice(line, 0, split)
+                if seen.get(file).is_none() { // as `watch`, which goes by how it was at first
+                    seen.insert(file, true)
+                    if !bytes.eq(look(file), bytes.slice(line, split + 1, line.len())) { return true }
+                }
+            }
+            None => {}
+        }
+    }
+    false
+}
+
 /// Starts bao with these arguments, and again when a file that it loaded changes; `number` is the signal that tells it to
 /// end.
 pub fn watch(number: i32, building: bool, arguments: List[List[u8]]) uses io, fs, net, clock, ffi {
