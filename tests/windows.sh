@@ -22,4 +22,5 @@ try hello tests/windows/hello.ts
 try "$(cygpath -w "$PWD" 2>/dev/null || pwd)" -p 'process.cwd()'
 try true -p 'const at = require("path").join(os.tmpdir(), "bao-try"); fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at); fs.writeFileSync(at + "/a", "text"); fs.appendFileSync(at + "/a", "more"); fs.renameSync(at + "/a", at + "/b"); fs.cpSync(at + "/b", at + "/c"); const all = fs.readdirSync(at) + fs.readFileSync(at + "/c", "utf8") + fs.statSync(at + "/b").size; fs.rmSync(at, { recursive: true }); all === "b,ctextmore8" && !fs.existsSync(at)'
 try true -p 'os.homedir().length > 3 && os.userInfo().username.length > 0 && path.isAbsolute(os.homedir())'
+try 'true true' -p 'const { execSync, spawnSync } = require("child_process"); process.env.BaoTry = "a b"; `${execSync("echo %BaoTry%x \"q\"").length > 2} ${spawnSync(process.execPath, ["-p", "process.env.BaoTry"]).stdout.toString().trim() === "a b"}`'
 exit $bad

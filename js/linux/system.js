@@ -10,6 +10,9 @@ const OPENING = { O_CREAT: 64, O_EXCL: 128, O_NOCTTY: 256, O_TRUNC: 512, O_APPEN
 const system = {
   // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
   absolute: /^\//, native: (path) => path,
+  // The program and its arguments that run a command, and variables that it needs.
+  shell: (command, given) => ({ file: given || '/bin/sh', args: ['-c', command] }),
+  variable: undefined, // names of variables are as they are written
   home: 'HOME', temporary: () => (process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp').replace(/(?!^)\/$/, ''),
   type: 'Linux', trees: false, // watching a directory tells only of what is directly in it
   machines: { x64: 'x86_64', arm64: 'aarch64' }, browser: (arch) => `Linux ${arch === 'x64' ? 'x86_64' : arch}`,

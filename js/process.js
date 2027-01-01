@@ -625,6 +625,15 @@ const envTraps = {
     return Reflect.defineProperty(target, asText(name), { ...given, value: asText(given.value) });
   },
 };
+if (system.variable) {
+  const { variable } = system, { set, deleteProperty, defineProperty } = envTraps;
+  Object.assign(envTraps, {
+    get: (target, name) => target[variable(target, name)], has: (target, name) => variable(target, name) in target,
+    getOwnPropertyDescriptor: (target, name) => Reflect.getOwnPropertyDescriptor(target, variable(target, name)),
+    set: (target, name, value) => set(target, variable(target, name), value), deleteProperty: (target, name) => deleteProperty(target, variable(target, name)),
+    defineProperty: (target, name, given) => defineProperty(target, variable(target, name), given),
+  });
+}
 const environment = new Proxy(env, envTraps);
 // SHARE_ENV of node:worker_threads: the host keeps the variables for the threads that share them, and
 // each reads them again when another has changed one.

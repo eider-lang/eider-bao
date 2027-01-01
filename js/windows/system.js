@@ -5,6 +5,14 @@ const OPENING = { O_CREAT: 256, O_EXCL: 1024, O_TRUNC: 512, O_APPEND: 8 };
 const system = {
   // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
   absolute: /^(?:[a-z]:)?[/\\]/i, native: (path) => path.replaceAll('/', '\\'),
+  // The program and its arguments that run a command, and variables that it needs. cmd.exe reads its command line in a way of its
+  // own, so it gets the command in a variable, which it puts in place before it reads the line.
+  shell(command, given) {
+    const file = given || process.env.comspec || 'cmd.exe';
+    return /^(?:.*[/\\])?cmd(?:\.exe)?$/i.test(file) ? { file, args: ['/d', '/s', '/c', '%BAO_COMMAND%'], env: { BAO_COMMAND: command } } : { file, args: ['-c', command] };
+  },
+  // What a variable is called that may be written in other letters.
+  variable: (all, name) => { if (typeof name !== 'string' || Object.hasOwn(all, name)) return name; const plain = name.toUpperCase(); return Object.keys(all).find((one) => one.toUpperCase() === plain) ?? name; },
   home: 'USERPROFILE', temporary: () => (process.env.TEMP || process.env.TMP || `${process.env.SystemRoot || process.env.windir}\\temp`).replace(/(?<!:)[/\\]$/, ''),
   type: 'Windows_NT', trees: true, // watching a directory tells of all that is in it
   machines: { x64: 'x86_64', arm64: 'arm64' }, browser: () => 'Win32',

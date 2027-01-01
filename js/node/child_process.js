@@ -3,7 +3,7 @@ const EventEmitter = require('events');
 const net = require('net');
 const { channel: told, tracingChannel } = require('diagnostics_channel');
 const made = told('child_process'), started = tracingChannel('child_process.spawn');
-const internal = globalThis.__bao_internal, { operation, FILE, SIGNALS, check } = internal;
+const internal = globalThis.__bao_internal, { operation, FILE, SIGNALS, check, system } = internal;
 const { promisify } = require('util');
 const errno = require('bao:errno');
 const { open } = require('bao:channel');
@@ -57,18 +57,19 @@ const normalize = (file, args, options) => {
   checkName(argv0);
   if (given(windowsHide)) check.boolean(windowsHide, 'options.windowsHide');
   if (given(windowsVerbatimArguments)) check.boolean(windowsVerbatimArguments, 'options.windowsVerbatimArguments');
+  let more;
   if (shell) {
     noNulls(shell, 'options.shell');
     if (args.length && !warned) {
       warned = true;
       process.emitWarning('Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.', 'DeprecationWarning', 'DEP0190');
     }
-    args = ['-c', args.length ? `${file} ${args.join(' ')}` : file];
-    file = typeof shell === 'string' ? shell : '/bin/sh';
+    ({ file, args, env: more } = system.shell(args.length ? `${file} ${args.join(' ')}` : file, typeof shell === 'string' ? shell : undefined));
   }
   args.unshift(typeof argv0 === 'string' ? argv0 : file);
   let env = options.env || process.env;
-  const envPairs = [], kept = internal.permissionOptions?.(), has = /(^|\s)--(experimental-)?permission(-audit)?(\s|$)/;
+  if (more) env = { ...env, ...more };
+  const envPairs = [], named = new Set(), kept = internal.permissionOptions?.(), has = /(^|\s)--(experimental-)?permission(-audit)?(\s|$)/;
   // A program that is started has the same permissions, if it does not get others.
   if (kept && !args.some((one) => has.test(one)) && !has.test(env.NODE_OPTIONS ?? '')) {
     env = { ...env, NODE_OPTIONS: [env.NODE_OPTIONS, ...kept.map((one) => (/[\s"\\]/.test(one) ? `"${one.replace(/["\\]/g, '\\$&')}"` : one))].filter(Boolean).join(' ') };
@@ -76,6 +77,7 @@ const normalize = (file, args, options) => {
   for (const name in env) { // also what it inherits
     const value = env[name];
     if (value === undefined) continue;
+    if (system.variable) { const plain = name.toUpperCase(); if (named.has(plain)) continue; named.add(plain); }
     noNulls(name, `options.env['${name}']`);
     noNulls(value, `options.env['${name}']`);
     envPairs.push(`${name}=${value}`);

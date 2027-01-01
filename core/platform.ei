@@ -28,6 +28,8 @@ pub type System = {
     most_jobs: usize,
     /// What it says, less than 0, when it has ended the connection of a UDP socket
     disconnected: i64,
+    /// Whether a program can be given descriptors beside its three streams, or while it runs
+    gives_any: bool,
     /// Its error numbers: the time is up, and there is no room left for data
     timed_out: i32,
     no_room: i32
