@@ -33,6 +33,22 @@ Two rules shape bao:
   in Eider tasks. Finished work and HTTP requests come back through one channel, and each
   gets a turn of JavaScript.
 
+## What belongs in bao
+
+Before you propose or add a feature, check it against [the tenets](../TENETS.md). Then take the first answer that fits, from the top:
+
+| Question | Then it goes into |
+|---|---|
+| Can it be an npm package? | a package |
+| Would other Eider programs need it too? | Eider or an Eider library |
+| Is it about building, testing or checking code? | a `bao` command |
+| Do most programs need it, or can only the runtime do it? | the runtime |
+
+- Use the web's API first, then Node's, then Bun's. Invent one only when none of them does the job.
+- Add nothing for one framework: fix the general cause.
+- Write it in Eider. C++ is for what the JavaScript engine or the system needs.
+- Measure before you say that something is fast.
+
 ## Building
 
 Linux on x86-64 or ARM (aarch64), tested on Fedora and AlmaLinux, or a Mac with Apple silicon. Needs an [Eider](https://github.com/eider-lang/eider-lang)

@@ -3,7 +3,7 @@
 **A JavaScript and TypeScript runtime in the style of [Bun](https://bun.com), written in
 [Eider](https://github.com/eider-lang/eider-lang) on JavaScriptCore. The program is called `bao`.**
 
-[Get started](#get-started) · [What works, in detail](docs/reference.md) · [Samples](tests/samples) · [Development](docs/development.md)
+[Get started](#get-started) · [What works, in detail](docs/reference.md) · [Samples](tests/samples) · [Tenets](TENETS.md) · [Development](docs/development.md)
 
 > [!WARNING]
 > **Early: it runs small programs and services, but it is not ready for real work.** The
