@@ -59,6 +59,19 @@ fn base_name(file: List[u8]) -> List[u8] {
 
 const DIGITS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
+// What leads from one folder to another: `../../`
+fn way(from: List[u8], to: List[u8]) -> List[u8] {
+    let a = path.components(path.normalize(from))
+    let b = path.components(path.normalize(to))
+    let mut same: usize = 0
+    while same < a.len() && same < b.len() && bytes.eq(a[same], b[same]) { same += 1 }
+    if same == 0 { return bytes.concat(to, "/".bytes()) }
+    let mut out: List[u8] = List.new()
+    for _ in same..a.len() { bytes.append(inout out, "../".bytes()) }
+    for i in same..b.len() { bytes.append(inout out, bytes.concat(b[i], "/".bytes())) }
+    out
+}
+
 fn base64(data: List[u8]) -> List[u8] {
     let digits = DIGITS.bytes()
     let mut out: List[u8] = List.new()
@@ -135,7 +148,7 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
         Ok(d) => d
         Err(e) => List.new()
     }
-    let mut opt = link.Options(root, false, false, false, false, link.Esm, false, List.new(), false, List.new())
+    let mut opt = link.Options(root, false, false, false, false, link.Esm, false, List.new(), List.new(), false, List.new())
     let mut entries: List[List[u8]] = List.new()
     let mut outdir = b("dist")
     let mut outfile: List[u8] = List.new()
@@ -243,6 +256,8 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
     // Packages have a part for development that a small program does not want.
     if !has && (opt.browser || opt.rename) { opt.define.push((b("process.env.NODE_ENV"), b(if opt.rename { "\"production\"" } else { "\"development\"" }))) }
     let printed = is(outfile, "-")
+    // A compiled program is not run from where it is made, and what is printed has no place.
+    if opt.maps && !printed && !compile { opt.back = way(path.join(root, if outfile.len() > 0 { path.parent(outfile).unwrap_or(List.new()) } else { outdir }), root) }
     // The executable holds its program to what package.json allows, wherever it is.
     let mut allowed: List[u8] = List.new()
     if compile {

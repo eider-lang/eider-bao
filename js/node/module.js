@@ -158,6 +158,7 @@ module.exports = Object.assign(Module, {
     check.boolean(nodeModules, 'options.nodeModules');
     check.boolean(generatedCode, 'options.generatedCode');
     mapsSupport = { enabled, nodeModules, generatedCode };
+    __bao_source_maps(enabled);
   },
   // bao starts files without a cache of compiled code; a program that asks for one hears so.
   constants: Object.freeze({ __proto__: null, compileCacheStatus: Object.freeze({ __proto__: null, FAILED: 0, ENABLED: 1, ALREADY_ENABLED: 2, DISABLED: 3 }) }),

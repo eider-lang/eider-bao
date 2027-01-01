@@ -246,7 +246,7 @@ static int loadModule(const std::string& path)
         return eider_load_module(path.c_str(), path == state().testFile);
     }
     auto transpiled = [](std::string source) {
-        state().op.first = std::string("tsx\0\0[eval]\0", 13);
+        state().op.first = std::string("tsx\0\0", 5) + state().evalName + '\0';
         state().op.second = std::move(source);
         return !eider_transpile();
     };
@@ -568,6 +568,8 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
     }
     auto code = makeSource(source, SourceOrigin { url }, SourceTaintedOrigin::Untainted, String::fromUTF8(path.c_str()), TextPosition(),
         json ? SourceProviderSourceType::JSON : SourceProviderSourceType::Module);
+    if (!json)
+        noteSourceMap(path, bytes, code);
     if (state().coverage && !json)
         state().covered.emplace_back(path, code);
     auto* sourceCode = JSSourceCode::create(vm, WTF::move(code));
@@ -859,6 +861,8 @@ static EncodedJSValue commonJSFunction(JSGlobalObject* globalObject, const std::
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     NakedPtr<Exception> exception;
     SourceCode code = commonJSSource(js, path, url);
+    if (!path.starts_with("node:"))
+        noteSourceMap(path, js, code, kCommonJSStart.length());
     if (state().coverage && !path.starts_with("node:"))
         state().covered.emplace_back(path, code);
     JSValue run = JSC::evaluate(globalObject, code, JSValue(), exception);
@@ -2039,6 +2043,7 @@ void GlobalObject::finishCreation(VM& vm)
         putDirectNativeFunction(vm, this, Identifier::fromString(vm, name), arity, function,
             ImplementationVisibility::Public, NoIntrinsic, static_cast<unsigned>(PropertyAttribute::DontEnum));
     };
+    placeErrors(vm, this);
     add("__bao_write"_s, write, 2);
     add("__bao_error"_s, error, 1);
     add("__bao_on_module"_s, onModule, 1);

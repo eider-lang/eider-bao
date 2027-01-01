@@ -15,6 +15,7 @@ import bao_core.permissions
 import bao_core.programs
 import bao_core.runner
 import bao_core.serve
+import bao_core.sourcemaps
 import bao_core.upgrade as upgrader
 
 /// Starts Eider's worker threads, which otherwise start with the first task.
@@ -112,6 +113,9 @@ export fn build() uses io, fs, clock, ffi, threads {
 
 /// The options that package.json has for this program (core/permissions.ei).
 export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.options(sys.lit(program)) }
+
+/// A source map (sourcemaps.ei). The host has what the file says of it as the text of an operation.
+export fn read_map(file: str) -> i32 uses fs, ffi { sourcemaps.read(sys.lit(file), loop.text(0)) }
 
 /// The memory that a container leaves this program, or 0 (core/limits.ei).
 export fn memory_limit() -> i64 uses fs { limits.memory() }

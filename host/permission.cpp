@@ -587,6 +587,8 @@ bool readPermissions(const std::vector<std::string>& options)
 
 bool isNetRule(const std::string& text) { return netRuleOf(text).has_value(); }
 
+bool mayRead(const std::string& path) { return allowed(FileRead, &path); }
+
 // The program itself, and what is loaded before it.
 void allowReading(const std::string& path)
 {

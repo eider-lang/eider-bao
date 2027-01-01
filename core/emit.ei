@@ -1,5 +1,6 @@
 // The output of `bao build`: names for everything, the modules in their order, and a source map.
 import std.bytes
+import std.path
 import std.sort
 import crypto
 import json
@@ -348,6 +349,12 @@ impl Emitter {
             if slot.depth >= 0 { listed.insert(slot.depth, name) } else { self.l.texts[slot.m as usize][slot.s as usize] = print.Text(name, false) }
         }
         for (m, s, at) in nested { self.l.texts[m as usize][s as usize] = print.Text(listed.get(at).unwrap(), false) }
+    }
+
+    // What a map calls a module: where it is, from the folder of the map
+    fn source(self, m: i32) -> List[u8] {
+        let name = self.l.shown(m)
+        if path.is_absolute(name) { name } else { bytes.concat(self.l.opt.back, name) }
     }
 
     fn name(self, m: i32, s: i32) -> List[u8] { self.l.texts[m as usize][s as usize].text }
@@ -1125,7 +1132,7 @@ impl Emitter {
                 listed.push(44)
                 texts.push(44)
             }
-            bytes.append(inout listed, json.quote(self.l.shown(m)))
+            bytes.append(inout listed, json.quote(self.source(m)))
             bytes.append(inout texts, json.quote(self.l.all[m as usize].text))
         }
         say(List[List[123 as u8], b("\"version\":3,\"sources\":["), listed, b("],\"sourcesContent\":["), texts, b("],\"names\":[],\"mappings\":\""), out, b("\""), List[125 as u8]])

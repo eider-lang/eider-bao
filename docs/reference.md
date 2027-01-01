@@ -19,6 +19,7 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
 - **Scripts.** `bao run <name>` runs a script with its `pre` and `post` scripts, or a command from
   `node_modules/.bin`; `bao <name>` does too when there is no such file. Commands written for
   Node run on `bao` when there is no Node on the PATH. `-e` and `-p` take code, `-` or a pipe gives it.
+  `--stdin-filename src/app.ts` says what code from a pipe is called in errors, and where its imports are seen from; no such file is needed.
   `bao` alone, or with `-i`, runs what is typed, line by line: TypeScript, `import` and `await` work there, and
   Ctrl+R looks for earlier lines, which are kept in `~/.bao/history` (or where `NODE_REPL_HISTORY` says).
   Options that people use with `node` work too, among them `-r`, `--import`, `--check`,
@@ -31,13 +32,16 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   without it a dynamic `import()` is in the same file and runs when it is reached. No CSS yet.
   `--watch` builds again when a file of the bundle changes, and a mistake does not end it. For programs that is
   `await Bao.build({ ..., watch: true, onBuild(result) {} })`, which gives the first result, with `stop()`.
+  Errors in a file with a source map, inline or beside it, tell the place in the file that it was made from, in `error.stack` too;
+  `process.setSourceMapsEnabled(false)` ends that, and maps beside files in `node_modules` are not read.
   Sizes and times beside esbuild and Bun: `bench/bundle/RESULTS.md`.
 - **Executables.** `bao build main.ts --compile --outfile app` writes one file with the program and bao
   in it (about 80 MB on x86-64), which runs where there is no bao. All arguments are the program's, and it reads no
   `.env` files. Files that the program opens, and those of workers, are not in it: `import.meta.url` is
   beside the executable, so put them there. If `package.json` has permissions for the program, the executable keeps it to them, and a path that is not absolute is as
   seen from the folder of the executable. It runs on the systems that the `bao` it was made with runs
-  on. Before you give one to others, read [NOTICE.md](../NOTICE.md).
+  on. With `--sourcemap`, its errors tell the places in your sources. On a Mac, an executable that is signed with the hardened runtime
+  needs the entitlement `com.apple.security.cs.allow-jit`, and no other for bao. Before you give one to others, read [NOTICE.md](../NOTICE.md).
 - **Tests.** `bao test` runs each test file in a process of its own, several at a time. `bao:test`
   has Jest's `test`, `describe`, `expect`, mocks, fake timers and snapshots, which are globals too;
   `bao test --help` lists the options, among them `--coverage`, `-t`, `--bail` and JUnit reports. `--files '*.unit.ts'` says which files are tests, and `--reporter`

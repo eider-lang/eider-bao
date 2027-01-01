@@ -1,0 +1,137 @@
+//! Source maps, for the places in errors (host/sourcemaps.cpp): reads one and gives the host a table to look places up in.
+
+import core.sys
+import std.bytes
+import std.encoding
+import std.fs
+import std.path
+import json
+import bao_core.manifest
+import bao_core.resolve
+
+/// `link` is what follows `sourceMappingURL=` in `file`, whose folder its sources are seen from; without a `file` they
+/// stay as they are written. Answers 1 if there is no map that can be read, else 0 and each source ended by a NUL, one
+/// more NUL, and five numbers of four bytes, low first, for each place that the map has: line and column, the source
+/// (-1 if it is of none), and line and column there, all from 0.
+pub fn read(file: List[u8], link: List[u8]) -> i32 uses fs, ffi {
+    match table(file, link) {
+        Some(all) => resolve.done(0, all)
+        None => resolve.done(1, List.new())
+    }
+}
+
+fn table(file: List[u8], link: List[u8]) -> Option[List[u8]] uses fs {
+    let data = "data:".bytes()
+    let mut base = file.copy()
+    let text = if bytes.starts_with(link, data) {
+        let comma = bytes.find_byte(link, 44, 0)?
+        let body = bytes.slice(link, comma + 1, link.len())
+        if bytes.ends_with(bytes.slice(link, 0, comma), ";base64".bytes()) { encoding.base64_decode(body, encoding.Standard, encoding.Optional).ok()? } else { plain(body) }
+    } else {
+        base = place(file, link)
+        fs.read(base).ok()?
+    }
+    let d = json.parse(text).ok()?
+    let mappings = manifest.string_field(d, d.root, "mappings")?
+    let root = manifest.string_field(d, d.root, "sourceRoot").unwrap_or(List.new())
+    let listed = json.field(d, d.root, "sources")?
+    let mut out: List[u8] = List.new()
+    let count = json.len(d, listed)
+    for i in 0..count {
+        let id = json.at(d, listed, i)?
+        let mut name = json.as_str(d, id).unwrap_or(List.new())
+        if root.len() > 0 && !url(name) { name = if url(root) || name.len() == 0 { bytes.concat(root, name) } else { path.join(root, name) } }
+        bytes.append(inout out, place(base, name))
+        out.push(0)
+    }
+    out.push(0)
+    places(mappings, count as i32, inout out)?
+    Some(out)
+}
+
+// Something like `webpack://`, and not a file
+fn url(name: List[u8]) -> bool { bytes.find(name, "://".bytes(), 0).is_some() }
+
+// What a map or a source is called, as seen from a file
+fn place(file: List[u8], name: List[u8]) -> List[u8] {
+    let scheme = "file://".bytes()
+    if bytes.starts_with(name, scheme) {
+        let p = plain(bytes.slice(name, scheme.len(), name.len()))
+        // `/C:/`, of Windows
+        return if p.len() > 2 && p[2] == 58 { bytes.slice(p, 1, p.len()) } else { p }
+    }
+    if file.len() == 0 || name.len() == 0 || url(name) { return name }
+    path.normalize(path.join(path.parent(file).unwrap_or(List.new()), name))
+}
+
+fn hex(c: u8) -> i32 {
+    if c >= 48 && c <= 57 { c as i32 - 48 } else if c >= 97 && c <= 102 { c as i32 - 87 } else if c >= 65 && c <= 70 { c as i32 - 55 } else { -1 }
+}
+
+// Without the `%20` of URLs
+fn plain(text: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    let mut i: usize = 0
+    while i < text.len() {
+        if text[i] == 37 && i + 2 < text.len() && hex(text[i + 1]) >= 0 && hex(text[i + 2]) >= 0 {
+            out.push((hex(text[i + 1]) * 16 + hex(text[i + 2])) as u8)
+            i += 3
+        } else {
+            out.push(text[i])
+            i += 1
+        }
+    }
+    out
+}
+
+fn digit(c: u8) -> i64 {
+    if c >= 65 && c <= 90 { c as i64 - 65 } else if c >= 97 && c <= 122 { c as i64 - 71 } else if c >= 48 && c <= 57 { c as i64 + 4 } else if c == 43 { 62 } else if c == 47 { 63 } else { -1 }
+}
+
+fn put(inout out: List[u8], n: i64) {
+    let mut rest = if n < 0 { n + 4294967296 } else { n }
+    for _ in 0..4 {
+        out.push((rest % 256) as u8)
+        rest = rest / 256
+    }
+}
+
+// The mappings: base64 digits of five bits and one that says whether more follow, and the sign in the lowest bit.
+fn places(text: List[u8], sources: i32, inout out: List[u8]) -> Option[()] {
+    let mut at: List[i64] = List[0, 0, 0, 0, 0] // column, source, line and column there, name
+    let mut line: i64 = 0
+    let mut field: usize = 0
+    let mut value: i64 = 0
+    let mut scale: i64 = 1
+    for i in 0..text.len() + 1 {
+        let c: u8 = if i < text.len() { text[i] } else { 59 }
+        if c == 44 || c == 59 {
+            if field > 0 {
+                let known = field >= 4 && at[1] >= 0 && at[1] < sources as i64
+                put(inout out, line)
+                put(inout out, at[0])
+                put(inout out, if known { at[1] } else { -1 })
+                put(inout out, at[2])
+                put(inout out, at[3])
+            }
+            field = 0
+            if c == 59 {
+                line += 1
+                at[0] = 0
+            }
+            continue
+        }
+        let n = digit(c)
+        if n < 0 || field > 4 || scale > 1073741824 { return None }
+        value += n % 32 * scale
+        scale = scale * 32
+        if n < 32 {
+            let n = if value % 2 == 1 { -(value / 2) } else { value / 2 }
+            at[field] = at[field] + n
+            field += 1
+            value = 0
+            scale = 1
+        }
+    }
+    Some(())
+}

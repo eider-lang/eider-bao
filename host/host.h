@@ -105,6 +105,7 @@ struct State {
     bool loaded = false;                   // the program's first file has been read
     std::unordered_map<std::string, std::string> commonjs; // JavaScript read but not run yet, by path
     std::unordered_map<std::string, std::string> given;    // what `_compile` got for an ES module, until that is loaded
+    std::string evalName = "[eval]";       // what its errors call it
     std::string evalPath, evalSource;      // for `bao -e`: a file that is not there, and its text
     std::unordered_set<std::string> mocked; // modules that a test replaced, by path
     std::string envFiles = "-";            // `.env` files to read: "" the usual ones, "-" none, else paths, each with a NUL
@@ -151,6 +152,10 @@ void addCodecFunctions(JSC::VM&, JSC::JSGlobalObject*);
 void addTlsFunctions(JSC::VM&, JSC::JSGlobalObject*);
 void addStreamFunctions(JSC::VM&, JSC::JSGlobalObject*);
 void addHttpFunctions(JSC::VM&, JSC::JSGlobalObject*);
+// host/sourcemaps.cpp: has errors tell places by source maps, and hears of the files that may name one.
+void placeErrors(JSC::VM&, JSC::JSGlobalObject*);
+void noteSourceMap(const std::string& file, std::string_view js, const JSC::SourceCode&, unsigned shift = 0);
+void dropSourceMaps();
 // Runs the next message from another thread; false if there is none.
 bool nextMessage(JSC::JSGlobalObject*);
 size_t waitingMessages();
@@ -187,6 +192,7 @@ void allowReading(const std::string& path);
 std::string confinePermissions(const std::string& program, const std::string& envFiles); // why it did not, if it has to
 void beginPermissions();
 bool restricted();
+bool mayRead(const std::string& path);
 JSC::JSObject* refused(JSC::JSGlobalObject*, Permission, const std::string& on);
 JSC::JSObject* refusedListening(JSC::JSGlobalObject*, const std::string& host, int port);
 JSC::JSObject* refusedDatagram(JSC::JSGlobalObject*, int call, const std::string& address, int port);

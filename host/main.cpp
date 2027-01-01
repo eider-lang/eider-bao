@@ -123,6 +123,7 @@ void bao::dropEngine()
         s.rejected.clear();
         s.handledLate.clear();
         s.covered.clear();
+        dropSourceMaps();
         gcUnprotect(reinterpret_cast<JSGlobalObject*>(s.global));
         s.vm = nullptr;
         vm.derefSuppressingSaferCPPChecking();
@@ -150,6 +151,8 @@ Options
   --env-file-if-exists <file>     The same, but the file may be missing
   --no-env-file           Reads none
   -e, --eval <code>       Runs TypeScript from the command line; - reads it from standard input
+  --stdin-filename <file> What the program from standard input is called in errors, and where its imports are seen from;
+                          the file need not be there
   -p, --print <code>      Prints the value of an expression, or of the last statement
   -i, --interactive       Runs what is typed, line by line; so does bao alone, in a terminal
   -c, --check             Only checks that the file can be read as JavaScript or TypeScript
@@ -473,6 +476,7 @@ int main(int argc, char** argv)
     if (arguments.size() == 2 && arguments[0] == "--write-bytecode")
         bao::finish(writeBytecode(arguments[1]));
     bool watch = false, eval = false, print = false, check = false, interactive = false, tests = false, bench = false;
+    std::string filename; // of a program from standard input
     bool dash = false; // the program comes from standard input because `-` says so
     std::string env = node ? "-" : ""; // which `.env` files to read
     size_t at = 0;
@@ -585,6 +589,13 @@ int main(int argc, char** argv)
             if (env == "-")
                 env.clear();
             env.append("?" + (option == "--env-file-if-exists" ? arguments[++at] : option.substr(21))).push_back('\0');
+        }
+        else if (option == "--stdin-filename" || option.starts_with("--stdin-filename=")) {
+            if (option == "--stdin-filename" && at + 1 == arguments.size())
+                misuse(option + " needs a name");
+            filename = bao::slashed(option == "--stdin-filename" ? arguments[++at] : option.substr(17));
+            if (filename.empty() || filename.ends_with("/") || filename.find('\0') != filename.npos)
+                misuse("--stdin-filename needs the name of a file");
         }
         else if (option == "-c" || option == "--check")
             check = true;
@@ -702,6 +713,8 @@ int main(int argc, char** argv)
         rest.erase(std::find(rest.begin(), rest.end(), "--watch"));
         watch = true;
     }
+    if (!filename.empty() && !eval)
+        misuse("--stdin-filename is for a program from standard input");
     if (watch) {
         if (command.empty())
             misuse("--watch needs a program");
@@ -723,10 +736,14 @@ int main(int argc, char** argv)
             fprintf(stderr, "%s: either --check or --eval can be used, not both\n", called.c_str());
             bao::finish(9);
         }
-        runProgram("node:bao:check", { "[stdin]", std::move(code) });
+        runProgram("node:bao:check", { filename.empty() ? "[stdin]" : filename, std::move(code) });
     }
     if (eval) {
         bao::state().evalPath = bao::workingDirectory() + "/[eval].tsx";
+        if (!filename.empty()) {
+            bao::state().evalPath = (std::filesystem::path(bao::workingDirectory()) / filename).lexically_normal().generic_string();
+            bao::state().evalName = filename;
+        }
         bao::state().evalSource = std::move(code);
         if (dash)
             rest.insert(rest.begin(), "-"); // it is in process.argv, as in Node

@@ -29,6 +29,32 @@ for options in "" --minify "--minify --sourcemap" "--target node"; do
   grep -q ONLY-BLUE "$tmp/split/one.js" "$tmp"/split/chunk-*.js && { failed=1; echo "FAIL split: blue is not only in two.js ($options)"; }
 done
 "$bao" "$here/api.mjs" 2>&1 | diff "$here/api.out" - || { failed=1; echo "FAIL Bao.build"; }
+# Errors tell the place in the source: for files with either kind of map, a program from standard input, and an executable.
+if [ $# = 0 ] || [ "$1" = --quick ]; then
+  mkdir -p "$tmp"/places/{src,out} && cp "$here/places.ts" "$tmp/places/src/" && (
+    cd "$tmp/places" || exit 1
+    wanted='places.ts:6 places.ts:9 6 src/places.ts 0
+places.ts:13
+false
+error: Error: not 2
+check@src/places.ts:6
+module code@src/places.ts:18'
+    told() { # <name> <command>...
+      local name=$1 got; shift
+      got=$("$@" 2> errors; cat errors); got=$(sed -E "s#@$PWD/#@#; s#^(.*@.*:[0-9]+):[0-9]+\$#\1#" <<< "$got")
+      [ "$got" = "$wanted" ] || { echo "FAIL places in errors, $name:"; diff <(echo "$wanted") <(echo "$got"); return 1; }
+    }
+    s=0
+    "$bao" build src/places.ts --outdir out --sourcemap=inline > log && told inline "$bao" out/places.js || s=1
+    "$bao" build src/places.ts --outdir out --minify-whitespace --format cjs --sourcemap > log && told linked "$bao" out/places.js || s=1
+    "$bao" build src/places.ts --outfile - --sourcemap=inline > in.js && told 'standard input' "$bao" - < in.js || s=1
+    "$bao" build src/places.ts --compile --sourcemap --outfile out/app > log && told executable out/app || s=1
+    echo 'export const as: string = "zz";' > src/other.ts
+    got=$(echo 'import { as } from "./other"; console.log(as); null!.x' | "$bao" --stdin-filename src/given.ts 2>&1 | sort | tr '\n' ' ')
+    [[ $got == *"code@$PWD/src/given.ts:1:"*zz* ]] || { echo "FAIL --stdin-filename: $got"; s=1; }
+    exit $s
+  ) || failed=1
+fi
 [ "${1:-}" = --quick ] && { [ $failed = 0 ] && echo "ok   bao build"; exit $failed; }
 cp "$npm"/{package.json,bao.lock,programs.mjs} "$tmp" && cd "$tmp" || exit 1
 timeout 300 "$bao" ci > log 2>&1 || { tail -5 log; echo "cannot install"; exit 1; }

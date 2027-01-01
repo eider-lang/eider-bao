@@ -33,6 +33,7 @@ pub type Options = {
     rewrite: bool, // shorter statements and expressions
     format: Format,
     maps: bool,
+    back: List[u8], // from the folder of the output to `root`, for the sources in maps
     external: List[List[u8]],
     split: bool, // files for `import()` and for what several files need
     define: List[(List[u8], List[u8])], // `process.env.NODE_ENV` and the like, and JavaScript for it

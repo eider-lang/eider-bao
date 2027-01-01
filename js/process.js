@@ -831,8 +831,8 @@ const process = {
   },
   addUncaughtExceptionCaptureCallback(fn) { checks.function(fn, 'fn'); moreCaptures.push(fn); },
   hasUncaughtExceptionCaptureCallback: () => capture !== null,
-  sourceMapsEnabled: true, // errors always tell the place in the source
-  setSourceMapsEnabled(value) { checks.boolean(value, 'val'); },
+  get sourceMapsEnabled() { return requireBuiltin('module').getSourceMapsSupport().enabled; },
+  setSourceMapsEnabled(value) { checks.boolean(value, 'val'); requireBuiltin('module').setSourceMapsSupport(value); },
   execve(file, args = [], environment = process.env) {
     if (process.platform === 'win32') throw checks.make(TypeError, 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM', 'The feature process.execve is unavailable on the current platform, which is being used to run Node.js');
     if (internal.worker) throw checks.make(TypeError, 'ERR_WORKER_UNSUPPORTED_OPERATION', 'Calling process.execve is not supported in workers');
@@ -1019,8 +1019,13 @@ Object.assign(internal, { SIGNALS, OPENING, system, errorNumber, parseEnvFile })
 const captureStackTrace = Error.captureStackTrace;
 Error.stackTraceLimit ??= 10;
 Error.captureStackTrace = (object, from) => {
-  captureStackTrace(object, from);
+  captureStackTrace(object, from ?? Error.captureStackTrace);
+  // What prepares stacks itself gets the places as they are, and reads the source maps too.
   if (typeof Error.prepareStackTrace === 'function') Object.defineProperty(object, 'stack', { value: preparedStack(object), writable: true, configurable: true });
+  else {
+    const stack = object.stack, mapped = __bao_mapped(stack);
+    if (mapped !== stack) object.stack = mapped;
+  }
 };
 const preparedStack = (object) => {
   const sites = String(object.stack).split('\n').flatMap((line) => {
