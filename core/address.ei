@@ -1,6 +1,7 @@
 //! Internet addresses as text: numeric ones only, read and written as inet_pton and inet_ntop do.
 import std.bytes
 import std.net
+import bao_core.system
 
 extern "c" fn if_nametoindex(name: List[u8]) -> u32
 extern "c" fn if_indextoname(index: u32, inout name: List[u8]) -> i64
@@ -137,6 +138,7 @@ pub fn shown(a: net.Addr) -> List[u8] uses ffi {
     if a.family == net.UNIX { return bytes.concat("unix:".bytes(), a.path) }
     let mut out = text(a)
     if a.scope != 0 && a.ip.len() == 16 && a.ip[0] == 254 && (a.ip[1] & 192) == 128 {
+        if !system.here().names_scopes { return bytes.concat(out, "%{a.scope} {a.port}".bytes()) }
         let mut name: List[u8] = List.new()
         for i in 0..16 { name.push(0) } // IF_NAMESIZE
         let known = unsafe { if_indextoname(a.scope, inout name) }

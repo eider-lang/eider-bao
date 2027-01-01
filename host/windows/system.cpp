@@ -16,6 +16,7 @@
 #include <mutex>
 #include <psapi.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <tlhelp32.h>
 #include <unordered_map>
 #include <winternl.h>
@@ -280,6 +281,8 @@ std::string userLine()
     if (!GetUserNameW(name, &size))
         return "";
     DWORD n = GetEnvironmentVariableW(L"USERPROFILE", home, 32768);
+    if (!n && SHGetFolderPathW(nullptr, CSIDL_PROFILE, nullptr, SHGFP_TYPE_CURRENT, home) == S_OK)
+        n = wcslen(home);
     // Its folder without the drive's colon, which js/node/os.js puts back.
     std::string folder = text({ home, n < 32768 ? n : 0 });
     if (folder.size() > 1 && folder[1] == ':')
@@ -436,7 +439,7 @@ int64_t sendSome(int socket, const void* data, size_t size)
     return soFar(ec_sock_send(socket));
 }
 void endSending(int socket) { ec_sock_shutdown(socket, 1); }
-void breakConnection(int fd) { ec_sock_shutdown(fd, 2); } // with what is left unread, closing it resets it
+void breakConnection(int fd) { ec_sock_setopt(fd, 15, 1); } // closing it resets it; an end that was told before would come first
 
 int familyOfSocket(int fd)
 {

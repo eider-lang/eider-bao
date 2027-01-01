@@ -262,7 +262,7 @@ const functions = {
     path = pathOf(path);
     if (!recursive) { yield [MKDIR_ONE, 'mkdir', path, String(mode)]; return undefined; }
     // `a/../b` needs an `a`, so the path stays as it is.
-    let first;
+    let first, refused;
     const missing = [], whole = process.platform === 'win32' ? path.replace(/(.)[/\\]+$/, '$1') : path.replace(/(.)\/+$/, '$1');
     // Who may write there need not be allowed to read what is above it.
     try { yield [MKDIR_ONE, 'mkdir', whole, String(mode)]; return toNamespacedPath(resolve(whole)); } catch (error) { if (isRefusal(error)) throw error; }
@@ -271,7 +271,8 @@ const functions = {
       try { kind = yield* kindOf(at, statOf); } catch (error) {
         if (!isRefusal(error)) throw make(error.code, 'mkdir', path);
         try { yield [MKDIR_ONE, 'mkdir', at, String(mode)]; first = toNamespacedPath(resolve(at)); break; } catch (error) {
-          if (isRefusal(error)) throw error;
+          // It may be there already, and then those below it can be made.
+          if (isRefusal(error)) { if (!missing.length) throw error; refused = error; break; }
           if (error.code === 'EEXIST') break;
           if (error.code !== 'ENOENT') throw make(error.code, 'mkdir', path);
         }
@@ -283,6 +284,7 @@ const functions = {
     for (const one of missing) {
       try { yield [MKDIR_ONE, 'mkdir', one, String(mode)]; first ??= toNamespacedPath(resolve(one)); } catch (error) {
         if (isRefusal(error)) throw error;
+        if (refused && error.code === 'ENOENT') throw refused;
         // Another program may have been faster.
         if (error.code !== 'EEXIST' || (yield* kindOf(one, statOf)) !== 2) throw make(error.code, 'mkdir', path);
       }

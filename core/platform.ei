@@ -21,6 +21,8 @@ pub type System = {
     sh: bool,
     /// Whether a program can be given descriptors beside its three streams, or while it runs
     gives_any: bool,
+    /// Whether the scope of an address (`fe80::1%eth0`) is the interface's name; a number otherwise
+    names_scopes: bool,
     /// Its error numbers: the time is up, and there is no room left for data
     timed_out: i32,
     no_room: i32

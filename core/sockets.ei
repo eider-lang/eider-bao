@@ -22,7 +22,7 @@ import tls.server
 import tls.x509
 import bao_core.greet
 
-extern "c" fn bao_tune(fd: i32, how: List[u8])
+pub extern "c" fn bao_tune(fd: i32, how: List[u8])
 extern "c" fn bao_held(fd: i32) -> i32
 
 /// Something to send. `op` is the operation to settle when it is written.

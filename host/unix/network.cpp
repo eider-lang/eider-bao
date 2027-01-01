@@ -75,6 +75,9 @@ extern "C" void bao_tune(int32_t fd, const uint8_t* p, uint64_t n)
             set(IPPROTO_TCP, TCP_KEEPINTVL, values[2] ? values[2] : 1);
             set(IPPROTO_TCP, TCP_KEEPCNT, values[3] ? values[3] : 10);
         }
+    } else if (how[0] == 'm') { // packets to a group leave by the interface that the system chooses
+        in_addr any { INADDR_ANY };
+        setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, &any, sizeof any);
     } else if (how[0] == 'r') {
         bao::breakConnection(fd);
     } else if (how[0] == 'x') {

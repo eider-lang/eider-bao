@@ -6,6 +6,7 @@ import std.bytes
 import std.fd
 import std.net
 import bao_core.address
+import bao_core.sockets // bao_tune
 import bao_core.system
 
 // js/node/dgram.js has the same list. 14 is the host's (adoptDatagram).
@@ -61,7 +62,7 @@ fn set_option(s: i32, which: i64, value: i64) -> i64 uses net, ffi {
     os.sock_setopt(s, if which == TTL { net.TTL } else if which == MULTICAST_TTL { net.MULTICAST_TTL } else { net.MULTICAST_LOOP }, value)
 }
 
-const NO_INTERFACE: u32 = 2147483647 // the system says what is wrong with it
+const NO_INTERFACE: u32 = 16777215 // the system says what is wrong with it; from 2^24 on, Windows takes it for an address
 
 // The number of the interface that has this address, as Node names one for IPv4; for IPv6 it is the scope.
 fn interface_of(family: i32, text: List[u8]) -> Option[u32] uses net, ffi {
@@ -171,7 +172,12 @@ pub fn run(call: i32, s: i32, first: List[u8], second: List[u8], a: i64, b: i64)
     }
     if call == MULTICAST_INTERFACE {
         return number(match interface_of(family_of(s), first) {
-            Some(on) => os.sock_setopt(s, net.MULTICAST_INTERFACE, on as i64)
+            Some(on) => {
+                let done = os.sock_setopt(s, net.MULTICAST_INTERFACE, on as i64)
+                // macOS does not take 0 for its own choice where it takes a number, but the address 0.0.0.0.
+                if on == 0 && done == EINVAL { unsafe { bao_tune(s, "m".bytes()) } }
+                if on == 0 && done == EINVAL && family_of(s) == net.IPV4 { 0 } else { done }
+            }
             None => EINVAL
         })
     }
