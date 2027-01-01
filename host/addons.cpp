@@ -7,6 +7,7 @@
 #include <JavaScriptCore/JSArrayBufferView.h>
 #include <JavaScriptCore/MarkingConstraint.h>
 #include <JavaScriptCore/ObjectConstructor.h>
+#include <wtf/TZoneMallocInlines.h>
 #include <wtf/URL.h>
 #include <condition_variable>
 #include <map>
@@ -91,7 +92,7 @@ void release(napi_env env)
 
 // The values that C code holds. The world stands still while this runs.
 class HeldValues final : public MarkingConstraint {
-    WTF_DEPRECATED_MAKE_FAST_ALLOCATED(HeldValues);
+    WTF_MAKE_TZONE_ALLOCATED_INLINE(HeldValues);
 
 public:
     explicit HeldValues(Addons& addons)

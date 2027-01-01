@@ -205,7 +205,7 @@ napi_ref__::~napi_ref__()
         std::erase(env->dead, this);
 }
 
-void napi_ref__::finalize(Handle<Unknown>, void*)
+void napi_ref__::finalize(JSC::Handle<Unknown>, void*)
 {
     weak.clear();
     if (!run && addons)
