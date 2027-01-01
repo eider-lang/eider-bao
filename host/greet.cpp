@@ -157,7 +157,7 @@ int64_t outcome(Greeting& g, int result, const char* what)
         ERR_clear_error();
         if (result == 0 && g.greeted)
             return Over;
-        g.problem = result == 0 ? "the server closed the connection during the handshake" : strerror(why);
+        g.problem = result == 0 ? "the server closed the connection during the handshake" : bao::errorText(why);
         return Failed;
     }
     case SSL_ERROR_SSL:

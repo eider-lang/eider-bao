@@ -1,6 +1,6 @@
 // node:fs: the promise functions (also node:fs/promises), the synchronous ones and those with
 // a callback, over the same operations.
-const { join, resolve, basename, dirname, isAbsolute, sep } = require('path');
+const { join, resolve, basename, dirname, isAbsolute, sep, toNamespacedPath } = require('path');
 const { fileURLToPath } = require('url');
 const internal = globalThis.__bao_internal, { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running, isRefusal, OPENING, system, errorNumber } = internal;
 // core/files.ei has the same list.
@@ -143,7 +143,7 @@ function* entriesOf(path, { recursive, withFileTypes, encoding } = {}, given = p
     // A link to a directory above it ends where the system has followed enough links. Under load Linux counts some twice, and says so only here.
     try { entries = yield* list(directory, call); } catch (error) { if (inner && error.code === 'ELOOP') continue; throw error; }
     for (const { name, kind } of entries) {
-      const relative = inner ? `${inner}/${name}` : name;
+      const relative = inner ? system.native(`${inner}/${name}`) : name;
       out.push(withFileTypes ? new Dirent(encoded(name, encoding), !inner ? given : bytes ? Buffer.from(directory) : directory, kind) : encoded(relative, encoding));
       if (!recursive) continue;
       let deeper = kind === 2;
@@ -272,7 +272,7 @@ const functions = {
     }
     let first;
     for (const one of missing) {
-      try { yield [MKDIR_ONE, 'mkdir', one, String(mode)]; first ??= resolve(one); } catch (error) {
+      try { yield [MKDIR_ONE, 'mkdir', one, String(mode)]; first ??= toNamespacedPath(resolve(one)); } catch (error) {
         if (isRefusal(error)) throw error;
         // Another program may have been faster.
         if (error.code !== 'EEXIST' || (yield* kindOf(one, statOf)) !== 2) throw make(error.code, 'mkdir', path);

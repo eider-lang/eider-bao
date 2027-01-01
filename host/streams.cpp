@@ -217,7 +217,7 @@ bool turn(Stream& s)
         return true;
     }
     if (n < 0) {
-        s.last = std::string("\0\1", 2) + strerror(errno);
+        s.last = std::string("\0\1", 2) + errorText(errno);
         drop(s);
         return true;
     }

@@ -823,7 +823,7 @@ const process = {
   ref(one) { (one?.[Symbol.for('nodejs.ref')] ?? one?.[Symbol.for('node:ref')] ?? one?.ref)?.call(one); },
   unref(one) { (one?.[Symbol.for('nodejs.unref')] ?? one?.[Symbol.for('node:unref')] ?? one?.unref)?.call(one); },
   openStdin() { process.stdin.resume(); return process.stdin; },
-  _rawDebug(...args) { __bao_write(2, `${requireBuiltin('util').format(...args)}\n`); },
+  _rawDebug(...args) { __bao_write(2, `${requireBuiltin('util').format(...args)}${system.endOfLine}`); },
   setUncaughtExceptionCaptureCallback(fn) {
     if (fn !== null && typeof fn !== 'function') throw checks.invalidType('fn', ['Function', 'null'], fn);
     if (fn && capture) throw checks.make(Error, 'ERR_UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET', '`process.setupUncaughtExceptionCapture()` was called while a capture callback was already active');

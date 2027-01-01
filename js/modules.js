@@ -99,7 +99,7 @@ const isBuiltinName = (request) => {
   return true;
 };
 const extensionOf = (path) => {
-  const name = path.slice(path.lastIndexOf('/') + 1);
+  const name = path.slice(lastSeparator(path) + 1);
   for (let at = name.indexOf('.', 1); at > 0; at = name.indexOf('.', at + 1)) if (Module._extensions[name.slice(at)]) return name.slice(at);
   return '.js';
 };
@@ -317,7 +317,7 @@ Object.assign(Module, {
   _nodeModulePaths: (from) => [...pathsAbove(requireBuiltin('path').resolve(from))],
   _initPaths() {
     const { resolve } = requireBuiltin('path'), { [system.home]: home, NODE_PATH } = process.env, { delimiter } = requireBuiltin('path');
-    modulePaths = [...(NODE_PATH ?? '').split(delimiter).filter(Boolean), ...(home ? [resolve(home, '.node_modules'), resolve(home, '.node_libraries')] : []), resolve(process.execPath, '../../lib/node')];
+    modulePaths = [...(NODE_PATH ?? '').split(delimiter).filter(Boolean), ...(home ? [resolve(home, '.node_modules'), resolve(home, '.node_libraries')] : []), resolve(process.execPath, process.platform === 'win32' ? '../lib/node' : '../../lib/node')];
     Module.globalPaths = [...modulePaths];
   },
   _preloadModules(requests) {

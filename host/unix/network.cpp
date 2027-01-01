@@ -20,6 +20,7 @@ void neverBlock(int fd)
     quiet(fd);
 }
 
+std::string errorText(int number) { return strerror(number); }
 const bool shortReadIsAll = true;
 int64_t receiveSome(int socket, void* out, size_t most)
 {

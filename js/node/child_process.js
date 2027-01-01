@@ -54,6 +54,7 @@ const normalize = (file, args, options) => {
   if (given(uid)) check.int32(uid, 'options.uid');
   if (given(gid)) check.int32(gid, 'options.gid');
   if (given(shell) && typeof shell !== 'boolean' && typeof shell !== 'string') throw check.invalidType('options.shell', ['boolean', 'string'], shell);
+  if (process.platform === 'win32' && (given(uid) || given(gid))) throw errno.failure(-system.errors.ENOTSUP, `spawn ${file}`);
   checkName(argv0);
   if (given(windowsHide)) check.boolean(windowsHide, 'options.windowsHide');
   if (given(windowsVerbatimArguments)) check.boolean(windowsVerbatimArguments, 'options.windowsVerbatimArguments');
@@ -64,7 +65,7 @@ const normalize = (file, args, options) => {
       warned = true;
       process.emitWarning('Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.', 'DeprecationWarning', 'DEP0190');
     }
-    ({ file, args, env: more } = system.shell(args.length ? `${file} ${args.join(' ')}` : file, typeof shell === 'string' ? shell : undefined, options.env || process.env));
+    ({ file, args, env: more } = system.shell(args.length ? `${file} ${args.join(' ')}` : file, typeof shell === 'string' ? shell : undefined, options.env || process.env, cwd));
   }
   args.unshift(typeof argv0 === 'string' ? argv0 : file);
   let env = options.env || process.env;

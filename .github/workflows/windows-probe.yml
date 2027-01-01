@@ -10,13 +10,13 @@ permissions:
 jobs:
   probe:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 5
     defaults:
       run:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: '53065913286'
+      RUN: '53067351390'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: gh run download "$RUN" -n bao-windows -D build && BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh --fetch
@@ -43,16 +43,16 @@ jobs:
           }, 5000).unref();
           setInterval(() => {}, 1e6).unref();
           J
-          for t in http2-zero-length-header http2-server-shutdown-redundant http-server-request-timeout-keepalive net-child-process-connect-reset dns-setserver-when-querying net-socket-reset-send http2-pipe; do
+          for t in http2-pipe dns-setserver-when-querying child-process-stdio-big-write-end; do
             echo "::group::$t"; timeout -s KILL 9 "$bao" -r ./trace.cjs test/parallel/test-$t.js > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | head -60; echo "::endgroup::"
           done
-          for t in util-getcallsites-preparestacktrace module-multi-extensions fs-constants fs-mkdir process-raw-debug child-process-exec-maxbuf child-process-exec-cwd runner-snapshot-file-tests child-process-stdio-big-write-end stdin-pipe-large bench-cli-lifecycle fs-cp-sync-verbatim-dir-symlinks-with-filter; do
-            echo "::group::$t"; f=test/parallel/test-$t.js; [ -f $f ] || f=test/parallel/test-$t.mjs; timeout -s KILL 9 "$bao" $f > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | head -60; echo "::endgroup::"
+          for t in util-getcallsites-preparestacktrace runner-snapshot-file-tests bench-cli-lifecycle runner-entry-file; do
+            echo "::group::$t"; f=test/parallel/test-$t.js; [ -f $f ] || f=test/parallel/test-$t.mjs; timeout -s KILL 9 "$bao" $f > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | grep -v "✔" | head -70; echo "::endgroup::"
           done
           echo "::group::tool"; mkdir -p "$RUNNER_TEMP/p/tool/bin"; cd "$RUNNER_TEMP/p"
           echo '{ "name": "tool", "version": "1.0.0", "bin": "bin/tool.js" }' > tool/package.json
           printf '#!/usr/bin/env node\nconsole.log("tool", process.argv.slice(2).join("|"));\n' > tool/bin/tool.js
           echo '{ "name": "tried", "dependencies": { "tool": "file:./tool" }, "scripts": { "tell": "tool x" } }' > package.json
-          "$bao" install; echo "code $?"; cmd //c "dir /a node_modules & dir /a node_modules\\.bin & type node_modules\\tool\\package.json"; cat bao.lock* package-lock.json 2>/dev/null | head -30
+          timeout 30 "$bao" install; echo "code $?"; cmd //c "dir /a node_modules & dir /a node_modules\\.bin & type node_modules\\tool\\package.json"; cat bao.lock* package-lock.json 2>/dev/null | head -30
           "$bao" -e 'for (const p of ["node_modules/tool", "node_modules/tool/bin/tool.js"]) { try { console.log(fs.readlinkSync(p)) } catch (e) { console.log(e.message) } try { console.log(fs.statSync(p).isDirectory(), fs.realpathSync(p)) } catch (e) { console.log(e.message) } }'
           echo "::endgroup::"

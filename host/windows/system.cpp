@@ -41,6 +41,7 @@ int64_t ec_poll_wait(int32_t, int32_t, int64_t);
 int64_t ec_waker_new(void);
 int64_t ec_waker_wake(int32_t);
 int64_t ec_kill(int32_t, int32_t);
+void ec_errstr(int64_t);
 int64_t ec_term_size(int32_t);
 int64_t ec_term_raw(int32_t, int64_t);
 void ec_term_end(int64_t);
@@ -351,10 +352,17 @@ static int64_t soFar(int64_t n)
     errno = static_cast<int>(-n);
     return errno == EAGAIN || errno == EWOULDBLOCK ? kLater : kFailed;
 }
+std::string errorText(int number)
+{
+    ec_errstr(-static_cast<int64_t>(number));
+    return taken();
+}
 const bool shortReadIsAll = false;
 int64_t receiveSome(int socket, void* out, size_t most)
 {
     int64_t n = soFar(ec_sock_recv(socket, static_cast<int64_t>(most), 0));
+    if (n == kFailed && errno == ECONNABORTED)
+        errno = ECONNRESET; // which other systems say when the other side wanted no more
     if (n > 0)
         ec_out_copy(static_cast<uint8_t*>(out), static_cast<uint64_t>(n), 0);
     return n;
