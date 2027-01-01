@@ -29,8 +29,8 @@ at=$(mktemp -d); cd "$at" || exit 1
 echo '{ "name": "tried", "version": "1.2.3", "scripts": { "pretell": "echo before", "tell": "echo %npm_package_name% %npm_lifecycle_event%", "node": "node tell.js", "bad": "exit 3" } }' > package.json
 [ -n "${OS:-}" ] || sed -i 's/%npm_package_name% %npm_lifecycle_event%/$npm_package_name $npm_lifecycle_event/' package.json
 echo 'console.log(JSON.stringify(process.argv.slice(2)), process.env.npm_package_version)' > tell.js
-ran() { timeout 30 "$bao" "$@" 2> /dev/null | tr -d '\r' | sed 's/ *$//'; }
-same() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $3"; bad=1; fi; }
+ran() { timeout 30 "$bao" "$@" 2> said | tr -d '\r' | sed 's/ *$//'; }
+same() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $3"; cat said; bad=1; fi; }
 same 'bao run tell' $'before\ntried tell' "$(ran run tell)"
 same 'bao run node, with arguments' '["a b","c"] 1.2.3' "$(ran run node 'a b' c)"
 same 'bao --run node' '["a b"] undefined' "$(ran --run node -- 'a b')"
@@ -39,6 +39,7 @@ mkdir -p tool/bin; echo '{ "name": "tool", "version": "1.0.0", "bin": "bin/tool.
 printf '#!/usr/bin/env node\nconsole.log("tool", process.argv.slice(2).join("|"));\n' > tool/bin/tool.js
 echo '{ "name": "tried", "dependencies": { "tool": "file:./tool" }, "scripts": { "tell": "tool x" } }' > package.json
 timeout 60 "$bao" install > log 2>&1 || cat log
+head -c 300 node_modules/.bin/tool*
 same "a package's command" 'tool a b|c' "$(ran run tool 'a b' c)"
 same "a package's command in a script" 'tool x|y' "$(ran run tell y)"
 echo 'console.log("first"); setInterval(() => {}, 1000)' > watched.js
