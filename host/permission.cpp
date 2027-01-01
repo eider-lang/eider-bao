@@ -344,6 +344,7 @@ struct Need {
     std::string on;
     bool all = false;
     How how = Reach;
+    bool asGiven = false; // whether the error names the path as it was given, as Node's does for some functions
 };
 
 std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const std::string& data)
@@ -352,9 +353,11 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
     auto writes = [](const std::string& p) { return Need { FileWrite, p }; };
     // The numbers are those of core/files.ei and host/files.cpp.
     switch (operation) {
-    case 1: case 4: case 5: case 6: case 11: case 14: case 15: // read, stat, lstat, list, realpath, a part
-    case 24: case 25: case 29: case 33: case 40: case 56: case 50: // stat, lstat, readlink, access, statfs, list, chdir
+    case 1: case 4: case 5: case 6: case 14: case 15: // read, stat, lstat, list, a part
+    case 24: case 25: case 29: case 33: case 40: case 56: // stat, lstat, readlink, access, statfs, list
         return { reads(path) };
+    case 11: case 50: // realpath, chdir
+        return { { FileRead, path, false, Reach, true } };
     case 2: case 3: case 7: case 8: case 13: // write, append, mkdir, remove, chmod
     case 30: case 32: case 34: case 35: case 36: case 37: case 42: case 44: // utimes, chown, truncate, mkdir, rmdir, unlink, lutimes, lchown
         return { writes(path) };
@@ -366,7 +369,7 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
         return { reads(path), writes(data.substr(std::min<size_t>(1, data.size()))) };
     case 31: // link: what may be written through it must be allowed to be written
         return { reads(path), writes(path), writes(data) };
-    case 12: // symlink: it could lead anywhere
+    case 12: case 70: // symlink, and that of Windows: it could lead anywhere
         return { { kFileSystem, "", true } };
     case 39: // fchmod, and with a path lchmod
         if (!path.empty())
@@ -375,7 +378,7 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
     case 28: case 38: case 41: case 45: // fsync, futimes, fchmod, fdatasync, fchown: a descriptor for reading would do
         return { { FileWrite, "", true } };
     case 43: // mkdtemp
-        return { writes(path + "XXXXXX") };
+        return { { FileWrite, path + "XXXXXX", false, Reach, true } };
     case 57: // mkstemp
         return { reads(path + "XXXXXX"), writes(path + "XXXXXX") };
     case 20: { // open
@@ -383,7 +386,11 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
         std::vector<Need> needs;
         if ((flags & O_ACCMODE) != O_WRONLY)
             needs.push_back(reads(path));
-        if ((flags & O_ACCMODE) != O_RDONLY || flags & (O_CREAT | O_TRUNC | O_APPEND))
+        int writing = O_CREAT | O_TRUNC | O_APPEND;
+#ifdef O_TEMPORARY
+        writing |= O_TEMPORARY; // deletes it at the end
+#endif
+        if ((flags & O_ACCMODE) != O_RDONLY || flags & writing)
             needs.push_back(writes(path));
         return needs;
     }
@@ -403,8 +410,11 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
     }
     case 60: case 61: // names of the network
         return { { Net, path, false, LookUp } };
+    case 21: case 22: case 23: case 26: case 27: // close, read, write, fstat, ftruncate: of what is open already
+    case 47: case 48: case 49: case 53: case 54: case 55: case 59: case 62: case 103: // messages, descriptors, a port, a pair of sockets, priority, compression, holding, a program's end
+        return { };
     }
-    return { };
+    return { { kFileSystem, "", true } }; // one that nobody thought of here
 }
 
 // The rule that would allow a target, or nothing. Whoever listens on port 0 gets any.
@@ -446,7 +456,7 @@ JSObject* refusal(JSGlobalObject* globalObject, const Need& need)
     error->putDirect(vm, Identifier::fromString(vm, "code"_s), jsNontrivialString(vm, "ERR_ACCESS_DENIED"_s));
     if (!need.all) {
         error->putDirect(vm, Identifier::fromString(vm, "permission"_s), jsNontrivialString(vm, scope.name));
-        error->putDirect(vm, Identifier::fromString(vm, "resource"_s), jsString(vm, textOf(need.scope <= FileWrite ? namespacedPath(need.on) : need.on)));
+        error->putDirect(vm, Identifier::fromString(vm, "resource"_s), jsString(vm, textOf(need.scope <= FileWrite && !need.asGiven ? namespacedPath(need.on) : need.on)));
     }
     return error;
 }
@@ -670,7 +680,7 @@ void beginPermissions() { begun = true; }
 // __bao_permission(0): 0 without the model, 1 with it, 2 if it only tells
 // __bao_permission(1, scope, reference): whether that is allowed
 // __bao_permission(2, scope, reference): takes it back, for good
-// __bao_permission(3, scope, resource): throws if it is not allowed
+// __bao_permission(3, scope, resource, as given): throws if it is not allowed
 // __bao_permission(4, tell): `tell(scope, resource)` hears of what is not allowed
 // __bao_permission(5): from now on it holds
 // __bao_permission(7, target): the error, if a connection was refused for the address that a name led to
@@ -751,7 +761,7 @@ JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* c
         }
         return JSValue::encode(jsUndefined());
     }
-    JSObject* error = restricted() ? check(globalObject, { scope, on, false, LookUp }) : nullptr;
+    JSObject* error = restricted() ? check(globalObject, { scope, on, false, LookUp, callFrame->argument(3).isTrue() }) : nullptr;
     RETURN_IF_EXCEPTION(throwScope, { });
     if (error)
         throwException(globalObject, throwScope, error);

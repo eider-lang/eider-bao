@@ -91,7 +91,7 @@ END
 echo secret > "$tmp/secret"
 denied=$(printf '%s ERR_ACCESS_DENIED %s\n' read FileSystemRead write FileSystemWrite copy FileSystemRead spawn ChildProcess spawnSync ChildProcess serve Net fetch Net Worker WorkerThreads native FileSystemRead)
 check "--permission" "$denied" "$("$bao" --permission "$tmp/denied.mjs" 2>&1)"
-check "--permission: node:os" "true true true" "$("$bao" --permission -p "const os = require('os'); [os.hostname(), os.totalmem(), os.cpus().length].map(Boolean).join(' ')" 2>&1)"
+check "--permission: node:os, node:zlib" "true true true" "$("$bao" --permission -e "const os = require('os'), zlib = require('zlib'); zlib.gzip('a', (e, z) => zlib.gunzip(z, (e, a) => console.log([os.hostname(), os.totalmem() && os.cpus().length, String(a) === 'a'].map(Boolean).join(' '))))" 2>&1)"
 check "--allow-fs-read" "read allowed" "$("$bao" --permission --allow-fs-read="$tmp/" "$tmp/denied.mjs" 2>&1 | head -1)"
 # Only some of the network: by name, by address, for one port, and no way to the machine's own network by a name
 # that only `*` allows, which is the machine's own here.

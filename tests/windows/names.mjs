@@ -37,6 +37,11 @@ if (!process.env.BaoAt) {
     for (const name of [secret.toUpperCase(), raw(secret), raw(`${at}\\Open Folder\\..\\secret\\file.txt`), `${secret}::$DATA`, `${open}:stream`, `\\\\.\\${secret}`, '\\\\?\\GLOBALROOT' + secret.slice(2),
       `\\\\localhost\\${secret[0]}$${secret.slice(2)}`, `${secret[0]}:${path.relative(process.cwd(), secret)}`]) reads(name, false);
   }
+  for (const type of ['junction', 'dir', undefined]) {
+    let code = 'made';
+    try { fs.symlinkSync(path.join(at, 'secret'), path.join(at, 'Open Folder', 'link'), type); } catch (e) { code = e.code; }
+    if (code !== 'ERR_ACCESS_DENIED') wrong.push(`a link, ${type}: ${code}`);
+  }
   // Another program may listen there, and the name leads to an address that no rule has.
   const code = await new Promise((done) => net.connect(2, '127.0.0.1').on('error', (e) => done(e.code)).on('connect', () => done('connected')));
   if (code !== 'ERR_ACCESS_DENIED') wrong.push(`net: ${code}`);
