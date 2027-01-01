@@ -489,7 +489,7 @@ void record(const Need& need)
     } else if (need.all || need.scope > FileWrite && need.scope != Net)
         record(static_cast<char>('0' + need.scope), "");
     else if (need.scope <= FileWrite) {
-        std::string path = plainPath(need.on);
+        std::string path = cleanPath(need.on);
         if (need.on.ends_with("XXXXXX")) // mkdtemp and mkstemp: another name each time
             path.replace(path.size() - 6, 6, "*");
         record(static_cast<char>('0' + need.scope), path);

@@ -130,7 +130,7 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 - **On Linux** it needs glibc, so Alpine and other systems with musl do not work. Intel Macs and Windows on ARM are not supported.
 - **On Windows**, `child_process.fork`, `node:cluster` and named pipes do not work yet.
 - **On macOS and Windows**, the kernel does not enforce permissions; bao itself does.
-- **Types are not checked**, only removed.
+- **Types are not checked** when a program runs, only removed; `bao check` checks them.
 - **Native addons** load if they use only Node-API, as most do. Those that use V8 or libuv themselves do not.
 - **`bao build` has no CSS** yet.
 - **An executable** from `--compile` is about 80 MB on x86-64. Read [NOTICE.md](NOTICE.md) before you give one to others.

@@ -66,6 +66,7 @@ std::string namespacedPath(const std::string& path) { return path; }
 
 // The absolute path without `.`, `..`, and slashes that are too many. Links stay: as in Node, one that is there
 // already is followed wherever it leads.
+std::string cleanPath(std::string_view path) { return plainPath(path); }
 std::string plainPath(std::string_view path)
 {
     std::string from;

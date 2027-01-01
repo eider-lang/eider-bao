@@ -220,7 +220,7 @@ std::string namespacedPath(const std::string& path)
 // A file has one name here whatever the letters' case, the slashes, `\\?\` before it, short names (`PROGRA~1`), or
 // dots and spaces that the system drops. What could be a file by another way (streams, devices) gets a name that no
 // rule for a file has.
-std::string plainPath(std::string_view path)
+std::string cleanPath(std::string_view path)
 {
     std::wstring from = wide(path);
     std::replace(from.begin(), from.end(), L'/', L'\\');
@@ -248,9 +248,17 @@ std::string plainPath(std::string_view path)
         }
     while (full.size() > 3 && full.ends_with(L'\\'))
         full.pop_back();
+    return slashed(text(full));
+}
+std::string plainPath(std::string_view path)
+{
+    std::string clean = cleanPath(path);
+    if (clean.starts_with('\x01'))
+        return clean;
+    std::wstring full = wide(clean);
     std::wstring same(full.size(), L'\0');
     LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, full.data(), static_cast<int>(full.size()), same.data(), static_cast<int>(same.size()), nullptr, nullptr, 0);
-    return slashed(text(same));
+    return text(same);
 }
 
 bool isAbsolute(std::string_view path)
