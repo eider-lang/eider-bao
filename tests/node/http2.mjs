@@ -105,6 +105,8 @@ const start = async (server) => { server.listen(0); await once(server, 'listenin
 // The requests and responses of node:http
 {
   const server = http2.createServer((request, response) => {
+    // The text of an answer to HEAD goes nowhere, and the stream is over when the connection is not.
+    if (request.method === 'HEAD') return void (response.writeHead(200), response.end('nothing', () => console.log('answered')), response.stream.on('close', () => heads()));
     if (request.url === '/late') return void setTimeout(() => response.end('later'), 10);
     response.setHeader('X-Method', request.method);
     response.setTrailer('x-end', 'yes');
@@ -112,6 +114,9 @@ const start = async (server) => { server.listen(0); await once(server, 'listenin
     request.pipe(response);
   });
   const port = await start(server), client = http2.connect(`http://localhost:${port}`);
+  let heads;
+  const headed = new Promise((resolve) => { heads = resolve; });
+  console.log((await ask(client, { ':path': '/', ':method': 'HEAD' })).status, await headed, client.closed);
   const answer = await ask(client, { ':path': '/', ':method': 'PUT' }, 'something');
   console.log(answer.status, answer.headers['x-method'], answer.headers.a, String(answer.body), answer.trailers['x-end']);
   console.log(String((await ask(client, { ':path': '/late' })).body));
@@ -122,6 +127,28 @@ const start = async (server) => { server.listen(0); await once(server, 'listenin
   console.log((await once(client, 'error'))[0].message);
   server.close();
   await once(server, 'close');
+}
+
+// What has come can still be read when the connection is gone: a request, and an answer. (Node drops the answer, and does not close the request.)
+{
+  const slowly = async (stream, gone) => { let all = 0; stream.pause(); await gone; for await (const piece of stream) all += piece.length; return all; };
+  for (const reader of ['server', 'client']) {
+    let read;
+    const server = http2.createServer(), ends = [], sockets = [];
+    server.on('connection', (socket) => { sockets.push(socket); ends.push(once(socket, 'close')); });
+    server.on('stream', (stream) => {
+      stream.respond();
+      stream.end(reader === 'client' ? Buffer.alloc(45000) : '');
+      if (reader === 'server') read = slowly(stream, ends[0]);
+      else stream.resume().on('close', () => setTimeout(() => sockets[0].destroy(), 20));
+    });
+    const client = http2.connect(`http://localhost:${await start(server)}`), request = client.request({ ':method': 'POST' });
+    request.end(reader === 'server' ? Buffer.alloc(45000) : '');
+    if (reader === 'client') read = slowly(request, once(client, 'close'));
+    else { request.resume(); await once(request, 'close'); client.close(); await ends[0]; }
+    console.log(reader, await read);
+    server.close();
+  }
 }
 
 // Settings as bytes

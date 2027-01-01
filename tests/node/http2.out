@@ -26,9 +26,13 @@ data for no stream ERR_HTTP2_ERROR
 an even stream ERR_HTTP2_ERROR
 bad header block ERR_HTTP2_ERROR
 settings of five bytes ERR_HTTP2_ERROR
+answered
+200 undefined false
 202 PUT b something yes
 later
 AbortError
 enough
+server 45000
+client 45000
 000200000000000500004e20 { maxFrameSize: 20000 }
 ERR_HTTP2_INVALID_SETTING_VALUE Invalid value for setting "maxFrameSize": 1

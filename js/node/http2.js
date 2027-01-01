@@ -453,12 +453,15 @@ const gone = (stream, code, reset = false) => {
   const s = stream[$];
   if (s.gone) return;
   s.gone = true;
+  if (reset || code !== NO_ERROR) s.refused = true;
   process.nextTick(() => within(stream, () => {
     if (stream.destroyed) return;
     const ours = s.closed;
     if (!ours) closeStream(stream, code, NEVER);
     const over = () => { if (reset) stream.destroy(); else whenWritten(stream, code); };
     if (stream._readableState.endEmitted) return void over();
+    // No end is told after an error, such as that of a text for an answer that has none (HEAD).
+    if (stream.errored) return void stream.destroy();
     if (code !== NO_ERROR) { // one that this side closed still ends for its reader
       if (!ours) return void stream.destroy();
       stream.read(0);
@@ -1029,7 +1032,7 @@ class Http2Session extends EventEmitter {
     socket.on('close', () => {
       if (own.gone) return;
       const error = own.connecting && !own.destroyed ? check.make(Error, 'ERR_SOCKET_CLOSED', 'Socket is closed') : undefined;
-      for (const stream of [...own.streams.values(), ...own.pending]) stream.close(CANCEL);
+      for (const stream of [...own.streams.values(), ...own.pending]) if (!isWhole(stream)) stream.close(CANCEL);
       own.lost = !own.destroyed;
       this.close();
       closeSession(this, NO_ERROR, error);
@@ -1183,6 +1186,8 @@ const maybeDone = (session) => {
   if (own.destroyed || !own.closed || own.streams.size || own.pending.size || own.out.length || own.ready.size) return;
   session.destroy();
 };
+// Both sides have said everything, and only the program has not read it all yet. It still can when the connection is gone.
+const isWhole = (stream) => { const s = stream[$]; return s.gone && s.localEnd && s.remoteEnd && !s.reset && !s.refused && stream._writableState.ending && !stream.errored && !stream.destroyed; };
 const closeSession = (session, code, error) => {
   const own = session[$], { socket } = own;
   if (own.destroyed) return;
@@ -1195,6 +1200,7 @@ const closeSession = (session, code, error) => {
   if (error) cancel.cause = error;
   for (const stream of [...own.pending]) stream.destroy(cancel);
   for (const stream of [...own.streams.values()]) {
+    if (own.lost && !error && isWhole(stream)) { heard(stream[$]); continue; }
     if (own.type === SERVER && !stream[$].announced) process.nextTick(() => stream.destroy(error)); // once the program knows it
     else stream.destroy(error);
   }
