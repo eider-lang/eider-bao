@@ -22,7 +22,7 @@ try hello tests/windows/hello.ts
 try "$(cygpath -w "$PWD" 2>/dev/null || pwd)" -p 'process.cwd()'
 try true -p 'const at = require("path").join(os.tmpdir(), "bao-try"); fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at); fs.writeFileSync(at + "/a", "text"); fs.appendFileSync(at + "/a", "more"); fs.renameSync(at + "/a", at + "/b"); fs.cpSync(at + "/b", at + "/c"); const all = fs.readdirSync(at) + fs.readFileSync(at + "/c", "utf8") + fs.statSync(at + "/b").size; fs.rmSync(at, { recursive: true }); all === "b,ctextmore8" && !fs.existsSync(at)'
 try true -p 'os.homedir().length > 3 && os.userInfo().username.length > 0 && path.isAbsolute(os.homedir())'
-try 'true true' -p 'const { execSync, spawnSync } = require("child_process"); process.env.BaoTry = "a b"; `${execSync("echo %BaoTry%x \"q\"").length > 2} ${spawnSync(process.execPath, ["-p", "process.env.BaoTry"]).stdout.toString().trim() === "a b"}`'
+try 'true true' -p 'const { execSync, spawnSync } = require("child_process"); process.env.BaoTry = "a b"; `${process.platform !== "win32" || execSync("echo %BaoTry%x%nothing%").toString().trim() === "a bx%nothing%"} ${spawnSync(process.execPath, ["-p", "process.env.BaoTry"]).stdout.toString().trim() === "a b"}`'
 # package.json's scripts, and --watch
 at=$(mktemp -d); cd "$at" || exit 1
 echo '{ "name": "tried", "version": "1.2.3", "scripts": { "pretell": "echo before", "tell": "echo %npm_package_name% %npm_lifecycle_event%", "node": "node tell.js", "bad": "exit 3" } }' > package.json
@@ -39,5 +39,5 @@ timeout 30 "$bao" --watch watched.js > log 2>&1 & watcher=$!
 seen() { for _ in $(seq 100); do grep -q "$1" log && return; sleep 0.1; done; }
 seen first; echo 'console.log("second")' > watched.js; seen 'the program ended'
 same 'bao --watch' 'first (bao) changed second (bao) the program ended; waiting for changes' "$(sed 's/(bao).*changed/(bao) changed/' log | tr -d '\r' | paste -sd' ')"
-kill $watcher; cd / && rm -rf "$at"
+kill $watcher; wait $watcher; cd / && rm -rf "$at" || true
 exit $bad

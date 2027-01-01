@@ -2,14 +2,23 @@
 const SIGNALS = { __proto__: null, SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGILL: 4, SIGABRT: 22, SIGFPE: 8, SIGKILL: 9, SIGSEGV: 11, SIGTERM: 15, SIGBREAK: 21, SIGWINCH: 28 };
 // How a file is opened.
 const OPENING = { O_CREAT: 256, O_EXCL: 1024, O_TRUNC: 512, O_APPEND: 8 };
+// A command with its %NAME% replaced, which cmd.exe does not do in what comes from a variable. A name that no variable has stays.
+const filled = (command, env) => {
+  let out = '', at = 0;
+  for (let from, to; (from = command.indexOf('%', at)) >= 0 && (to = command.indexOf('%', from + 1)) >= 0;) {
+    const name = command.slice(from + 1, to), value = name && env[system.variable(env, name)];
+    [out, at] = value === undefined || !name ? [out + command.slice(at, from + 1), from + 1] : [out + command.slice(at, from) + value, to + 1];
+  }
+  return out + command.slice(at);
+};
 const system = {
   // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
   absolute: /^(?:[a-z]:)?[/\\]/i, native: (path) => path.replaceAll('/', '\\'),
   // The program and its arguments that run a command, and variables that it needs. cmd.exe reads its command line in a way of its
   // own, so it gets the command in a variable, which it puts in place before it reads the line.
-  shell(command, given) {
+  shell(command, given, env) {
     const file = given || process.env.comspec || 'cmd.exe';
-    return /^(?:.*[/\\])?cmd(?:\.exe)?$/i.test(file) ? { file, args: ['/d', '/s', '/c', '%BAO_COMMAND%'], env: { BAO_COMMAND: command } } : { file, args: ['-c', command] };
+    return /^(?:.*[/\\])?cmd(?:\.exe)?$/i.test(file) ? { file, args: ['/d', '/s', '/c', '%BAO_COMMAND%'], env: { BAO_COMMAND: filled(command, env) } } : { file, args: ['-c', command] };
   },
   // What a variable is called that may be written in other letters.
   variable: (all, name) => { if (typeof name !== 'string' || Object.hasOwn(all, name)) return name; const plain = name.toUpperCase(); return Object.keys(all).find((one) => one.toUpperCase() === plain) ?? name; },

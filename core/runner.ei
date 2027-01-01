@@ -62,6 +62,11 @@ type Changes = { all: List[child.Var] }
 
 impl Changes {
     fn set(inout self, name: str, value: List[u8]) { self.all.push(child.Var(b(name), value)) }
+    fn get(self, name: List[u8]) -> Option[List[u8]] uses io {
+        let mut value = env.get(name)
+        for one in self.all { if bytes.eq(one.name, name) { value = Some(one.value) } }
+        value
+    }
     fn usual(inout self, name: str, value: List[u8]) uses io { if env.get(b(name)).is_none() { self.set(name, value) } }
 }
 
@@ -135,11 +140,43 @@ fn with_arguments(command: List[u8], arguments: List[List[u8]]) -> List[u8] {
 
 // ---- Running
 
+/// The command with its `%NAME%` replaced, which cmd.exe does not do in what comes from a variable. As there, a name that
+/// no variable has stays as it is.
+fn filled(command: List[u8], changes: Changes) -> List[u8] uses io {
+    let mut out: List[u8] = List.new()
+    let mut at: usize = 0
+    while true {
+        let from = match bytes.find_byte(command, 37, at) {
+            Some(i) => i
+            None => { break }
+        }
+        let to = match bytes.find_byte(command, 37, from + 1) {
+            Some(i) => i
+            None => { break }
+        }
+        let name = bytes.slice(command, from + 1, to)
+        bytes.append(inout out, bytes.slice(command, at, from))
+        let known = if name.len() > 0 { changes.get(name) } else { None }
+        match known {
+            Some(value) => {
+                bytes.append(inout out, value)
+                at = to + 1
+            }
+            None => { // the second % may begin a name
+                out.push(37)
+                at = from + 1
+            }
+        }
+    }
+    bytes.append(inout out, bytes.slice(command, at, command.len()))
+    out
+}
+
 /// The program and its arguments that run a command. cmd.exe reads its command line in a way of its own, so it gets the
 /// command in a variable, which it puts in place before it reads the line.
 fn shell(command: List[u8], inout changes: Changes) -> List[List[u8]] uses io {
     if system.here().sh { return List[b("/bin/sh"), b("-c"), command] }
-    changes.set("BAO_COMMAND", command)
+    changes.set("BAO_COMMAND", filled(command, changes))
     List[env.get(b("ComSpec")).unwrap_or(b("cmd.exe")), b("/d"), b("/s"), b("/c"), b("%BAO_COMMAND%")]
 }
 

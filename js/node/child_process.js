@@ -64,7 +64,7 @@ const normalize = (file, args, options) => {
       warned = true;
       process.emitWarning('Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.', 'DeprecationWarning', 'DEP0190');
     }
-    ({ file, args, env: more } = system.shell(args.length ? `${file} ${args.join(' ')}` : file, typeof shell === 'string' ? shell : undefined));
+    ({ file, args, env: more } = system.shell(args.length ? `${file} ${args.join(' ')}` : file, typeof shell === 'string' ? shell : undefined, options.env || process.env));
   }
   args.unshift(typeof argv0 === 'string' ? argv0 : file);
   let env = options.env || process.env;
