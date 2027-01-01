@@ -22,7 +22,8 @@ const system = {
   },
   // What a variable is called that may be written in other letters.
   variable: (all, name) => { if (typeof name !== 'string' || Object.hasOwn(all, name)) return name; const plain = name.toUpperCase(); return Object.keys(all).find((one) => one.toUpperCase() === plain) ?? name; },
-  home: 'USERPROFILE', temporary: () => (process.env.TEMP || process.env.TMP || `${process.env.SystemRoot || process.env.windir}\\temp`).replace(/(?<!:)[/\\]$/, ''),
+  home: 'USERPROFILE', temporary: () => (process.env.TEMP || process.env.TMP || `${process.env.SystemRoot || process.env.windir}\\temp`).replace(/(?<!:)\\$/, ''),
+  endOfLine: '\r\n', nowhere: '\\\\.\\nul', pieceSize: 16384, // how much a stream holds
   type: 'Windows_NT', trees: true, // watching a directory tells of all that is in it
   machines: { x64: 'x86_64', arm64: 'arm64' }, browser: () => 'Win32',
   // The numbers that differ from those of Linux, which all of bao knows: those of its C library.

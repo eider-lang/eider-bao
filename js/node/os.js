@@ -37,7 +37,7 @@ const networkInterfaces = () => {
 const homedir = () => process.env[system.home] || userInfo().homedir;
 const userInfo = (options) => {
   const text = options?.encoding === 'buffer' ? (value) => (value === null ? null : Buffer.from(value)) : (value) => value;
-  const uid = Number(/^Uid:\s+(\d+)/m.exec(read('/proc/self/status'))?.[1] ?? 0);
+  const uid = process.platform === 'win32' ? -1 : Number(/^Uid:\s+(\d+)/m.exec(read('/proc/self/status'))?.[1] ?? 0);
   const entry = __bao_system('user')?.split(':');
   return { uid, gid: Number(entry?.[3] ?? uid), username: text(entry?.[0] ?? process.env.USER ?? String(uid)), homedir: text(entry?.[5].replace('\x01', ':') ?? process.env[system.home] ?? '/'), shell: text(entry?.[6] ?? null) };
 };
@@ -64,7 +64,7 @@ module.exports = {
   totalmem: () => memory('MemTotal'), freemem: () => memory('MemAvailable'), availableParallelism: () => cpus().length || 1, cpus,
   tmpdir: system.temporary, homedir, userInfo, networkInterfaces,
 };
-for (const [name, value] of [['EOL', '\n'], ['devNull', '/dev/null'], ['constants', module.exports.constants]]) Object.defineProperty(module.exports, name, { value, enumerable: true, configurable: true, writable: false });
+for (const [name, value] of [['EOL', system.endOfLine], ['devNull', system.nowhere], ['constants', module.exports.constants]]) Object.defineProperty(module.exports, name, { value, enumerable: true, configurable: true, writable: false });
 // `${os.hostname}` is the name, too.
 for (const name of ['arch', 'availableParallelism', 'endianness', 'freemem', 'homedir', 'hostname', 'machine', 'platform', 'release', 'tmpdir', 'totalmem', 'type', 'uptime', 'version']) {
   Object.defineProperty(module.exports[name], Symbol.toPrimitive, { value: () => module.exports[name](), configurable: true });

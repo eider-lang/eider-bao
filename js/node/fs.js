@@ -262,8 +262,8 @@ const functions = {
     path = pathOf(path);
     if (!recursive) { yield [MKDIR_ONE, 'mkdir', path, String(mode)]; return undefined; }
     // `a/../b` needs an `a`, so the path stays as it is.
-    const missing = [], whole = path.replace(/(.)\/+$/, '$1');
-    for (let at = whole; ; at = at.includes('/') ? at.slice(0, at.lastIndexOf('/')) || '/' : '.') {
+    const missing = [], whole = process.platform === 'win32' ? path.replace(/(.)[/\\]+$/, '$1') : path.replace(/(.)\/+$/, '$1');
+    for (let at = whole; ; at = process.platform === 'win32' ? dirname(at) : at.includes('/') ? at.slice(0, at.lastIndexOf('/')) || '/' : '.') {
       let kind;
       try { kind = yield* kindOf(at, statOf); } catch (error) { throw isRefusal(error) ? error : make(error.code, 'mkdir', path); }
       if (kind === 1) throw make(at === whole ? 'EEXIST' : 'ENOTDIR', 'mkdir', path);
@@ -317,10 +317,10 @@ const functions = {
     path = pathOf(path);
     let real;
     try { real = text(yield [REALPATH, 'realpath', path]); } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (error.code !== 'ENOENT' || process.platform === 'win32') throw error;
       real = yield* realByHand(resolve(path), error);
     }
-    return encoded(real, encoding);
+    return encoded(system.native(real), encoding);
   },
   *symlink(target, path, type) {
     check.oneOf(type, 'type', ['dir', 'file', 'junction', null, undefined]);
@@ -328,7 +328,7 @@ const functions = {
     yield [SYMLINK, 'symlink', pathOf(path), target];
   },
   *chmod(path, mode) { path = pathOf(path); yield [CHMOD, 'chmod', path, String(modeOf(mode) & 0o7777)]; },
-  *mkdtemp(prefix, options) { const encoding = encodingOf(options); return encoded(yield* temporary(MKDTEMP, 'mkdtemp', templateOf(pathOf(prefix, 'prefix'))), encoding); },
+  *mkdtemp(prefix, options) { const encoding = encodingOf(options); return encoded(system.native(yield* temporary(MKDTEMP, 'mkdtemp', templateOf(pathOf(prefix, 'prefix')))), encoding); },
   *mkdtempDisposable(prefix, options) {
     const path = yield* functions.mkdtemp(prefix, options);
     return { path, whole: resolve(typeof path === 'string' && !encodingOf(options) ? path : text(Buffer.from(path, encodingOf(options)))) };
@@ -338,7 +338,7 @@ const functions = {
     const made = yield* temporary(MKSTEMP, 'mkstemp', templateOf(pathOf(prefix, 'prefix'))), space = made.indexOf(' ');
     return { path: encoded(made.slice(space + 1), encoding), fd: tracked(Number(made.slice(0, space))) };
   },
-  *readlink(path, options) { const encoding = encodingOf(options); return encoded(text(yield [READLINK, 'readlink', pathOf(path)]), encoding); },
+  *readlink(path, options) { const encoding = encodingOf(options); return encoded(system.native(text(yield [READLINK, 'readlink', pathOf(path)])), encoding); },
   *link(from, to) { yield [LINK, 'link', pathOf(from, 'existingPath'), pathOf(to, 'newPath')]; },
   *truncate(path, length) {
     length = Math.max(0, check.integer(length === undefined ? 0 : length, 'len'));

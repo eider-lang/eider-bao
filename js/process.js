@@ -714,7 +714,7 @@ const process = {
     try { __bao_file(50, directory); } catch (error) {
       if (isRefusal(error)) throw error;
       const number = Number(/^errno (\d+)$/.exec(error.message)?.[1]), [code, why] = { 2: ['ENOENT', 'no such file or directory'], 13: ['EACCES', 'permission denied'], 20: ['ENOTDIR', 'not a directory'], [errorNumber('ENAMETOOLONG', 36)]: ['ENAMETOOLONG', 'name too long'] }[number] ?? [`E${number}`, 'cannot change the directory'];
-      throw Object.assign(new Error(`${code}: ${why}, chdir ${currentFolder()} -> '${directory}'`), { errno: -number, code, syscall: 'chdir', path: currentFolder(), dest: directory });
+      throw Object.assign(new Error(`${code}: ${why}, chdir ${process.cwd()} -> '${directory}'`), { errno: -number, code, syscall: 'chdir', path: process.cwd(), dest: directory });
     }
   },
   loadEnvFile(path = '.env') {
@@ -881,6 +881,7 @@ const process = {
     });
   },
 };
+if (process.platform === 'win32') for (const name of ['getuid', 'geteuid', 'getgid', 'getegid', 'getgroups']) delete process[name];
 for (const [name, kind] of [['setuid', 'User'], ['seteuid', 'User'], ['setgid', 'Group'], ['setegid', 'Group'], ['setgroups', 'Group'], ['initgroups', 'Group']]) {
   if (internal.worker) break;
   const id = (value, what) => { if (typeof value === 'number') return checks.uint32(value, what); if (typeof value !== 'string') throw checks.invalidType(what, ['number', 'string'], value); return value; };
@@ -889,6 +890,7 @@ for (const [name, kind] of [['setuid', 'User'], ['seteuid', 'User'], ['setgid', 
     if (result < 0) throw checks.make(Error, 'ERR_UNKNOWN_CREDENTIAL', `${name === 'initgroups' && result === -1 ? 'User' : kind} identifier does not exist: ${ids[-result - 1]}`);
     if (result) { const error = systemError(result, name); error.message = error.message.replace(/: (.)(.*), \w+$/, (all, first, more) => `, ${first.toUpperCase()}${more}`); throw error; }
   };
+  if (process.platform === 'win32') break; // users have no numbers there
   process[name] = name === 'setgroups' ? (groups) => become(...checks.array(groups, 'groups').map((one, i) => id(one, `groups[${i}]`)))
     : name === 'initgroups' ? (user, extraGroup) => become(id(user, 'user'), id(extraGroup, 'extraGroup')) : (one) => become(id(one, 'id'));
 }

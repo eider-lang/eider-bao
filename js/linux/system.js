@@ -14,6 +14,7 @@ const system = {
   shell: (command, given) => ({ file: given || '/bin/sh', args: ['-c', command] }),
   variable: undefined, // names of variables are as they are written
   home: 'HOME', temporary: () => (process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp').replace(/(?!^)\/$/, ''),
+  endOfLine: '\n', nowhere: '/dev/null', pieceSize: 65536, // how much a stream holds
   type: 'Linux', trees: false, // watching a directory tells only of what is directly in it
   machines: { x64: 'x86_64', arm64: 'aarch64' }, browser: (arch) => `Linux ${arch === 'x64' ? 'x86_64' : arch}`,
   errors: { __proto__: null }, // the numbers that differ from those of Linux, which all of bao knows

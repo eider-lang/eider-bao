@@ -125,6 +125,6 @@ const toNamespacedPath = (path) => {
   return /^[a-z]:\\/i.test(full) ? `\\\\?\\${full}` : full;
 };
 const win32 = { sep: '\\', delimiter: ';', isAbsolute, normalize, join, resolve, dirname, basename, extname, relative, parse, format, toNamespacedPath, _makeLong: toNamespacedPath, posix,
-  matchesGlob: (path, pattern) => posix.matchesGlob(path.replaceAll('\\', '/'), pattern.replaceAll('\\', '/')) };
+  matchesGlob: (path, pattern) => { check(path); check(pattern, 'pattern'); return posix.matchesGlob(path.replaceAll('\\', '/'), pattern.replaceAll('\\', '/')); } };
 win32.win32 = win32;
 module.exports = win32;

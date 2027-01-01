@@ -30,7 +30,7 @@ const early = () => coded('ERR_STREAM_PREMATURE_CLOSE', 'Premature close');
 const destroyedBefore = (what) => coded('ERR_STREAM_DESTROYED', `Cannot call ${what} after a stream was destroyed`);
 const twice = () => coded('ERR_MULTIPLE_CALLBACK', 'Callback called multiple times');
 const missing = (name) => coded('ERR_METHOD_NOT_IMPLEMENTED', `The ${name} method is not implemented`);
-let defaultBytes = 65536, defaultObjects = 16;
+let defaultBytes = globalThis.__bao_internal.system.pieceSize, defaultObjects = 16;
 
 function Stream(options) { EventEmitter.call(this, options); }
 inherit(Stream, EventEmitter);
