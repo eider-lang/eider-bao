@@ -49,7 +49,8 @@ if [ $windows ]; then reach="\$env:Path += ';$HOME/.bao/bin'"; else reach="expor
 has 'says how to reach it' "$reach" "$text"
 check 'is there' 0.0.1 "$("$HOME/.bao/bin/bao" -v | tr -d '\r')"
 mkdir "$HOME/.bao/cache"
-text=$(PATH="$HOME/.bao/bin:$PATH" install); check 'the newest, over it' 0 $?
+at=$HOME/.bao/bin; [ ! $windows ] || at=$(cygpath -u "$at")
+text=$(PATH="$at:$PATH" install); check 'the newest, over it' 0 $?
 check 'needs no more to be said' "Installed bao 0.0.2 as $HOME/.bao/bin/bao$exe" "$(tail -1 <<< "$text")"
 check 'is the newest' 0.0.2 "$("$HOME/.bao/bin/bao" -v | tr -d '\r')"
 check 'has its licences' 0.0.2 "$(cat "$HOME/.bao/doc/licences/some")"

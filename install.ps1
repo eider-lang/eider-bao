@@ -75,7 +75,7 @@ function Install-Bao {
     Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue
   }
 
-  if (($env:Path -split ';') -contains $bin) { return }
+  if (($env:Path -split ';').TrimEnd('\') -contains $bin) { return }
   if ($ModifyPath) {
     # As it is written there, with its %NAMES%.
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
