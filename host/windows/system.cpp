@@ -4,6 +4,7 @@
 #include "confine.h"
 #include "system.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -51,6 +52,12 @@ namespace bao {
 const char* const systemName = "win32";
 const bool hasPermissions = false; // paths have other forms and more than one name, and connecting does not go through mayConnect
 
+static std::wstring wide(std::string_view text)
+{
+    std::wstring out(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), static_cast<int>(out.size()));
+    return out;
+}
 static std::string text(std::wstring_view wide)
 {
     std::string out(static_cast<size_t>(WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr)), '\0');
@@ -163,6 +170,16 @@ std::string workingDirectory()
     return taken();
 }
 
+std::string native(std::string path)
+{
+    std::replace(path.begin(), path.end(), '/', '\\');
+    return path;
+}
+std::string slashed(std::string path)
+{
+    std::replace(path.begin(), path.end(), '\\', '/');
+    return path;
+}
 bool isAbsolute(std::string_view path)
 {
     auto slash = [](char c) { return c == '/' || c == '\\'; };
@@ -430,7 +447,67 @@ std::string readAll(const char* path);
 
 // ---- Files: core/windows/files.ei has the calls themselves
 
-int64_t fileCall(int, std::string&, const std::string&, std::string&) { return -ENOSYS; }
+static int numberOf(DWORD error)
+{
+    switch (error) {
+    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_INVALID_NAME: return ENOENT;
+    case ERROR_DIRECTORY: return ENOTDIR;
+    case ERROR_ACCESS_DENIED: case ERROR_PRIVILEGE_NOT_HELD: return EACCES;
+    case ERROR_INVALID_PARAMETER: return ESRCH; // OpenProcess, of a process that is not there
+    default: return EINVAL;
+    }
+}
+
+// The system has classes, and no numbers from -20 to 19: these are where libuv puts them.
+static const struct { DWORD kind; int value; } kPriorities[] = {
+    { REALTIME_PRIORITY_CLASS, -20 }, { HIGH_PRIORITY_CLASS, -14 }, { ABOVE_NORMAL_PRIORITY_CLASS, -7 },
+    { NORMAL_PRIORITY_CLASS, 0 }, { BELOW_NORMAL_PRIORITY_CLASS, 10 }, { IDLE_PRIORITY_CLASS, 19 },
+};
+static int64_t priority(const std::string& data, std::string& answer)
+{
+    int process = atoi(data.c_str());
+    size_t space = data.find(' ');
+    bool sets = space != std::string::npos;
+    HANDLE handle = process ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | (sets ? PROCESS_SET_INFORMATION : 0), FALSE, static_cast<DWORD>(process)) : GetCurrentProcess();
+    if (!handle)
+        return -numberOf(GetLastError());
+    int64_t code = 0;
+    if (sets) {
+        int value = atoi(data.c_str() + space + 1);
+        DWORD kind = value < -14 ? REALTIME_PRIORITY_CLASS : value < -7 ? HIGH_PRIORITY_CLASS : value < 0 ? ABOVE_NORMAL_PRIORITY_CLASS
+            : value < 10 ? NORMAL_PRIORITY_CLASS : value < 19 ? BELOW_NORMAL_PRIORITY_CLASS : IDLE_PRIORITY_CLASS;
+        if (!SetPriorityClass(handle, kind))
+            code = -numberOf(GetLastError());
+    }
+    DWORD now = GetPriorityClass(handle);
+    if (!code && !now)
+        code = -numberOf(GetLastError());
+    for (auto& one : kPriorities)
+        if (one.kind == now)
+            answer = std::to_string(one.value);
+    if (process)
+        CloseHandle(handle);
+    return code;
+}
+
+// What core/windows/files.ei does not have, by the numbers of host/unix/files.cpp.
+int64_t fileCall(int op, std::string& path, const std::string& data, std::string& answer)
+{
+    switch (op) {
+    case 50: // another current directory
+        return SetCurrentDirectoryW(wide(path).c_str()) ? 0 : -numberOf(GetLastError());
+    case 53: { // a pair of sockets
+        int pair[2];
+        if (openPair(pair))
+            return -errno;
+        answer = std::to_string(pair[0]) + " " + std::to_string(pair[1]);
+        return 0;
+    }
+    case 54:
+        return priority(data, answer);
+    }
+    return -ENOSYS;
+}
 int openNotifier() { errno = ENOSYS; return -1; }
 int watchFile(int, const char*) { errno = ENOSYS; return -1; }
 int unwatchFile(int, int) { errno = ENOSYS; return -1; }

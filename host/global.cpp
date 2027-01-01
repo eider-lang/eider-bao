@@ -531,7 +531,7 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
             return promise;
         }
         std::string names = std::move(state().result);
-        String source = describeModule(globalObject, path, &names, entry);
+        String source = describeModule(globalObject, isAbsolute(path) ? native(path) : path, &names, entry);
         RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
         auto* sourceCode = JSSourceCode::create(vm, makeSource(source, SourceOrigin { url }, SourceTaintedOrigin::Untainted, "bao:commonjs"_s, TextPosition(), SourceProviderSourceType::Module));
         scope.release();
@@ -587,10 +587,10 @@ JSObject* GlobalObject::importMeta(JSGlobalObject* globalObject, JSModuleLoader*
     meta->putDirect(vm, Identifier::fromString(vm, "url"_s), key);
     std::string path = pathOf(moduleKey);
     if (isAbsolute(path)) {
-        meta->putDirect(vm, Identifier::fromString(vm, "filename"_s), jsString(vm, String::fromUTF8(path.c_str())));
+        meta->putDirect(vm, Identifier::fromString(vm, "filename"_s), jsString(vm, String::fromUTF8(native(path).c_str())));
         size_t slash = path.rfind('/');
-        std::string directory = !slash ? "/" : path.substr(0, slash);
-        meta->putDirect(vm, Identifier::fromString(vm, "dirname"_s), jsString(vm, String::fromUTF8(directory.c_str())));
+        std::string directory = path.substr(0, isAbsolute(path.substr(0, slash)) ? slash : slash + 1);
+        meta->putDirect(vm, Identifier::fromString(vm, "dirname"_s), jsString(vm, String::fromUTF8(native(directory).c_str())));
     }
     if (auto* make = state().metaResolve.get()) {
         MarkedArgumentBuffer arguments;
@@ -794,14 +794,14 @@ JSC_DEFINE_HOST_FUNCTION(resolveRequired, (JSGlobalObject* globalObject, CallFra
     RETURN_IF_EXCEPTION(scope, { });
     std::string conditions = bytesOf(globalObject, callFrame->argument(3));
     RETURN_IF_EXCEPTION(scope, { });
-    if (!findModule(specifier, referrer, !callFrame->argument(2).isTrue(), callFrame->argument(3).isString() ? &conditions : nullptr)) {
+    if (!findModule(slashed(specifier), slashed(referrer), !callFrame->argument(2).isTrue(), callFrame->argument(3).isString() ? &conditions : nullptr)) {
         std::string message = "Cannot find module '" + specifier + "' from " + referrer + ": " + state().result;
         throwException(globalObject, scope, codedError(globalObject, createError(globalObject, fromUTF8(message)), "MODULE_NOT_FOUND"_s));
         return { };
     }
     if (state().result.ends_with(".json")) // js/modules.js reads these itself
         loaded(state().result);
-    return JSValue::encode(jsString(vm, fromUTF8(state().result)));
+    return JSValue::encode(jsString(vm, fromUTF8(isAbsolute(state().result) ? native(state().result) : state().result)));
 }
 
 // CommonJS runs as the body of a function, which begins on the file's first line, so that the lines
@@ -897,7 +897,7 @@ JSC_DEFINE_HOST_FUNCTION(loadBuiltin, (JSGlobalObject* globalObject, CallFrame* 
 JSC_DEFINE_HOST_FUNCTION(loadCommonJS, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
-    std::string path = bytesOf(globalObject, callFrame->argument(0));
+    std::string path = slashed(bytesOf(globalObject, callFrame->argument(0)));
     RETURN_IF_EXCEPTION(scope, { });
     std::string js;
     if (callFrame->argument(2).isTrue()) {
@@ -939,7 +939,7 @@ JSC_DEFINE_HOST_FUNCTION(loadCommonJS, (JSGlobalObject* globalObject, CallFrame*
 JSC_DEFINE_HOST_FUNCTION(mockModule, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
-    std::string path = bytesOf(globalObject, callFrame->argument(0));
+    std::string path = slashed(bytesOf(globalObject, callFrame->argument(0)));
     RETURN_IF_EXCEPTION(scope, { });
     state().mocked.insert(std::move(path));
     return JSValue::encode(jsUndefined());
@@ -1107,7 +1107,7 @@ JSC_DEFINE_HOST_FUNCTION(requireModule, (JSGlobalObject* globalObject, CallFrame
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
-    std::string path = bytesOf(globalObject, callFrame->argument(0));
+    std::string path = slashed(bytesOf(globalObject, callFrame->argument(0)));
     RETURN_IF_EXCEPTION(scope, { });
     String key = isAbsolute(path) ? urlOf(path).string() : fromUTF8(path);
     if (callFrame->argument(1).isTrue())
@@ -1858,7 +1858,7 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
     if (name == "cwd"_s)
         return text(workingDirectory());
     if (name == "eval"_s) // what the program is called that has no file
-        return JSValue::encode(state().evalPath.empty() ? jsUndefined() : JSValue(jsString(vm, fromUTF8(state().evalPath))));
+        return JSValue::encode(state().evalPath.empty() ? jsUndefined() : JSValue(jsString(vm, fromUTF8(native(state().evalPath)))));
     if (name == "user"_s) // its line of /etc/passwd
         return text(userLine());
     if (name == "env"_s)

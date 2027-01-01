@@ -57,6 +57,8 @@ std::string workingDirectory()
 }
 
 bool isAbsolute(std::string_view path) { return path.starts_with('/'); }
+std::string native(std::string path) { return path; }
+std::string slashed(std::string path) { return path; }
 
 std::vector<std::string> variables()
 {

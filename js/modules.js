@@ -34,9 +34,12 @@ const missingModule = (name) => {
   return stand;
 };
 
-const directoryOf = (path) => { const end = path.lastIndexOf('/'); return path.slice(0, path[1] === ':' && end === 2 && system.absolute.test(path) ? 3 : Math.max(end, 0)) || '/'; };
-const isRoot = (path) => path === '/' || directoryOf(path) === path;
-const isRelative = (name) => /^\.\.?(?:\/|$)/.test(name);
+// Paths are as the system writes them here, and may have a `/` where that is another character.
+const separator = system.native('/'), aboveAll = `${separator}_`, NODE_MODULES = `${separator}node_modules`;
+const lastSeparator = (path) => (separator === '/' ? path.lastIndexOf('/') : Math.max(path.lastIndexOf('/'), path.lastIndexOf(separator)));
+const directoryOf = (path) => { const end = lastSeparator(path); return path.slice(0, path[1] === ':' && end === 2 && system.absolute.test(path) ? 3 : Math.max(end, 0)) || separator; };
+const isRoot = (path) => path === separator || directoryOf(path) === path;
+const isRelative = separator === '/' ? (name) => /^\.\.?(?:\/|$)/.test(name) : (name) => /^\.\.?(?:[/\\]|$)/.test(name);
 const own = (object, key, value, enumerable = true) => Object.defineProperty(object, key, { value, writable: true, enumerable, configurable: true });
 
 // `Module` and its functions are Node's, and used as there: tools put their own in the place of `_load`,
@@ -60,7 +63,7 @@ const pathsAbove = (directory) => {
   if (!list) {
     usualPaths.set(directory, list = []);
     for (let at = directory; ; at = directoryOf(at)) {
-      if (!at.endsWith('/node_modules')) list.push(`${at.endsWith('/') ? at.slice(0, -1) : at}/node_modules`);
+      if (!at.endsWith(NODE_MODULES)) list.push(`${at.endsWith(separator) ? at.slice(0, -1) : at}${NODE_MODULES}`);
       if (isRoot(at)) break;
     }
   }
@@ -192,7 +195,7 @@ const resolveName = (request, parent, isMain, options) => {
   const from = parent?.filename, paths = parent?.paths;
   const usual = from && paths ? pathsAbove(directoryOf(from)) : undefined;
   // Without changes by the program the core finds it at once.
-  const plain = options?.paths === undefined && Module._findPath === findPath && Module._resolveLookupPaths === lookupPaths && (isRelative(request) || request[0] === '/' || request[0] === '#' || (usual && paths.length === usual.length && paths[0] === usual[0]));
+  const plain = options?.paths === undefined && Module._findPath === findPath && Module._resolveLookupPaths === lookupPaths && (isRelative(request) || system.absolute.test(request) || request[0] === '#' || (usual && paths.length === usual.length && paths[0] === usual[0]));
   let why;
   if (plain) {
     const found = lookUp(request, from || `${currentFolder()}/_`);
@@ -231,7 +234,7 @@ const findPath = (request, paths) => {
   const search = (path) => {
     if (typeof path !== 'string') throw checks.invalidType('paths', 'array of strings', paths);
     // A package that is there is found with all its rules.
-    if (!absolute && !isRelative(request) && path.endsWith('/node_modules')) {
+    if (!absolute && !isRelative(request) && path.endsWith(NODE_MODULES)) {
       const name = /^(?:@[^/]+\/)?[^/]+/.exec(request)?.[0];
       if (kindAt(`${path}/${name}`) === 1) {
         const found = lookUp(request, `${path.slice(0, -13)}/_`).path;
@@ -239,7 +242,7 @@ const findPath = (request, paths) => {
       }
     }
     const base = resolve(path, request);
-    const found = lookUp(directory && base !== '/' ? `${base}/` : base, '/_').path;
+    const found = lookUp(directory && base !== separator ? `${base}/` : base, aboveAll).path;
     if (found) return found;
     for (const start of directory ? [`${base}/index`] : [base, `${base}/index`]) for (const extension of more) if (kindAt(start + extension) === 0) return fileSystem().realpathSync(start + extension);
   };

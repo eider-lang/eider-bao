@@ -101,7 +101,7 @@ module.exports = Object.assign(Module, {
     if (filename instanceof URL || (typeof filename === 'string' && !path.isAbsolute(filename))) {
       try { url = new URL(filename); file = fileURLToPath(url); } catch { throw inspected(filename); }
     } else if (typeof filename !== 'string') throw inspected(filename);
-    return requireFrom(file.endsWith('/') ? `${file}noop.js` : file, url && (url.search || url.hash) ? url.href : undefined);
+    return requireFrom(/[/\\]$/.test(path.sep === '/' ? file.replaceAll('\\', '_') : file) ? `${file}noop.js` : file, url && (url.search || url.hash) ? url.href : undefined);
   },
   registerHooks: (hooks) => require('bao:hooks').registerHooks(hooks),
   register: (specifier, parentURL, options) => require('bao:hooks-thread').register(specifier, parentURL, options),
@@ -118,7 +118,7 @@ module.exports = Object.assign(Module, {
       for (let at = directory; ; at = path.dirname(at)) {
         const file = path.join(at, 'package.json');
         if (existsSync(file)) return file;
-        if (at === '/' || at.endsWith('/node_modules')) return undefined;
+        if (at === path.dirname(at) || at.endsWith(`${path.sep}node_modules`)) return undefined;
       }
     };
     if (/^(?:\.\.?(?:\/|$)|\/|file:)/.test(specifier)) {

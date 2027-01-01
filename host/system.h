@@ -27,6 +27,9 @@ int64_t nanoseconds(); // on the clock of Eider's time.mono_ns
 void prepareProcess(); // first of all
 std::string workingDirectory(); // with `/` between its parts; empty if it is gone
 bool isAbsolute(std::string_view path);
+// All of bao has `/` in paths. Programs see those of files as the system writes them, and give them in either way.
+std::string native(std::string path);
+std::string slashed(std::string path);
 std::vector<std::string> variables(); // "NAME=value"
 void forgetVariable(const char* name);
 std::string userLine(); // as in /etc/passwd; empty for an unknown one
