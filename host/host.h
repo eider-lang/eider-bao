@@ -201,15 +201,4 @@ int64_t feedStream(int id, std::span<const uint8_t> in, uint8_t* out);
 bool feedsCipher(int id);
 size_t hashNow(const char* name, std::span<const uint8_t> in, uint8_t (&out)[64]);
 
-// host/cli.cpp. What `bao run <name>` runs: a script or a package's command. Does not return, or
-// answers false if there is no such name.
-bool runScript(const std::string& name, const std::vector<std::string>& arguments);
-void listScripts();
-// Runs this program again, without `--watch`, each time a file that it had loaded changes.
-[[noreturn]] void runAsNode(const std::string& name, const std::vector<std::string>& arguments);
-bool setWatchSignal(const std::string& name);
-[[noreturn]] void watch(std::vector<std::string> arguments, bool building);
-// Tells the process that watches, if there is one, of a file.
-void loaded(const std::string& path);
-
 } // namespace bao

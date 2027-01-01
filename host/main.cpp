@@ -378,9 +378,51 @@ static std::string readInput()
     return all;
 }
 
+// Arguments for core/lib.ei
+static void give(const std::vector<std::string>& arguments)
+{
+    std::string& text = bao::state().op.first;
+    text.clear();
+    for (auto& argument : arguments)
+        text.append(argument).push_back('\0');
+}
+
+// Runs a script of package.json or a package's command. Comes back if there is none with that name.
+static void runScript(const std::string& name, const std::vector<std::string>& arguments)
+{
+    give(arguments);
+    eider_run_script(name.c_str());
+}
+
+// For core/runner.ei: this process as another program, in another directory and with other variables ("NAME=value"). Each
+// text ends with a NUL. Answers the system's error number, or -1 where no process becomes another program.
+extern "C" int32_t bao_become(const uint8_t* directory, uint64_t directorySize, const uint8_t* arguments, uint64_t argumentsSize, const uint8_t* changes, uint64_t changesSize)
+{
+    auto text = [](const uint8_t* p, uint64_t n) { return std::string(reinterpret_cast<const char*>(p), n); };
+    std::string argv = text(arguments, argumentsSize), set = text(changes, changesSize), all;
+    auto nameOf = [](std::string_view entry) { return entry.substr(0, entry.find('=') + 1); };
+    std::vector<std::string> changed;
+    for (size_t at = 0, end; (end = set.find('\0', at)) != std::string::npos; at = end + 1)
+        changed.push_back(set.substr(at, end - at));
+    for (auto& entry : bao::variables())
+        if (std::none_of(changed.begin(), changed.end(), [&](auto& other) { return nameOf(other) == nameOf(entry); }))
+            changed.push_back(entry);
+    for (auto& entry : changed)
+        all.append(entry).push_back('\0');
+    std::error_code error;
+    if (directorySize)
+        std::filesystem::current_path(text(directory, directorySize), error);
+    int code = error ? error.value() : bao::becomeProgram(argv.c_str(), argv, all);
+    return code == ENOSYS ? -1 : code;
+}
+
 int main(int argc, char** argv)
 {
     bao::prepareProcess();
+    // What `--watch` started ends with it.
+    if (const char* watcher = getenv("BAO_WATCHER"); watcher && atoll(watcher) == bao::identity("ppid"))
+        bao::endWithParent();
+    int watchSignal = SIGTERM; // what tells a program to end when a file has changed
     std::vector<std::string> arguments(argv + std::min(argc, 1), argv + argc);
     std::string called = argc ? argv[0] : "";
     // A program that was compiled gets all the arguments. With BAO_AS_BAO, which `fork` and Bao.build set,
@@ -468,13 +510,18 @@ int main(int argc, char** argv)
             // Without a name it lists them.
             std::string name = option != "--run" ? option.substr(6) : at + 1 < arguments.size() && !arguments[at + 1].starts_with('-') ? arguments[++at] : "";
             auto rest = std::find(arguments.begin() + static_cast<ptrdiff_t>(at), arguments.end(), "--");
-            bao::runAsNode(name, { rest == arguments.end() ? rest : rest + 1, arguments.end() });
+            give({ rest == arguments.end() ? rest : rest + 1, arguments.end() });
+            eider_run_as_node(name.c_str()); // ends the process
         }
         if (option == "--watch-kill-signal" || option.starts_with("--watch-kill-signal=")) {
             if (option == "--watch-kill-signal" && at + 1 == arguments.size())
                 misuse(option + " needs a signal");
             std::string name = option == "--watch-kill-signal" ? arguments[++at] : option.substr(20);
-            if (!bao::setWatchSignal(name)) {
+            watchSignal = 0;
+            for (int number = 1; number < 64 && !watchSignal; number++)
+                if (std::string known = bao::signalName(number); !known.empty() && name == "SIG" + known)
+                    watchSignal = number;
+            if (!watchSignal) {
                 fprintf(stderr, "TypeError [ERR_UNKNOWN_SIGNAL]: Unknown signal: %s\n", name.c_str());
                 return 1;
             }
@@ -640,7 +687,8 @@ int main(int argc, char** argv)
         again.insert(again.end(), bao::nodeOptions.begin(), bao::nodeOptions.end());
         again.push_back(command);
         again.insert(again.end(), rest.begin(), rest.end());
-        bao::watch(std::move(again), command == "build");
+        give(again);
+        eider_watch(watchSignal, command == "build"); // ends the process
     }
     bao::state().envFiles = env;
     if (check && eval) {
@@ -680,18 +728,15 @@ int main(int argc, char** argv)
             continue;
         // The command and its arguments.
         rest.insert(rest.begin(), known.is);
-        for (auto& argument : rest)
-            bao::state().op.first.append(argument).push_back('\0');
+        give(rest);
         eider_install(); // ends the process
     }
     if (command == "upgrade") {
-        for (auto& argument : rest)
-            bao::state().op.first.append(argument).push_back('\0');
+        give(rest);
         eider_upgrade(); // ends the process
     }
     if (command == "build") {
-        for (auto& argument : rest)
-            bao::state().op.first.append(argument).push_back('\0');
+        give(rest);
         eider_build(); // ends the process
     }
     if (command == "test") {
@@ -707,14 +752,13 @@ int main(int argc, char** argv)
     }
     if (command == "run") {
         if (rest.empty()) {
-            bao::listScripts();
-            bao::finish(0);
+            eider_list_scripts(); // ends the process
         }
         command = rest[0];
         rest.erase(rest.begin());
-        bao::runScript(command, rest);
+        runScript(command, rest);
     } else if (!isFile(command))
-        bao::runScript(command, rest);
+        runScript(command, rest);
     bool hooked = std::any_of(bao::nodeOptions.begin(), bao::nodeOptions.end(), [](auto& option) { return option.find("loader=") != std::string::npos; }); // which may know it
     if (!hooked && !isFile(command) && command.find_first_of("./") == std::string::npos) {
         fprintf(stderr, "error: there is no script, command or file %s\n", command.c_str());

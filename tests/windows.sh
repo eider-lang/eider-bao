@@ -23,4 +23,21 @@ try "$(cygpath -w "$PWD" 2>/dev/null || pwd)" -p 'process.cwd()'
 try true -p 'const at = require("path").join(os.tmpdir(), "bao-try"); fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at); fs.writeFileSync(at + "/a", "text"); fs.appendFileSync(at + "/a", "more"); fs.renameSync(at + "/a", at + "/b"); fs.cpSync(at + "/b", at + "/c"); const all = fs.readdirSync(at) + fs.readFileSync(at + "/c", "utf8") + fs.statSync(at + "/b").size; fs.rmSync(at, { recursive: true }); all === "b,ctextmore8" && !fs.existsSync(at)'
 try true -p 'os.homedir().length > 3 && os.userInfo().username.length > 0 && path.isAbsolute(os.homedir())'
 try 'true true' -p 'const { execSync, spawnSync } = require("child_process"); process.env.BaoTry = "a b"; `${execSync("echo %BaoTry%x \"q\"").length > 2} ${spawnSync(process.execPath, ["-p", "process.env.BaoTry"]).stdout.toString().trim() === "a b"}`'
+# package.json's scripts, and --watch
+at=$(mktemp -d); cd "$at" || exit 1
+echo '{ "name": "tried", "version": "1.2.3", "scripts": { "pretell": "echo before", "tell": "echo %npm_package_name% %npm_lifecycle_event%", "node": "node tell.js", "bad": "exit 3" } }' > package.json
+[ -n "${OS:-}" ] || sed -i 's/%npm_package_name% %npm_lifecycle_event%/$npm_package_name $npm_lifecycle_event/' package.json
+echo 'console.log(JSON.stringify(process.argv.slice(2)), process.env.npm_package_version)' > tell.js
+ran() { timeout 30 "$bao" "$@" 2> /dev/null | tr -d '\r' | sed 's/ *$//'; }
+same() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: $3"; bad=1; fi; }
+same 'bao run tell' $'before\ntried tell' "$(ran run tell)"
+same 'bao run node, with arguments' '["a b","c"] 1.2.3' "$(ran run node 'a b' c)"
+same 'bao --run node' '["a b"] undefined' "$(ran --run node -- 'a b')"
+timeout 30 "$bao" run bad > /dev/null 2>&1; same 'the code of a script' 3 $?
+echo 'console.log("first"); setInterval(() => {}, 1000)' > watched.js
+timeout 30 "$bao" --watch watched.js > log 2>&1 & watcher=$!
+seen() { for _ in $(seq 100); do grep -q "$1" log && return; sleep 0.1; done; }
+seen first; echo 'console.log("second")' > watched.js; seen 'the program ended'
+same 'bao --watch' 'first (bao) changed second (bao) the program ended; waiting for changes' "$(sed 's/(bao).*changed/(bao) changed/' log | tr -d '\r' | paste -sd' ')"
+kill $watcher; cd / && rm -rf "$at"
 exit $bad

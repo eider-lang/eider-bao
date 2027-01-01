@@ -12,7 +12,7 @@ symbols = [
     "bao_fire", "bao_settle", "bao_request", "bao_event",
     "bao_engine", "bao_engine_ready", "bao_waited", "bao_engine_pending", "bao_engine_fd", "bao_waker_clear",
     "setsockopt", "connect", "getuid", "getgid", "bao_widen", "bao_started", "if_nametoindex", "if_indextoname", "bao_errno",
-    "bao_posix", "bao_posix_size", "bao_posix_take", "bao_loaded",
+    "bao_posix", "bao_posix_size", "bao_posix_take", "bao_become",
     "bao_worker_begin", "bao_worker_end", "bao_worker_gone", "bao_worker_done", "bao_worker_fd", "bao_worker_code",
     "bao_failed", "bao_fail", "bao_idle", "bao_exit", "bao_arm", "bao_tune", "bao_held",
     "bao_greet_new", "bao_greet_free", "bao_greet_shake", "bao_greet_read", "bao_greet_write", "bao_greet_ready", "bao_greet_end", "bao_greet_fact",

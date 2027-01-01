@@ -28,6 +28,10 @@ pub type System = {
     most_jobs: usize,
     /// What it says, less than 0, when it has ended the connection of a UDP socket
     disconnected: i64,
+    /// What is between the folders of PATH
+    separator: u8,
+    /// Whether it has /bin/sh
+    sh: bool,
     /// Whether a program can be given descriptors beside its three streams, or while it runs
     gives_any: bool,
     /// Its error numbers: the time is up, and there is no room left for data

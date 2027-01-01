@@ -13,7 +13,7 @@ import bao_core.packages
 import bao_core.resolve
 import bao_core.permissions
 import bao_core.programs
-import bao_core.scripts
+import bao_core.runner
 import bao_core.serve
 import bao_core.upgrade as upgrader
 
@@ -116,8 +116,22 @@ export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.op
 /// The memory that a container leaves this program, or 0 (core/limits.ei).
 export fn memory_limit() -> i64 uses fs { limits.memory() }
 
-/// `bao run <name>` (scripts.ei).
-export fn find_script(name: str) -> i32 uses io, fs, ffi { scripts.find(sys.lit(name)) }
+/// What the host has as the text of an operation: arguments, each ended by a NUL
+fn given() -> List[List[u8]] uses ffi {
+    let mut all = bytes.split(loop.text(0), 0)
+    let last = all.pop()
+    all
+}
+
+/// `bao run <name>` (runner.ei), as for `install`; comes back if there is no such script or command.
+export fn run_script(name: str) uses io, fs, net, ffi { runner.script(sys.lit(name), given()) }
+export fn list_scripts() uses io, fs { runner.list() }
+/// `--run <name>`
+export fn run_as_node(name: str) uses io, fs, net, ffi { runner.as_node(sys.lit(name), given()) }
+/// `--watch`: the arguments are those of the program to start again and again.
+export fn watch(number: i32, building: i32) uses io, fs, net, clock, ffi { runner.watch(number, building == 1, given()) }
+/// Tells the process that watches, if there is one, of a file that is loaded.
+export fn loaded(file: str) uses io, fs { runner.loaded(sys.lit(file), false, false) }
 
 /// Runs a worker on the thread that calls this.
 export fn run_worker(id: i64) uses io, fs, net, clock, threads, ffi { loop.live(id) }

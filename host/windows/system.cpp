@@ -226,6 +226,7 @@ int fileMask(int mask)
         _umask_s(before, &mask);
     return before;
 }
+void endWithParent() { }
 int becomeProgram(const std::string&, std::string, std::string) { return ENOSYS; } // no program becomes another one here
 int sendSignal(int process, int number)
 {

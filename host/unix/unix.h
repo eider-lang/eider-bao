@@ -18,7 +18,6 @@
 
 namespace bao {
 
-void endWithParent(); // in a child, before it becomes another program
 void noCore();
 double residentNow(); // 0 if the system does not say
 void threadUsage(rusage&);

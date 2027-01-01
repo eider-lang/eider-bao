@@ -38,6 +38,7 @@ int becomeUser(std::string_view what, const std::vector<std::variant<uint32_t, s
 int fileMask(int mask); // the umask before; with -1 it stays
 // Each part of the last two ends with a NUL. Does not return, or answers the system's error number.
 int becomeProgram(const std::string& file, std::string arguments, std::string variables);
+void endWithParent(); // the end of the process that started this one ends it too, where the system has that
 int sendSignal(int process, int number); // 0 or the system's error number
 void onInterrupt(void (*handler)()); // when Ctrl+C is pressed; nullptr for what was before
 

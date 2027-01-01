@@ -20,6 +20,7 @@ import bao_core.names
 import bao_core.packages
 import bao_core.print
 import bao_core.resolve
+import bao_core.runner
 import bao_core.shape
 import bao_core.shorten
 import bao_core.syntax
@@ -354,7 +355,7 @@ impl Linker {
     }
 
     // The module for `specifier` in module `from`, read if it is new. None if there is none.
-    fn module_for(inout self, specifier: List[u8], from: i32, require: bool) -> Result[i32, List[u8]] uses fs, ffi {
+    fn module_for(inout self, specifier: List[u8], from: i32, require: bool) -> Result[i32, List[u8]] uses fs, ffi, io {
         if is_external(self.opt, specifier) { return Ok(self.external(specifier)) }
         let referrer = if from < 0 { List.new() } else { self.all[from as usize].file }
         let place = match self.places.get(place_key(referrer, specifier, require)) {
@@ -380,7 +381,7 @@ impl Linker {
         i
     }
 
-    fn module_at(inout self, file: List[u8]) -> Result[i32, List[u8]] uses fs, ffi {
+    fn module_at(inout self, file: List[u8]) -> Result[i32, List[u8]] uses fs, ffi, io {
         if let Some(i) = self.known.get(file) { return Ok(i) }
         let i = self.all.len() as i32
         watched(file, false)
@@ -407,7 +408,7 @@ impl Linker {
     }
 
     // Reads what the module asks for.
-    fn follow(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi {
+    fn follow(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi, io {
         if self.all[m as usize].kind == Es { self.statements(m)? }
         let count = self.all[m as usize].t.nodes.len() as i32
         for i in 0..count {
@@ -513,7 +514,7 @@ impl Linker {
         false
     }
 
-    fn import_from(inout self, m: i32, node: i32) -> Result[i32, List[u8]] uses fs, ffi {
+    fn import_from(inout self, m: i32, node: i32) -> Result[i32, List[u8]] uses fs, ffi, io {
         let specifier = self.string(m, node)
         let to = match self.module_for(specifier, m, false) {
             Ok(to) => to
@@ -533,7 +534,7 @@ impl Linker {
     }
 
     // The statements of an ES module: what they declare, import and export.
-    fn statements(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi {
+    fn statements(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi, io {
         let list = self.node(m, self.all[m as usize].t.root).a
         let mut from = 0
         for k in 0..self.all[m as usize].t.count(list) {
@@ -956,12 +957,11 @@ impl Linker {
     }
 }
 
-// Tells `bao build --watch` of a file, or of one that is not there (host/cli.cpp).
-extern "c" fn bao_loaded(file: List[u8], missing: bool)
+// Tells `bao build --watch` of a file, or of one that is not there (runner.ei).
 
-pub fn watched(file: List[u8], missing: bool) uses ffi { unsafe { bao_loaded(file, missing) } }
+pub fn watched(file: List[u8], missing: bool) uses io, fs { runner.loaded(file, missing, true) }
 
-fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi {
+fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi, io, fs {
     let from = path.parent(referrer).unwrap_or(root)
     watched(if specifier.len() > 0 && specifier[0] == 47 { specifier } else if specifier.len() > 0 && specifier[0] == 46 { path.join(from, specifier) } else { path.join(path.join(root, b("node_modules")), specifier) }, true)
 }

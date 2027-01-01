@@ -219,6 +219,14 @@ static int loadData(const std::string& url)
     return eider_transpile() ? Load::Invalid : Load::Module;
 }
 
+// Tells `--watch` of a file (core/runner.ei).
+static void loaded(const std::string& path)
+{
+    static const bool watched = getenv("BAO_WATCH_FILE");
+    if (watched)
+        eider_loaded(path.c_str());
+}
+
 // Reads a module as eider_load_module does, also the one that is only on the command line.
 static int loadModule(const std::string& path)
 {

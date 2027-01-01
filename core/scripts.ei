@@ -1,4 +1,4 @@
-// `bao run`: what a package.json says to run, for host/cli.cpp, which runs it.
+// `bao run`: what a package.json says to run, for runner.ei, which runs it.
 import std.bytes
 import std.fs
 import std.path
@@ -6,17 +6,16 @@ import json
 import bao_core.engines
 import bao_core.manifest
 import bao_core.packages
-import bao_core.resolve
+import bao_core.system
 
-/// Finds a script, or a command of an installed package, by its name. Answers 0 and, each ended by
-/// a NUL: the package's directory, the directories to look for commands in (separated by colons),
-/// the package's name and version, then the name and the command of each step (with `pre` and
-/// `post`). A command of a package has the name "" and is a path. With no name: every script.
-/// Answers 1 if there is none, 2 and why if package.json cannot be read.
-pub fn find(name: List[u8]) -> i32 uses io, fs, ffi {
+/// Finds a script, or a command of an installed package, by its name. Answers, each ended by a NUL: the package's directory,
+/// the directories to look for commands in (as PATH has them), the package's name and version, then the name and the command
+/// of each step (with `pre` and `post`). A command of a package has the name "" and is a path. With no name: every script.
+/// Answers None if there is none, and why if package.json cannot be read.
+pub fn find(name: List[u8]) -> Result[Option[List[u8]], List[u8]] uses io, fs {
     let here = match fs.cwd() {
         Ok(d) => d
-        Err(e) => { return resolve.done(2, e.message.bytes()) }
+        Err(e) => { return Err(e.message.bytes()) }
     }
     let mut out: List[u8] = List.new()
     let mut steps: List[u8] = List.new()
@@ -47,10 +46,10 @@ pub fn find(name: List[u8]) -> i32 uses io, fs, ffi {
             put(inout out, List.new())
             put(inout out, List.new())
         }
-        Err(e) => { return resolve.done(2, e) }
+        Err(e) => { return Err(e) }
     }
     if steps.len() == 0 && name.len() > 0 && bytes.find_byte(name, 47, 0).is_none() {
-        for dir in bytes.split(bins(here), 58) {
+        for dir in bytes.split(bins(here), system.here().separator) {
             let command = path.join(dir, name)
             if fs.exists(command) {
                 step(inout steps, List.new(), command)
@@ -58,20 +57,20 @@ pub fn find(name: List[u8]) -> i32 uses io, fs, ffi {
             }
         }
     }
-    if steps.len() == 0 && name.len() > 0 { return resolve.done(1, List.new()) }
+    if steps.len() == 0 && name.len() > 0 { return Ok(None) }
     if name.len() > 0 {
         match own {
             Some(x) => {
                 match engines.check(x.1, x.0) {
                     Ok(_) => {}
-                    Err(e) => { return resolve.done(2, e) }
+                    Err(e) => { return Err(e) }
                 }
             }
             None => {}
         }
     }
     bytes.append(inout out, steps)
-    resolve.done(0, out)
+    Ok(Some(out))
 }
 
 fn put(inout out: List[u8], text: List[u8]) {
@@ -90,5 +89,5 @@ fn text(d: json.Doc, id: u32, key: str) -> List[u8] { manifest.string_field(d, i
 fn bins(here: List[u8]) -> List[u8] {
     let mut all: List[List[u8]] = List.new()
     for dir in packages.parents(path.join(here, "_".bytes())) { all.push(path.join(dir, "node_modules/.bin".bytes())) }
-    bytes.join(all, List[58 as u8])
+    bytes.join(all, List[system.here().separator])
 }

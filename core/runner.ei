@@ -1,0 +1,414 @@
+//! `bao run`, `--run` and `--watch`: runs the scripts that scripts.ei finds, and bao itself again when its files change.
+import core.sys
+import std.bytes
+import std.child
+import std.env
+import std.fd
+import std.fs
+import std.io as stdio
+import std.ioerror
+import std.path
+import std.signal
+import std.time
+import bao_core.engines
+import bao_core.files
+import bao_core.manifest
+import bao_core.resolve
+import bao_core.scripts
+import bao_core.system
+
+/// Has this process become another program, if the system can: the directory to be in (or nothing), the program and its
+/// arguments, and NAME=value for what is to change. Answers only when it did not: the system's error number, or -1 where
+/// there is no such thing.
+extern "c" fn bao_become(directory: List[u8], arguments: List[u8], changes: List[u8]) -> i32
+
+fn b(s: str) -> List[u8] { s.bytes() }
+fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+
+fn fail(parts: List[List[u8]]) uses io { stop(1, parts) }
+fn stop(code: i32, parts: List[List[u8]]) uses io {
+    stdio.errln(say(parts))
+    env.exit(code)
+}
+
+type Step = { name: List[u8], command: List[u8] }
+type Scripts = { directory: List[u8], bins: List[u8], package: List[u8], version: List[u8], steps: List[Step] }
+
+/// None if there is no such script; ends the process when package.json cannot be read.
+fn found(name: List[u8]) -> Option[Scripts] uses io, fs {
+    match scripts.find(name) {
+        Ok(Some(all)) => {
+            let parts = bytes.split(all, 0)
+            let mut steps: List[Step] = List.new()
+            let mut i: usize = 4
+            while i + 1 < parts.len() {
+                steps.push(Step(parts[i], parts[i + 1]))
+                i += 2
+            }
+            Some(Scripts(parts[0], parts[1], parts[2], parts[3], steps))
+        }
+        Ok(None) => None
+        Err(why) => {
+            fail(List[b("error: "), why])
+            None
+        }
+    }
+}
+
+// ---- What a script finds around it
+
+/// The program's variables that are to change
+type Changes = { all: List[child.Var] }
+
+impl Changes {
+    fn set(inout self, name: str, value: List[u8]) { self.all.push(child.Var(b(name), value)) }
+    fn usual(inout self, name: str, value: List[u8]) uses io { if env.get(b(name)).is_none() { self.set(name, value) } }
+}
+
+fn separator() -> List[u8] { List[system.here().separator] }
+
+fn on_path(name: str, search: List[u8]) -> bool uses fs {
+    let names = if system.here().sh { List[b(name)] } else { List[say(List[b(name), b(".exe")]), say(List[b(name), b(".cmd")])] }
+    for dir in bytes.split(search, system.here().separator) {
+        for one in names {
+            match fs.stat(fs.join(dir, one)) {
+                Ok(s) if s.kind == fd.FILE && (s.mode & 73) != 0 => { return true }
+                Ok(s) if s.kind == fd.FILE && !system.here().sh => { return true }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// Packages' commands start with `#!/usr/bin/env node`. Where there is no Node, bao stands in for it, under that name in a
+/// directory of the user's own.
+fn stand_in(own: List[u8]) -> Option[List[u8]] uses io, fs {
+    let home = system.home()?
+    let dir = fs.join(home, b(".bao/node"))
+    let made = fs.mkdir_all(dir)
+    if !system.here().sh {
+        let text = say(List[b("@\""), own, b("\" %*\r\n")])
+        let file = fs.join(dir, b("node.cmd"))
+        if !bytes.eq(fs.read(file).unwrap_or(List.new()), text) && fs.write(file, text).is_err() { return None }
+        return Some(dir)
+    }
+    let link = fs.join(dir, b("node"))
+    if !bytes.eq(fs.read_link(link).unwrap_or(List.new()), own) {
+        let gone = fs.remove(link)
+        match fs.symlink(own, link) {
+            Err(e) if e.kind != ioerror.AlreadyExists => { return None }
+            _ => {}
+        }
+    }
+    Some(dir)
+}
+
+/// `search` and, where there is no Node, what stands in for it
+fn with_node(search: List[u8]) -> List[u8] uses io, fs, ffi {
+    if on_path("node", search) { return search }
+    match stand_in(files.own_path()) {
+        Some(dir) => say(List[search, separator(), dir])
+        None => search
+    }
+}
+
+/// An argument as the shell takes it
+fn quoted(text: List[u8]) -> List[u8] {
+    let sh = system.here().sh
+    let mut out = if sh { b("'") } else { b("\"") }
+    for c in text {
+        if sh && c == 39 { bytes.append(inout out, b("'\\''")) } else if !sh && c == 34 { bytes.append(inout out, b("\\\"")) } else { out.push(c) }
+    }
+    bytes.append(inout out, if sh { b("'") } else { b("\"") })
+    out
+}
+
+fn with_arguments(command: List[u8], arguments: List[List[u8]]) -> List[u8] {
+    let mut out = command.copy()
+    for a in arguments {
+        out.push(32)
+        bytes.append(inout out, quoted(a))
+    }
+    out
+}
+
+// ---- Running
+
+/// The program and its arguments that run a command. cmd.exe reads its command line in a way of its own, so it gets the
+/// command in a variable, which it puts in place before it reads the line.
+fn shell(command: List[u8], inout changes: Changes) -> List[List[u8]] uses io {
+    if system.here().sh { return List[b("/bin/sh"), b("-c"), command] }
+    changes.set("BAO_COMMAND", command)
+    List[env.get(b("ComSpec")).unwrap_or(b("cmd.exe")), b("/d"), b("/s"), b("/c"), b("%BAO_COMMAND%")]
+}
+
+/// Runs a program to its end and answers its code, as a shell gives it.
+fn run(arguments: List[List[u8]], directory: List[u8], changes: Changes) -> i32 uses io, fs, net {
+    let mut o = child.options()
+    o.env = changes.all
+    if directory.len() > 0 { o = o.with_cwd(directory) }
+    match child.start_with(arguments, o) {
+        Ok(c) => {
+            let e = child.wait(c.pid).unwrap_or(child.Exit(1, 0))
+            if e.signal != 0 { 128 + system.signal_own(e.signal) } else { e.code }
+        }
+        Err(e) => {
+            stdio.errln(say(List[b("error: cannot run "), arguments[0], b(": "), e.message.bytes()]))
+            if e.kind == ioerror.NotFound { 127 } else { 126 }
+        }
+    }
+}
+
+/// Ends with this program: in this process if the system can do that, so that signals reach it.
+fn become(arguments: List[List[u8]], directory: List[u8], changes: Changes) uses io, fs, net, ffi {
+    let mut all: List[u8] = List.new()
+    for a in arguments {
+        bytes.append(inout all, a)
+        all.push(0)
+    }
+    let mut set: List[u8] = List.new()
+    for v in changes.all { bytes.append(inout set, say(List[v.name, b("="), v.value, List[0 as u8]])) }
+    let error = unsafe { bao_become(directory, all, set) }
+    if error < 0 { env.exit(run(arguments, directory, changes)) }
+    stop(if error == 2 { 127 } else { 126 }, List[b("error: cannot run "), arguments[0], b(": "), sys.error_text(-(error as i64)).bytes()])
+}
+
+/// `bao run <name>` with what comes after it. Comes back if there is no such script.
+pub fn script(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
+    let all = match found(name) {
+        Some(s) => s
+        None => { return }
+    }
+    let own = files.own_path()
+    let mut changes = Changes(List.new())
+    let mut search = say(List[all.bins, separator(), fs.dirname(own)])
+    match env.get(b("PATH")) {
+        Some(p) if p.len() > 0 => { search = say(List[search, separator(), p]) }
+        _ => {}
+    }
+    changes.set("PATH", with_node(search))
+    changes.usual("INIT_CWD", fs.cwd().unwrap_or(List.new()))
+    changes.set("npm_execpath", own)
+    changes.set("npm_package_name", all.package)
+    changes.set("npm_package_version", all.version)
+    changes.set("npm_package_json", say(List[all.directory, b("/package.json")]))
+    changes.set(engines.CHECKED, b("1"))
+    changes.usual("npm_config_user_agent", say(List[b("bao/"), b(engines.BAO)]))
+    for i in 0..all.steps.len() {
+        let s = all.steps[i]
+        let mut now = changes.copy()
+        let mut arguments_ = List[s.command]
+        let mut directory: List[u8] = List.new()
+        if s.name.len() == 0 { // a package's command, where the user is
+            for a in arguments { arguments_.push(a) }
+        } else {
+            let command = if bytes.eq(s.name, name) { with_arguments(s.command, arguments) } else { s.command }
+            stdio.errln(say(List[b("$ "), command]))
+            now.set("npm_lifecycle_event", s.name)
+            now.set("npm_lifecycle_script", command)
+            arguments_ = shell(command, inout now)
+            directory = all.directory
+        }
+        if i + 1 == all.steps.len() { become(arguments_, directory, now) }
+        let code = run(arguments_, directory, now)
+        if code != 0 { stop(code, List[b("error: script \""), s.name, b("\" exited with code "), "{code}".bytes()]) }
+    }
+    env.exit(0)
+}
+
+/// `bao run` without a name
+pub fn list() uses io, fs {
+    match found(List.new()) {
+        Some(all) if all.steps.len() > 0 => {
+            stdio.outln(say(List[b("Scripts of "), if all.package.len() > 0 { all.package } else { b("package.json") }, b(":")]))
+            for s in all.steps {
+                let mut name = s.name.copy()
+                while name.len() < 16 { name.push(32) }
+                stdio.outln(say(List[b("  bao run "), name, b(" "), s.command]))
+            }
+        }
+        _ => { stdio.errln(b("There are no scripts in package.json.")) }
+    }
+    env.exit(0)
+}
+
+/// `node --run <name>`: as `script`, but quiet and without the scripts before and after it.
+pub fn as_node(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
+    let here = fs.cwd().unwrap_or(List.new())
+    let mut package = here.copy()
+    while !fs.exists(fs.join(package, b("package.json"))) {
+        let above = fs.dirname(package)
+        if bytes.eq(above, package) { fail(List[b("Can't find package.json for directory "), here]) }
+        package = above
+    }
+    let file = fs.join(package, b("package.json"))
+    let all = match scripts.find(List.new()) {
+        Ok(_) => found(List.new()).unwrap_or(Scripts(package, List.new(), List.new(), List.new(), List.new()))
+        Err(why) => {
+            fail(List[b("Can't parse "), file, b(": "), why])
+            return
+        }
+    }
+    if all.steps.len() == 0 { fail(List[b("Can't find \"scripts\" field in "), file]) }
+    let mut command: Option[List[u8]] = None
+    for s in all.steps { if bytes.eq(s.name, name) { command = Some(s.command) } }
+    if command.is_none() {
+        if name.len() > 0 { stdio.errln(say(List[b("Missing script: \""), name, b("\" for "), file, b("\n")])) }
+        stdio.errln(b("Available scripts are:"))
+        for s in all.steps { stdio.errln(say(List[b("  "), s.name, b(": "), s.command])) }
+        env.exit(if name.len() == 0 { 9 } else { 1 })
+    }
+    // The folders of commands that are there, up to the one of package.json.
+    let mut search: List[u8] = List.new()
+    let mut at = here.copy()
+    while true {
+        let bins = fs.join(at, b("node_modules/.bin"))
+        if fs.exists(bins) { search = say(List[search, bins, separator()]) }
+        if bytes.eq(at, package) { break }
+        at = fs.dirname(at)
+    }
+    let mut changes = Changes(List.new())
+    changes.set("PATH", with_node(say(List[search, env.get(b("PATH")).unwrap_or(List.new())])))
+    changes.set("NODE_RUN_SCRIPT_NAME", name)
+    changes.set("NODE_RUN_PACKAGE_JSON_PATH", file)
+    let run_it = shell(with_arguments(command.unwrap_or(List.new()), arguments), inout changes)
+    become(run_it, all.directory, changes)
+}
+
+// ---- --watch
+
+const LIST: str = "BAO_WATCH_FILE" // where a watched program writes what it loads
+const WATCHER: str = "BAO_WATCHER" // the process that started it
+
+/// How a file is, as text: when it was changed and how long it is.
+fn look(file: List[u8]) -> List[u8] uses fs {
+    match fs.stat(file) {
+        Ok(s) => "{s.mtime_ns} {s.size}".bytes()
+        Err(_) => b("0 -1")
+    }
+}
+
+/// Says that a file is loaded, or that one was looked for and is `missing`. What is in packages does not change by itself,
+/// and is much.
+pub fn loaded(file: List[u8], missing: bool, building: bool) uses io, fs {
+    let list = match env.get(b(LIST)) {
+        Some(f) => f
+        None => { return }
+    }
+    if building && !missing && bytes.find(file, b("/node_modules/"), 0).is_some() { return }
+    let mut at = file.copy()
+    if missing { // a directory changes when something is put in it
+        while !fs.exists(at) {
+            let above = fs.dirname(at)
+            if bytes.eq(above, at) { break }
+            at = above
+        }
+    }
+    // How it was before it is read, so that no change is missed.
+    let told = fs.append(list, say(List[at, List[0 as u8], look(at), b("\n")]))
+}
+
+/// Starts bao with these arguments, and again when a file that it loaded changes; `number` is the signal that tells it to
+/// end.
+pub fn watch(number: i32, building: bool, arguments: List[List[u8]]) uses io, fs, net, clock, ffi {
+    let ending = system.signal_known(number)
+    if ending < 0 { fail(List["bao: --watch: signal {number} cannot be sent".bytes()]) }
+    let list = match fs.temp_file(fs.join(env.temp_dir(), b("bao-watch-"))) {
+        Ok(f) => f.path
+        Err(e) => {
+            fail(List[b("bao: --watch: "), e.message.bytes()])
+            return
+        }
+    }
+    let mut stopping = 0
+    for s in [signal.INT, signal.TERM, signal.HUP] { let watched = signal.watch(s) }
+    let mut all = arguments.copy()
+    all[0] = files.own_path()
+    let o = child.options().with_name(b("bao")).with_env(b(LIST), list).with_env(b(WATCHER), "{child.id()}".bytes())
+    while true {
+        let emptied = fs.write(list, List.new())
+        let mut seen: Map[List[u8], List[u8]] = Map.new()
+        let mut read: i64 = 0
+        let mut changed: Option[List[u8]] = None
+        let mut running: Option[i32] = None
+        match child.start_with(all, o) {
+            Ok(c) => { running = Some(c.pid) }
+            Err(e) => { stdio.errln(say(List[b("bao: --watch: "), e.message.bytes()])) }
+        }
+        while changed.is_none() && stopping == 0 {
+            stopping = pause(100)
+            let text = fs.read_range(list, read, 1048576).unwrap_or(List.new())
+            let end = match bytes.rfind_byte(text, 10) {
+                Some(i) => i
+                None => 0
+            }
+            if end > 0 {
+                read += end as i64 + 1
+                for line in bytes.split(bytes.slice(text, 0, end), 10) {
+                    match bytes.find_byte(line, 0, 0) {
+                        Some(split) => {
+                            let file = bytes.slice(line, 0, split)
+                            if seen.get(file).is_none() { seen.insert(file, bytes.slice(line, split + 1, line.len())) }
+                        }
+                        None => {}
+                    }
+                }
+            }
+            for (file, before) in seen {
+                if !bytes.eq(look(file), before) {
+                    time.sleep(time.millis(20)) // editors write in several steps
+                    changed = Some(file)
+                    break
+                }
+            }
+            match running {
+                Some(pid) => {
+                    if ended(pid) {
+                        running = None
+                        stdio.errln(if building { b("(bao) waiting for changes") } else { b("(bao) the program ended; waiting for changes") })
+                    }
+                }
+                None => {}
+            }
+        }
+        match running {
+            Some(pid) => {
+                let told = child.kill(pid, if stopping != 0 { stopping } else { ending })
+                let mut gone = false
+                for i in 0..200 {
+                    gone = ended(pid)
+                    if gone { break }
+                    time.sleep(time.millis(10))
+                }
+                if !gone {
+                    let killed = child.kill(pid, signal.KILL)
+                    let over = child.wait(pid)
+                }
+            }
+            None => {}
+        }
+        if stopping != 0 {
+            let removed = fs.remove(list)
+            env.exit(128 + stopping)
+        }
+        stdio.errln(say(List[b("(bao) "), changed.unwrap_or(List.new()), b(" changed")]))
+    }
+}
+
+fn ended(pid: i32) -> bool uses io, fs, net {
+    match child.try_wait(pid) {
+        Ok(None) => false
+        _ => true
+    }
+}
+
+/// Waits this long, or until a signal says to stop: which one.
+fn pause(ms: i64) -> i32 uses io, clock {
+    match signal.events_fd() {
+        Ok(f) => { let ready = fd.wait_ready(f, fd.READY_READ, time.after(time.millis(ms))) }
+        Err(_) => { time.sleep(time.millis(ms)) }
+    }
+    for s in signal.pending().unwrap_or(List.new()) { return s }
+    0
+}
