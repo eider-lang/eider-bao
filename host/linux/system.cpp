@@ -22,7 +22,6 @@
 namespace bao {
 
 const char* const systemName = "linux";
-const bool hasPermissions = true;
 
 std::string ownPath()
 {

@@ -25,6 +25,7 @@ try true -p 'os.homedir().length > 3 && os.userInfo().username.length > 0 && pat
 try 'true true' -p 'const { execSync, spawnSync } = require("child_process"); process.env.BaoTry = "a b"; `${process.platform !== "win32" || execSync("echo %BaoTry%x%nothing%").toString().trim() === "a bx%nothing%"} ${spawnSync(process.execPath, ["-p", "process.env.BaoTry"]).stdout.toString().trim() === "a b"}`'
 try 'true index.js true' -p 'const at = fs.mkdtempSync(path.join(os.tmpdir(), "bao-")); fs.symlinkSync("real", at + "/before", "dir"); fs.symlinkSync(at + "/real", at + "/junction", "junction"); fs.mkdirSync(at + "/real"); fs.writeFileSync(at + "/real/index.js", ""); const all = `${fs.statSync(at + "/before").isDirectory()} ${fs.readdirSync(at + "/junction")} ${path.resolve(at, fs.readlinkSync(at + "/junction")).replace(/\\\\$/, "") === path.join(at, "real")}`; fs.rmSync(at, { recursive: true }); all'
 try 'rename new' -e 'const at = fs.mkdtempSync(path.join(os.tmpdir(), "bao-")), w = fs.watch(at, (kind, name) => { console.log(kind, name); w.close(); fs.rmSync(at, { recursive: true }); }); setTimeout(() => fs.writeFileSync(at + "/new", "1"), 200)'
+try held tests/windows/names.mjs
 # package.json's scripts, and --watch
 at=$(mktemp -d); cd "$at" || exit 1
 echo '{ "name": "tried", "version": "1.2.3", "scripts": { "pretell": "echo before", "tell": "echo %npm_package_name% %npm_lifecycle_event%", "node": "node tell.js", "bad": "exit 3" } }' > package.json

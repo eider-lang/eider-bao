@@ -60,6 +60,32 @@ std::vector<std::string> givenArguments(int count, char** texts) { return { text
 bool isAbsolute(std::string_view path) { return path.starts_with('/'); }
 std::string native(std::string path) { return path; }
 std::string slashed(std::string path) { return path; }
+std::string namespacedPath(const std::string& path) { return path; }
+
+// The absolute path without `.`, `..`, and slashes that are too many. Links stay: as in Node, one that is there
+// already is followed wherever it leads.
+std::string plainPath(std::string_view path)
+{
+    std::string from;
+    if (!isAbsolute(path)) {
+        from = workingDirectory();
+        from += '/';
+    }
+    from += path;
+    std::string out;
+    for (size_t at = 0; at < from.size();) {
+        size_t end = std::min(from.find('/', at), from.size());
+        std::string_view part = std::string_view(from).substr(at, end - at);
+        at = end + 1;
+        if (part.empty() || part == ".")
+            continue;
+        if (part == "..")
+            out.resize(out.empty() ? 0 : out.rfind('/'));
+        else
+            out.append("/").append(part);
+    }
+    return out.empty() ? "/" : out;
+}
 
 std::vector<std::string> variables()
 {

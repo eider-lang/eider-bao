@@ -13,6 +13,6 @@ link() { # program bytecode
   echo "1 24 \"$(cygpath -m "$root/host/windows/bao.manifest")\"" > "$out/bao.rc" # 24: a manifest
   windres "$out/bao.rc" -O coff -o "$out/manifest.o"
   clang++ -static "${objects[@]}" "$out/bytecode.o" "$out/manifest.o" "$out/libbaocore.a" "$root/tls/out/lib/libssl.a" "${crypto[0]}" "$root/codecs/out/lib/libcodecs.a" \
-    -Wl,--start-group "$engine"/lib/lib{JavaScriptCoreObjects,JavaScriptCore,WTF,bmalloc}.a -Wl,--end-group -Wl,--gc-sections "$engine"/lib/libicu{i18n,uc,data}.a \
+    -Wl,--start-group "$engine"/lib/lib{JavaScriptCoreObjects,JavaScriptCore,WTF,bmalloc}.a -Wl,--end-group -Wl,--gc-sections,--wrap=connect,--wrap=getaddrinfo "$engine"/lib/libicu{i18n,uc,data}.a \
     -lpthread -lwinmm -ldbghelp -lws2_32 -liphlpapi -lbcrypt -lole32 -ladvapi32 -lshlwapi -lsynchronization -lshell32 -lntdll -o "$1"
 }

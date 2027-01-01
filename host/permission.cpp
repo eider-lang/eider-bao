@@ -55,31 +55,6 @@ bool whole[kCount];
 std::vector<Rule> rules[2]; // for reading and for writing
 Confined confined; // what the kernel holds of it
 
-// The absolute path without `.`, `..`, and slashes that are too many. Links stay: as in Node, one that is there
-// already is followed wherever it leads.
-std::string plain(std::string_view path)
-{
-    std::string from;
-    if (!isAbsolute(path)) {
-        from = workingDirectory();
-        from += '/';
-    }
-    from += path;
-    std::string out;
-    for (size_t at = 0; at < from.size();) {
-        size_t end = std::min(from.find('/', at), from.size());
-        std::string_view part = std::string_view(from).substr(at, end - at);
-        at = end + 1;
-        if (part.empty() || part == ".")
-            continue;
-        if (part == "..")
-            out.resize(out.empty() ? 0 : out.rfind('/'));
-        else
-            out.append("/").append(part);
-    }
-    return out.empty() ? "/" : out;
-}
-
 // ---- The network. `--allow-net=` takes a name, `*.name`, an address, a range of addresses, `*` for all public
 // addresses, each with `:port` or for all ports, and `unix:/path`.
 
@@ -210,7 +185,7 @@ Target targetOf(std::string text)
             text = text.substr(at + 1);
         target.port = name == "https" || name == "wss" ? 443 : name == "http" || name == "ws" ? 80 : kAnyPort;
     }
-    if (!text.starts_with('/') && !(text.find(':') != text.rfind(':') && text.front() != '[')) {
+    if (!isAbsolute(text) && !(text.find(':') != text.rfind(':') && text.front() != '[')) {
         size_t colon = text.rfind(':'), end = text.rfind(']');
         if (colon != text.npos && (end == text.npos || colon > end)) {
             target.port = portOf(std::string_view(text).substr(colon + 1));
@@ -225,7 +200,7 @@ Target targetOf(std::string text)
 
 std::string shown(const Target& target)
 {
-    if (target.host.starts_with('/'))
+    if (isAbsolute(target.host))
         return "unix:" + target.host;
     std::string host = target.host.find(':') == target.host.npos ? target.host : "[" + target.host + "]";
     return target.port < 0 ? host : host + ":" + std::to_string(target.port);
@@ -237,7 +212,7 @@ bool matches(const Rule&, const std::string& path);
 std::optional<NetRule> netRuleOf(const std::string& text)
 {
     NetRule rule { NetRule::Name, text, { } };
-    if (text.starts_with("unix:/")) {
+    if (text.starts_with("unix:") && isAbsolute(text.substr(5))) {
         rule.kind = NetRule::Unix;
         rule.path = ruleOf(text.substr(5));
         return rule;
@@ -308,9 +283,9 @@ bool netAllowed(const Target& target, How how)
 {
     if (target.host.empty() && how != Listen)
         return false;
-    if (target.host.starts_with('/')) {
+    if (isAbsolute(target.host)) {
         std::string path = target.host.find('\0') == target.host.npos ? target.host : "";
-        return !path.empty() && std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) { return rule.kind == NetRule::Unix && matches(rule.path, plain(path)); });
+        return !path.empty() && std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) { return rule.kind == NetRule::Unix && matches(rule.path, plainPath(path)); });
     }
     if (auto address = target.host.empty() ? Address { } : addressOf(target.host))
         return addressAllowed(*address, target.port, how);
@@ -330,12 +305,11 @@ Rule ruleOf(const std::string& text)
 {
     // What comes after a star does not count.
     if (size_t star = text.find('*'); star != text.npos) {
-        std::string before = text.substr(0, star), path = plain(before);
-        if ((before.empty() || before.ends_with('/')) && !path.ends_with('/'))
-            path += '/';
+        std::string path = plainPath(text.substr(0, star) + "x"); // so that what it ends with stays as it is
+        path.pop_back();
         return { path, true };
     }
-    std::string path = plain(text);
+    std::string path = plainPath(text);
     std::error_code none;
     if (std::filesystem::is_directory(path, none))
         return { path.ends_with('/') ? path : path + "/", true };
@@ -360,7 +334,7 @@ bool allowed(int scope, const std::string* path, How how = Reach)
         return netAllowed(targetOf(*path), how);
     if (scope > FileWrite || !path || path->find('\0') != path->npos)
         return false;
-    std::string at = plain(*path);
+    std::string at = plainPath(*path);
     return std::any_of(rules[scope].begin(), rules[scope].end(), [&](auto& rule) { return matches(rule, at); });
 }
 
@@ -472,7 +446,7 @@ JSObject* refusal(JSGlobalObject* globalObject, const Need& need)
     error->putDirect(vm, Identifier::fromString(vm, "code"_s), jsNontrivialString(vm, "ERR_ACCESS_DENIED"_s));
     if (!need.all) {
         error->putDirect(vm, Identifier::fromString(vm, "permission"_s), jsNontrivialString(vm, scope.name));
-        error->putDirect(vm, Identifier::fromString(vm, "resource"_s), jsString(vm, textOf(need.on)));
+        error->putDirect(vm, Identifier::fromString(vm, "resource"_s), jsString(vm, textOf(need.scope <= FileWrite ? namespacedPath(need.on) : need.on)));
     }
     return error;
 }
@@ -597,10 +571,6 @@ bool readPermissions(const std::vector<std::string>& options)
             }
         }
     }
-    if (mode != Off && !hasPermissions) { // better than to seem to hold it
-        fprintf(stderr, "error: bao cannot hold a program to permissions on this system yet\n");
-        finish(1);
-    }
     return mode != Off;
 }
 
@@ -610,10 +580,10 @@ bool isNetRule(const std::string& text) { return netRuleOf(text).has_value(); }
 void allowReading(const std::string& path)
 {
     std::lock_guard guard(lock);
-    rules[FileRead].push_back({ plain(path), false });
+    rules[FileRead].push_back({ plainPath(path), false });
     std::error_code failed;
     if (auto real = std::filesystem::canonical(path, failed); !failed)
-        rules[FileRead].push_back({ real.generic_string(), false });
+        rules[FileRead].push_back({ plainPath(real.generic_string()), false });
 }
 
 // Has the kernel hold it as well, before there is a second thread. It gets no less than what the rules allow, or the
@@ -629,7 +599,7 @@ std::string confinePermissions(const std::string& program, const std::string& en
             how = given;
         for (auto* name : { "--redirect-warnings=", "--tls-keylog=" })
             if (auto file = value(option, name); !file.empty())
-                wish.writes.push_back(plain(file));
+                wish.writes.push_back(plainPath(file));
     }
     if (mode != Enforce || how == "off")
         return "";
@@ -669,7 +639,7 @@ std::string confinePermissions(const std::string& program, const std::string& en
             reads.push_back(envFiles.substr(envFiles[from] == '?' ? from + 1 : from, to - from - (envFiles[from] == '?')));
         // What says how modules are found and compiled, in the folders above what is loaded.
         std::set<std::string> folders;
-        std::vector<std::string> starts { plain("_") };
+        std::vector<std::string> starts { plainPath("_") };
         for (auto& rule : rules[FileRead])
             starts.push_back(rule.path);
         for (auto& start : starts)
@@ -803,7 +773,7 @@ static bool limited()
     return !whole[Net];
 }
 
-bool bao::mayConnect(const sockaddr* at)
+bool bao::mayConnect(const sockaddr* at, bool (*besides)(const sockaddr*))
 {
     if (!limited())
         return true;
@@ -815,6 +785,8 @@ bool bao::mayConnect(const sockaddr* at)
         if (addressAllowed(to->first, to->second, Reach))
             return true;
     }
+    if (besides && besides(at))
+        return true;
     refusedAddresses++;
     return false;
 }

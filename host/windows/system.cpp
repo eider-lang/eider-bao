@@ -54,7 +54,6 @@ int64_t ec_time_mono_ns(void);
 namespace bao {
 
 const char* const systemName = "win32";
-const bool hasPermissions = false; // paths have other forms and more than one name, and connecting does not go through mayConnect
 
 static std::wstring wide(std::string_view text)
 {
@@ -202,6 +201,56 @@ std::string slashed(std::string path)
     std::replace(path.begin(), path.end(), '\\', '/');
     return path;
 }
+static std::wstring fullPath(const std::wstring& path)
+{
+    std::wstring out(GetFullPathNameW(path.c_str(), 0, nullptr, nullptr), L'\0');
+    out.resize(out.empty() ? 0 : GetFullPathNameW(path.c_str(), static_cast<DWORD>(out.size()), out.data(), nullptr));
+    return out;
+}
+std::string namespacedPath(const std::string& path)
+{
+    std::wstring full = fullPath(wide(path));
+    if (full.starts_with(L"\\\\?\\") || full.starts_with(L"\\\\.\\"))
+        return path;
+    return full.starts_with(L"\\\\") ? "\\\\?\\UNC\\" + text(full).substr(2) : full.empty() ? path : "\\\\?\\" + text(full);
+}
+
+// A file has one name here whatever the letters' case, the slashes, `\\?\` before it, short names (`PROGRA~1`), or
+// dots and spaces that the system drops. What could be a file by another way (streams, devices) gets a name that no
+// rule for a file has.
+std::string plainPath(std::string_view path)
+{
+    std::wstring from = wide(path);
+    std::replace(from.begin(), from.end(), L'/', L'\\');
+    bool raw = from.starts_with(L"\\\\?\\"), strange = false;
+    if (raw) { // the system takes what follows as it stands
+        from.erase(0, 4);
+        if (_wcsnicmp(from.c_str(), L"UNC\\", 4) == 0)
+            from.replace(0, 3, L"\\");
+        else
+            strange = from.size() < 3 || from[1] != L':' || from[2] != L'\\';
+    }
+    std::wstring full = fullPath(from.empty() ? L"." : from);
+    strange = strange || full.empty() || (raw && full != from) || full.starts_with(L"\\\\.\\") || full.starts_with(L"\\\\?\\") || full.find(L':', 2) != full.npos;
+    if (strange)
+        return "\x01" + std::string(path);
+    // What is there of a path with short names says the long ones.
+    if (full.find(L'~') != full.npos)
+        for (size_t end = full.size(); end != full.npos && end > 2; end = full.rfind(L'\\', end - 1)) {
+            wchar_t named[32768];
+            DWORD n = GetLongPathNameW(full.substr(0, end).c_str(), named, 32768);
+            if (n && n < 32768) {
+                full.replace(0, end, named, n);
+                break;
+            }
+        }
+    while (full.size() > 3 && full.ends_with(L'\\'))
+        full.pop_back();
+    std::wstring same(full.size(), L'\0');
+    LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, full.data(), static_cast<int>(full.size()), same.data(), static_cast<int>(same.size()), nullptr, nullptr, 0);
+    return slashed(text(same));
+}
+
 bool isAbsolute(std::string_view path)
 {
     auto slash = [](char c) { return c == '/' || c == '\\'; };
@@ -701,5 +750,51 @@ std::string readAll(const char* path)
 {
     ec_in_set(reinterpret_cast<const uint8_t*>(path), strlen(path));
     return ec_read_file() < 0 ? "" : taken();
+}
+}
+
+// ---- In place of the system's functions (scripts/windows/link.sh).
+
+// Eider makes its pipes of connections that this program has with itself, and no rule is about those.
+static bool toItself(const sockaddr* at)
+{
+    if (at->sa_family != AF_INET)
+        return false;
+    auto* to = reinterpret_cast<const sockaddr_in*>(at);
+    if (to->sin_addr.s_addr != htonl(INADDR_LOOPBACK))
+        return false;
+    auto any = [&](auto read, auto* table) {
+        DWORD size = 0;
+        std::vector<char> room;
+        while (read(nullptr, room.data(), &size) == ERROR_INSUFFICIENT_BUFFER)
+            room.resize(size += 4096);
+        if (room.empty())
+            return false;
+        auto* all = reinterpret_cast<decltype(table)>(room.data());
+        return std::any_of(all->table, all->table + all->dwNumEntries, [&](auto& one) {
+            return one.dwOwningPid == GetCurrentProcessId() && static_cast<u_short>(one.dwLocalPort) == to->sin_port;
+        });
+    };
+    return any([](void*, void* out, DWORD* size) { return GetExtendedTcpTable(out, size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0); }, static_cast<MIB_TCPTABLE_OWNER_PID*>(nullptr))
+        || any([](void*, void* out, DWORD* size) { return GetExtendedUdpTable(out, size, FALSE, AF_INET, UDP_TABLE_OWNER_PID, 0); }, static_cast<MIB_UDPTABLE_OWNER_PID*>(nullptr));
+}
+
+extern "C" {
+int WSAAPI __real_connect(SOCKET, const sockaddr*, int);
+int WSAAPI __wrap_connect(SOCKET socket, const sockaddr* at, int size)
+{
+    if (bao::mayConnect(at, toItself))
+        return __real_connect(socket, at, size);
+    WSASetLastError(WSAEACCES);
+    return SOCKET_ERROR;
+}
+
+int WSAAPI __real_getaddrinfo(const char*, const char*, const addrinfo*, addrinfo**);
+int WSAAPI __wrap_getaddrinfo(const char* name, const char* service, const addrinfo* hints, addrinfo** found)
+{
+    int error = __real_getaddrinfo(name, service, hints, found);
+    if (!error)
+        bao::nameResolved(name, *found);
+    return error;
 }
 }

@@ -36,7 +36,6 @@
 namespace bao {
 
 const char* const systemName = "darwin";
-const bool hasPermissions = true;
 void suitCPUs() { }
 Confined confine(const Wish&) { return { { }, "only Linux has Landlock" }; }
 

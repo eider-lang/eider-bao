@@ -13,7 +13,6 @@ struct addrinfo;
 namespace bao {
 
 extern const char* const systemName; // as process.platform has it
-extern const bool hasPermissions; // whether host/permission.cpp can hold a program to what it may do
 void suitCPUs(); // once, before there are other threads
 
 std::string ownPath(); // of this executable; empty if the system does not say
@@ -31,6 +30,8 @@ bool isAbsolute(std::string_view path);
 // All of bao has `/` in paths. Programs see those of files as the system writes them, and give them in either way.
 std::string native(std::string path);
 std::string slashed(std::string path);
+std::string namespacedPath(const std::string& path); // as path.toNamespacedPath of Node answers it
+std::string plainPath(std::string_view path); // absolute, and the same for all names of a file but links
 std::vector<std::string> variables(); // "NAME=value"
 void forgetVariable(const char* name);
 std::string userLine(); // as in /etc/passwd; empty for an unknown one
@@ -93,7 +94,7 @@ void forgetSocket(int poller, int fd);
 int waitForSockets(int poller, Happened* out, int most, int milliseconds); // -1 is for ever
 
 // What the two functions that replace the system's in this program ask (host/permission.cpp).
-bool mayConnect(const sockaddr*);
+bool mayConnect(const sockaddr*, bool (*besides)(const sockaddr*) = nullptr); // `besides`: what may be if no rule allows it
 void nameResolved(const char* name, const addrinfo* found);
 
 // Files. Below 0 is minus the system's error number.
