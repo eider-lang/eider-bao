@@ -35,6 +35,12 @@ same 'bao run tell' $'before\ntried tell' "$(ran run tell)"
 same 'bao run node, with arguments' '["a b","c"] 1.2.3' "$(ran run node 'a b' c)"
 same 'bao --run node' '["a b"] undefined' "$(ran --run node -- 'a b')"
 timeout 30 "$bao" run bad > /dev/null 2>&1; same 'the code of a script' 3 $?
+mkdir -p tool/bin; echo '{ "name": "tool", "version": "1.0.0", "bin": "bin/tool.js" }' > tool/package.json
+printf '#!/usr/bin/env node\nconsole.log("tool", process.argv.slice(2).join("|"));\n' > tool/bin/tool.js
+echo '{ "name": "tried", "dependencies": { "tool": "file:./tool" }, "scripts": { "tell": "tool x" } }' > package.json
+timeout 60 "$bao" install > log 2>&1 || cat log
+same "a package's command" 'tool a b|c' "$(ran run tool 'a b' c)"
+same "a package's command in a script" 'tool x|y' "$(ran run tell y)"
 echo 'console.log("first"); setInterval(() => {}, 1000)' > watched.js
 timeout 30 "$bao" --watch watched.js > log 2>&1 & watcher=$!
 seen() { for _ in $(seq 100); do grep -q "$1" log && return; sleep 0.1; done; }

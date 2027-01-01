@@ -50,7 +50,8 @@ pub fn find(name: List[u8]) -> Result[Option[List[u8]], List[u8]] uses io, fs {
     }
     if steps.len() == 0 && name.len() > 0 && bytes.find_byte(name, 47, 0).is_none() {
         for dir in bytes.split(bins(here), system.here().separator) {
-            let command = path.join(dir, name)
+            let plain = path.join(dir, name)
+            let command = if system.here().sh { plain } else { bytes.concat(plain, ".cmd".bytes()) }
             if fs.exists(command) {
                 step(inout steps, List.new(), command)
                 break

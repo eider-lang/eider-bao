@@ -13,6 +13,7 @@ import std.child
 import std.env
 import std.fs
 import std.io as stdio
+import std.ioerror
 import std.time
 import http.pool
 import json
@@ -977,8 +978,32 @@ fn same(l: json.Doc, t: Tree, p: Project) -> bool uses fs {
 
 // ---- node_modules
 
+/// The program that a file names in its first line, or nothing: `node` of `#!/usr/bin/env node`.
+fn interpreter(head: List[u8]) -> List[u8] {
+    if !bytes.starts_with(head, b("#!")) { return List.new() }
+    let line = bytes.slice(head, 2, bytes.find_byte(head, 10, 0).unwrap_or(head.len()))
+    let mut words: List[List[u8]] = List.new()
+    for word in bytes.split(line, 32) {
+        let plain = if word.len() > 0 && word[word.len() - 1] == 13 { bytes.slice(word, 0, word.len() - 1) } else { word }
+        if plain.len() > 0 && !(bytes.eq(plain, b("-S")) && words.len() == 1) { words.push(plain) }
+    }
+    if words.len() == 0 { return List.new() }
+    let parts = bytes.split(words[0], 47)
+    let program = parts[parts.len() - 1]
+    if bytes.eq(program, b("env")) { if words.len() > 1 { words[1] } else { List.new() } } else { program }
+}
+
+/// Where a link is no command: as npm does, a file for cmd.exe and one for the shells that come with Git.
+fn starters(to: List[u8], target: List[u8], program: List[u8]) -> Result[bool, ioerror.Error] uses fs {
+    let mut own = target.copy()
+    for i in 0..own.len() { if own[i] == 47 { own[i] = 92 } }
+    let before = if program.len() > 0 { say(List[program, b(" ")]) } else { List.new() }
+    fs.write(say(List[to, b(".cmd")]), say(List[b("@"), before, b("\"%~dp0"), own, b("\" %*\r\n")]))?
+    fs.write(to, say(List[b("#!/bin/sh\nexec "), before, b("\"$(dirname \"$0\")/"), target, b("\" \"$@\"\n")]))
+}
+
 /// Links in node_modules/.bin to the commands of the packages at one level.
-fn link_bins(t: Tree, above: usize, on: List[bool]) -> Result[(), manifest.Failure] uses fs {
+fn link_bins(t: Tree, above: usize, on: List[bool]) -> Result[(), manifest.Failure] uses fs, io {
     let modules = fs.join(t.home(above), b("node_modules"))
     let bin = fs.join(modules, b(".bin"))
     sources.done(fs.remove_all(bin))?
@@ -993,8 +1018,13 @@ fn link_bins(t: Tree, above: usize, on: List[bool]) -> Result[(), manifest.Failu
                 made = true
                 let to = fs.join(bin, command)
                 sources.done(fs.remove_all(to))?
-                sources.done(fs.symlink(fs.normalize(fs.join(fs.join(b(".."), node.name), file)), to))?
-                let runs = fs.chmod(real, 493)
+                let target = fs.normalize(fs.join(fs.join(b(".."), node.name), file))
+                if system.here().sh {
+                    sources.done(fs.symlink(target, to))?
+                    let runs = fs.chmod(real, 493)
+                } else {
+                    sources.done(starters(to, target, interpreter(fs.read_range(real, 0, 256).unwrap_or(List.new()))))?
+                }
             }
         }
     }
@@ -1003,7 +1033,7 @@ fn link_bins(t: Tree, above: usize, on: List[bool]) -> Result[(), manifest.Failu
 
 /// The way from the directory of a link to a directory of the project.
 fn way(link: List[u8], dir: List[u8]) -> List[u8] {
-    if dir.len() > 0 && dir[0] == 47 { return dir }
+    if fs.is_absolute(dir) { return dir }
     let mut out: List[u8] = List.new()
     for part in bytes.split(fs.dirname(link), 47) { bytes.append(inout out, b("../")) }
     bytes.append(inout out, dir)
