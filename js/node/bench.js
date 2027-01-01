@@ -4,7 +4,7 @@ const { AsyncLocalStorage } = require('async_hooks');
 const { Readable } = require('stream');
 const path = require('path');
 const fs = require('fs');
-const { check } = globalThis.__bao_internal;
+const { check, system } = globalThis.__bao_internal;
 const { setTimeout, clearTimeout, setImmediate } = globalThis, now = process.hrtime.bigint;
 const invalidState = (text) => check.make(Error, 'ERR_INVALID_STATE', `Invalid state: ${text}`);
 const aborted = (cause) => Object.assign(new Error('The operation was aborted', { cause }), { name: 'AbortError', code: 'ABORT_ERR' });
@@ -205,7 +205,7 @@ delete BenchContext.close; delete BenchContext.results;
 
 // Where a function of this module was called.
 const placeOf = () => {
-  for (const line of new Error().stack.split('\n')) { const found = /@?(?:file:\/\/(?:\/(?=[A-Za-z]:))?)?((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(line); if (found) return { file: found[1], line: Number(found[2]), column: Number(found[3]) }; }
+  for (const line of new Error().stack.split('\n')) { const found = /@?(?:file:\/\/(?:\/(?=[A-Za-z]:))?)?((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(line); if (found) return { file: system.native(found[1]), line: Number(found[2]), column: Number(found[3]) }; }
   return { file: process.argv[1] ?? '', line: 1, column: 1 };
 };
 const readOptions = (given, isBench) => {

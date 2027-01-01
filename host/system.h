@@ -25,6 +25,7 @@ int64_t nanoseconds(); // on the clock of Eider's time.mono_ns
 
 // This process
 void prepareProcess(); // first of all
+std::vector<std::string> givenArguments(int count, char** texts); // from those of main, with the name of the program before them
 std::string workingDirectory(); // with `/` between its parts; empty if it is gone
 bool isAbsolute(std::string_view path);
 // All of bao has `/` in paths. Programs see those of files as the system writes them, and give them in either way.

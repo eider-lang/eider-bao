@@ -461,7 +461,8 @@ pub fn pipe(id: i64, f: i32, way: i32, l: Line, tell: Tell, settle: Settle) uses
             let end = if at + 65536 < b.len() { at + 65536 } else { b.len() }
             match fd.write(f, bytes.slice(b, at, end)) {
                 Ok(n) => { at += n as usize }
-                Err(e) => { return Err(e) }
+                // On Windows a pipe that is almost full may look as if it had room.
+                Err(e) => { if e.kind == ioerror.WouldBlock { time.sleep(time.millis(1)) } else { return Err(e) } }
             }
         }
         Ok(())

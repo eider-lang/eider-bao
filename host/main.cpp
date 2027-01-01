@@ -423,8 +423,12 @@ int main(int argc, char** argv)
     if (const char* watcher = getenv("BAO_WATCHER"); watcher && atoll(watcher) == bao::identity("ppid"))
         bao::endWithParent();
     int watchSignal = SIGTERM; // what tells a program to end when a file has changed
-    std::vector<std::string> arguments(argv + std::min(argc, 1), argv + argc);
-    std::string called = argc ? argv[0] : "";
+    std::vector<std::string> arguments = bao::givenArguments(argc, argv);
+    std::string called;
+    if (!arguments.empty()) {
+        called = arguments[0];
+        arguments.erase(arguments.begin());
+    }
     // A program that was compiled gets all the arguments. With BAO_AS_BAO, which `fork` and Bao.build set,
     // its executable is bao, and the first argument says what to run.
     bool asBao = getenv("BAO_AS_BAO");

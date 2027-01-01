@@ -114,12 +114,15 @@ pub fn members(d: json.Doc) -> Result[List[Member], manifest.Failure] uses fs {
 pub fn project(here: List[u8]) -> Result[(List[u8], List[u8]), manifest.Failure] uses fs {
     let mut own = here.copy()
     while !fs.exists(fs.join(own, "package.json".bytes())) {
-        if own.len() < 2 { return Ok((here, here)) }
-        own = fs.dirname(own)
+        let up = fs.dirname(own)
+        if bytes.eq(up, own) || own.len() < 2 { return Ok((here, here)) }
+        own = up
     }
     let mut above = own.copy()
     while above.len() > 1 {
-        above = fs.dirname(above)
+        let up = fs.dirname(above)
+        if bytes.eq(up, above) { break } // the root of a drive
+        above = up
         match manifest.read_json(fs.join(above, "package.json".bytes())) {
             Ok(Some(d)) => {
                 let path = parts(bytes.slice(own, above.len(), own.len()))

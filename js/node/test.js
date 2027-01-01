@@ -5,7 +5,7 @@ const assert = require('assert');
 const util = require('util');
 const { performance } = globalThis;
 const { AsyncLocalStorage } = require('async_hooks');
-const { check, inspect } = globalThis.__bao_internal;
+const { check, inspect, system } = globalThis.__bao_internal;
 const real = { setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, clearImmediate, Date, timeout: AbortSignal.timeout };
 const invalidState = (text) => check.make(Error, 'ERR_INVALID_STATE', `Invalid state: ${text}`);
 const running = new AsyncLocalStorage(), inHook = new AsyncLocalStorage(); // the test, and which of its hooks
@@ -487,7 +487,7 @@ const nameBefore = (file, line, column) => {
   return text?.[column - 1] === '(' ? /[\w$]*$/.exec(text.slice(0, column - 1)).index + 1 : column;
 };
 const placeOf = () => {
-  for (const line of new Error().stack.split('\n')) { const found = /@?(?:file:\/\/(?:\/(?=[A-Za-z]:))?)?((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(line); if (found) return { file: found[1], line: Number(found[2]), column: nameBefore(found[1], Number(found[2]), Number(found[3])) }; }
+  for (const line of new Error().stack.split('\n')) { const found = /@?(?:file:\/\/(?:\/(?=[A-Za-z]:))?)?((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(line); if (found) return { file: system.native(found[1]), line: Number(found[2]), column: nameBefore(found[1], Number(found[2]), Number(found[3])) }; }
   return {};
 };
 // tracing:node.test:start, :end and :error, for those that listen.

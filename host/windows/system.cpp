@@ -24,6 +24,7 @@ void ec_in_set(const uint8_t*, uint64_t);
 int64_t ec_out_len(void);
 int64_t ec_out_copy(uint8_t*, uint64_t, int64_t);
 int64_t ec_cwd(void);
+int64_t ec_args(void);
 int64_t ec_self_path(void);
 int64_t ec_fd_close(int32_t);
 int64_t ec_read_fd(int32_t, int64_t);
@@ -169,6 +170,17 @@ void prepareProcess()
         folder[0] -= L'a' - L'A';
         SetCurrentDirectoryW(folder);
     }
+}
+
+// Those of main have lost what the code page of the system does not have.
+std::vector<std::string> givenArguments(int, char**)
+{
+    std::vector<std::string> all;
+    ec_args();
+    std::string texts = taken();
+    for (size_t at = 0, end; (end = texts.find('\0', at)) != std::string::npos; at = end + 1)
+        all.push_back(texts.substr(at, end - at));
+    return all;
 }
 
 std::string workingDirectory()
