@@ -1,3 +1,5 @@
+# The same bytes on every system: scripts and the expected output of tests are compared as they are.
+* text=auto eol=lf
 # GitHub does not know Eider yet: color .ei files as the closest language it knows, and
 # keep them out of the language statistics.
 *.ei linguist-language=Rust linguist-detectable=false

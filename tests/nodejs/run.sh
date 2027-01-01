@@ -15,7 +15,7 @@ tests=${BAO_NODE_TESTS:-$HOME/.cache/bao-node-tests}
 if [ "$(cat "$tests/version" 2>/dev/null)" != "$version, module-hooks" ]; then
   mkdir -p "$tests"
   git -C "$tests" init -q
-  git -C "$tests" config core.longpaths true # for Windows
+  git -C "$tests" config core.longpaths true && git -C "$tests" config core.autocrlf false # for Windows
   git -C "$tests" sparse-checkout set --no-cone /test/parallel /test/module-hooks /test/common /test/fixtures
   git -C "$tests" fetch -q --depth 1 --filter=blob:none https://github.com/nodejs/node.git "refs/tags/$version" && git -C "$tests" checkout -q FETCH_HEAD || exit 1
   echo "$version, module-hooks" > "$tests/version"
