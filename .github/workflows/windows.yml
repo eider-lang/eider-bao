@@ -3,7 +3,7 @@ name: Windows
 on:
   push:
     branches: [bundler]
-    paths-ignore: ['**.md', 'host/unix/**', 'host/linux/**', 'host/macos/**', 'js/linux/**', 'js/macos/**', 'scripts/linux/**', 'scripts/macos/**', 'tests/**', '.github/workflows/[a-v]*.yml']
+    paths-ignore: ['**.md', 'host/unix/**', 'host/linux/**', 'host/macos/**', 'js/linux/**', 'js/macos/**', 'scripts/linux/**', 'scripts/macos/**', 'tests/**', '!tests/windows*', '!tests/nodejs/run.sh', '.github/workflows/[a-v]*.yml']
   workflow_dispatch:
 permissions:
   contents: read
