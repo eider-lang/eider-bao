@@ -4,7 +4,7 @@ const { join, resolve, basename, dirname, isAbsolute, sep, toNamespacedPath } = 
 const { fileURLToPath } = require('url');
 const internal = globalThis.__bao_internal, { operation, codeOf, FILE, asBuffer, fromText, viewOf, check, running, isRefusal, OPENING, system, errorNumber } = internal;
 // core/files.ei has the same list.
-const READ = 15, REMOVE = 8, RENAME = 9, REALPATH = 11, SYMLINK = 12, CHMOD = 13;
+const READ = 15, REMOVE = 8, RENAME = 9, REALPATH = 11, SYMLINK = 12, CHMOD = 13, LINK_KIND = 70;
 // And host/files.cpp these.
 const [OPEN, CLOSE, READ_FD, WRITE_FD, STAT, LSTAT, FSTAT, FTRUNCATE, FSYNC, READLINK, UTIMES, LINK, CHOWN, ACCESS, TRUNCATE, MKDIR_ONE, RMDIR, UNLINK, FUTIMES, FCHMOD, STATFS, FDATASYNC, LUTIMES,
   MKDTEMP, LCHOWN, FCHOWN] = Array.from({ length: 26 }, (_, i) => i + 20);
@@ -325,7 +325,8 @@ const functions = {
   *symlink(target, path, type) {
     check.oneOf(type, 'type', ['dir', 'file', 'junction', null, undefined]);
     target = pathOf(target, 'target');
-    yield [SYMLINK, 'symlink', pathOf(path), target];
+    if (process.platform === 'win32') yield [LINK_KIND, 'symlink', pathOf(path), ({ dir: 'd', file: 'f', junction: 'j' }[type] ?? 'a') + target];
+    else yield [SYMLINK, 'symlink', pathOf(path), target];
   },
   *chmod(path, mode) { path = pathOf(path); yield [CHMOD, 'chmod', path, String(modeOf(mode) & 0o7777)]; },
   *mkdtemp(prefix, options) { const encoding = encodingOf(options); return encoded(system.native(yield* temporary(MKDTEMP, 'mkdtemp', templateOf(pathOf(prefix, 'prefix')))), encoding); },
@@ -546,7 +547,9 @@ function* copyEntry(from, to, o, top) {
         yield* functions.unlink(to);
       }
     }
-    yield* functions.symlink(target, to);
+    let leads; // only Windows asks for it: the target's copy may not be there yet
+    if (process.platform === 'win32') try { leads = (yield* statOf(from)).isDirectory() ? 'dir' : 'file'; } catch { /* nowhere */ }
+    yield* functions.symlink(target, to, leads);
   } else if (source.isFile() || source.isCharacterDevice() || source.isBlockDevice()) {
     if (there) {
       if (o.force) yield* functions.unlink(to);

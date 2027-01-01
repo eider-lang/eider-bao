@@ -21,7 +21,7 @@ constexpr uint32_t kModified = 2, kCreated = 0x100, kDeleted = 0x200, kSelfDelet
 struct Watched {
     int number, out;
     std::wstring directory, file; // file: only this one in it, if it has a name
-    HANDLE handle, stop;
+    HANDLE handle, stop, begun; // begun: what happens from now on is told
     std::thread thread;
 };
 // Never taken down: their threads run until the process ends.
@@ -54,6 +54,7 @@ void follow(Watched& w)
     OVERLAPPED state { };
     state.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     while (ReadDirectoryChangesW(w.handle, buffer, sizeof buffer, w.file.empty(), kinds, nullptr, &state, nullptr)) {
+        SetEvent(w.begun);
         HANDLE events[] = { w.stop, state.hEvent };
         DWORD size = 0;
         if (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0) {
@@ -81,6 +82,7 @@ void follow(Watched& w)
             at += one->NextEntryOffset;
         }
     }
+    SetEvent(w.begun);
     CloseHandle(state.hEvent);
     if (w.file.empty())
         tell(w, kSelfDeleted, "");
@@ -130,10 +132,11 @@ int watchFile(int notifier, const char* path)
         return -1;
     }
     std::lock_guard guard(lock);
-    auto w = std::make_unique<Watched>(++last, notifiers[notifier], std::move(directory), std::move(file), handle, CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    auto w = std::make_unique<Watched>(++last, notifiers[notifier], std::move(directory), std::move(file), handle, CreateEventW(nullptr, TRUE, FALSE, nullptr), CreateEventW(nullptr, TRUE, FALSE, nullptr));
     Watched* one = w.get();
     watched[one->number] = std::move(w);
     one->thread = std::thread([one] { follow(*one); });
+    WaitForSingleObject(one->begun, INFINITE);
     return one->number;
 }
 
@@ -152,6 +155,7 @@ int unwatchFile(int, int number)
     w->thread.join();
     CloseHandle(w->handle);
     CloseHandle(w->stop);
+    CloseHandle(w->begun);
     return 0;
 }
 

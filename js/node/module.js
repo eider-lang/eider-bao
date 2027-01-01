@@ -117,11 +117,11 @@ module.exports = Object.assign(Module, {
     const above = (directory) => {
       for (let at = directory; ; at = path.dirname(at)) {
         const file = path.join(at, 'package.json');
-        if (existsSync(file)) return file;
+        if (existsSync(file)) return path.toNamespacedPath(file);
         if (at === path.dirname(at) || at.endsWith(`${path.sep}node_modules`)) return undefined;
       }
     };
-    if (/^(?:\.\.?(?:\/|$)|\/|file:)/.test(specifier)) {
+    if (path.isAbsolute(specifier) || /^(?:\.\.?(?:\/|$)|file:)/.test(specifier)) {
       const target = specifier.startsWith('file:') ? fileURLToPath(specifier) : path.resolve(path.dirname(from), specifier);
       const stat = statSync(target, { throwIfNoEntry: false });
       return above(stat?.isDirectory() ? target : path.dirname(stat ? target : requireFrom(from).resolve(target)));
@@ -129,7 +129,7 @@ module.exports = Object.assign(Module, {
     const [name] = /^(?:@[^/]+\/)?[^/]+/.exec(specifier) ?? [''];
     for (const directory of Module._nodeModulePaths(path.dirname(from))) {
       const file = path.join(directory, name, 'package.json');
-      if (existsSync(file)) return file;
+      if (existsSync(file)) return path.toNamespacedPath(file);
     }
     throw check.make(Error, 'ERR_MODULE_NOT_FOUND', `Cannot find package '${name}' imported from ${from}`);
   },

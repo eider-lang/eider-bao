@@ -1140,7 +1140,14 @@ fn write_modules(inout t: Tree, p: Project, store: sources.Store, production: bo
             let path = tree.path(fresh[k])
             if is_linked(n) {
                 sources.done(fs.mkdir_all(fs.dirname(path)))?
-                return sources.done(fs.symlink(way(path, if n.dir.len() > 0 { n.dir } else { bytes.slice(n.url, 5, n.url.len()) }), path))
+                let to = way(path, if n.dir.len() > 0 { n.dir } else { bytes.slice(n.url, 5, n.url.len()) })
+                if !system.here().sh { // where a link to a folder is of another kind, and not for everyone
+                    return match files.run(70, path, bytes.concat(b("p"), to)) {
+                        Ok(_) => Ok(())
+                        Err(e) => Err(e.message.bytes())
+                    }
+                }
+                return sources.done(fs.symlink(to, path))
             }
             match sources.of(n.range) {
                 sources.Directory(from) => {

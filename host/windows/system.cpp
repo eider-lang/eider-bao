@@ -4,6 +4,8 @@
 #include "confine.h"
 #include "system.h"
 
+#include <winioctl.h>
+
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -482,6 +484,7 @@ static int numberOf(DWORD error)
     switch (error) {
     case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_INVALID_NAME: return ENOENT;
     case ERROR_DIRECTORY: return ENOTDIR;
+    case ERROR_ALREADY_EXISTS: case ERROR_FILE_EXISTS: return EEXIST;
     case ERROR_ACCESS_DENIED: case ERROR_PRIVILEGE_NOT_HELD: return EACCES;
     case ERROR_INVALID_PARAMETER: return ESRCH; // OpenProcess, of a process that is not there
     default: return EINVAL;
@@ -520,6 +523,55 @@ static int64_t priority(const std::string& data, std::string& answer)
     return code;
 }
 
+// A junction: a folder that leads to another one of this machine, for which nobody needs a right of their own, as for links.
+static DWORD makeJunction(const std::wstring& path, const std::wstring& target)
+{
+    wchar_t full[32768];
+    DWORD size = GetFullPathNameW(target.c_str(), 32768, full, nullptr);
+    if (!size || size >= 16000)
+        return ERROR_INVALID_NAME;
+    while (size > 3 && full[size - 1] == L'\\')
+        size--;
+    std::wstring shown(full, size), real = L"\\??\\" + shown;
+    if (!CreateDirectoryW(path.c_str(), nullptr))
+        return GetLastError();
+    HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    // REPARSE_DATA_BUFFER, which only the headers for drivers have: both names with a zero after each.
+    struct Head { DWORD tag; WORD size, unused, realAt, realSize, shownAt, shownSize; };
+    auto bytes = [](const std::wstring& s) { return static_cast<WORD>(s.size() * sizeof(wchar_t)); };
+    Head head { IO_REPARSE_TAG_MOUNT_POINT, static_cast<WORD>(8 + bytes(real) + 2 + bytes(shown) + 2), 0, 0, bytes(real), static_cast<WORD>(bytes(real) + 2), bytes(shown) };
+    std::string all(reinterpret_cast<const char*>(&head), sizeof head);
+    for (auto* name : { &real, &shown })
+        all.append(reinterpret_cast<const char*>(name->c_str()), bytes(*name) + 2);
+    DWORD error = 0, got = 0;
+    if (handle == INVALID_HANDLE_VALUE || !DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, all.data(), static_cast<DWORD>(all.size()), nullptr, 0, &got, nullptr))
+        error = GetLastError();
+    if (handle != INVALID_HANDLE_VALUE)
+        CloseHandle(handle);
+    if (error)
+        RemoveDirectoryW(path.c_str());
+    return error;
+}
+// `kind` is d for a folder, f for a file, j for a junction, a for what the target is, and p for that too, as a junction to
+// a folder when this user may not make links.
+static int64_t makeLink(const std::string& at, char kind, const std::string& to)
+{
+    std::wstring path = wide(native(at)), target = wide(native(to));
+    std::wstring from = isAbsolute(to) ? target : path.substr(0, path.find_last_of(L'\\') + 1) + target;
+    if (kind == 'j') {
+        DWORD error = makeJunction(path, from);
+        return error ? -numberOf(error) : 0;
+    }
+    DWORD attributes = GetFileAttributesW(from.c_str());
+    bool folder = kind == 'd' || (kind != 'f' && attributes != INVALID_FILE_ATTRIBUTES && attributes & FILE_ATTRIBUTE_DIRECTORY);
+    if (CreateSymbolicLinkW(path.c_str(), target.c_str(), (folder ? SYMBOLIC_LINK_FLAG_DIRECTORY : 0) | 2 /* without the right, where the system is set to allow that */))
+        return 0;
+    DWORD error = GetLastError();
+    if (kind == 'p' && folder && error == ERROR_PRIVILEGE_NOT_HELD)
+        error = makeJunction(path, from);
+    return !error ? 0 : error == ERROR_PRIVILEGE_NOT_HELD ? -EPERM : -numberOf(error);
+}
+
 // What core/windows/files.ei does not have, by the numbers of host/unix/files.cpp.
 int64_t fileCall(int op, std::string& path, const std::string& data, std::string& answer)
 {
@@ -535,6 +587,8 @@ int64_t fileCall(int op, std::string& path, const std::string& data, std::string
     }
     case 54:
         return priority(data, answer);
+    case 70: // a link; only here it says what it leads to
+        return makeLink(path, data.empty() ? 'a' : data[0], data.substr(data.empty() ? 0 : 1));
     }
     return -ENOSYS;
 }
