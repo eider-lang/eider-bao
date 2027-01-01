@@ -64,7 +64,7 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `require.extensions` and `module._compile`, or with `module.registerHooks`, `module.register` and
   `--experimental-loader`; `--conditions` adds a condition for `exports`.
 - **Native code without an addon.** `node:ffi` calls the functions of any shared library, as in Node 26. With Eider, for example, put
-  `export fn add(a: i32, b: i32) -> i32 { a + b }` in `adder.ei` and run `eider build --lib adder.ei`. Then, on Linux:
+  `export fn add(a: i32, b: i32) -> i32 { a + b }` in `adder.ei` and run `eider build --lib adder.ei`. Then (on Windows with `libadder.dll`):
 
   ```ts
   import { dlopen } from 'node:ffi';
