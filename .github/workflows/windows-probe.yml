@@ -16,47 +16,17 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: '53073741844'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: gh run download "$RUN" -n bao-windows -D build && BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh --fetch
+      - run: |
+          gh run download 53196764334 -n bao-windows -D new; gh run download 53195450294 -n bao-windows -D old
+          mkdir -p build && cp new/bao.exe build/ && BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh --fetch
       - run: |
           set +e
-          bao=$PWD/build/bao.exe; cd "$(cygpath "$RUNNER_TEMP")/node-tests"
-          cat > trace.cjs <<'J'
-          const t0 = Date.now(), seen = new Map();
-          const { EventEmitter } = require('events'), fs = require('fs');
-          const say = (...a) => fs.writeSync(2, `${Date.now() - t0} ${a.join(' ')}\n`);
-          const emit = EventEmitter.prototype.emit;
-          EventEmitter.prototype.emit = function (name, ...a) {
-            const kind = this.constructor?.name;
-            if (/Socket|Server|ChildProcess|Session|Stream|Incoming|ClientRequest/.test(kind) && !/^(newListener|removeListener)$/.test(String(name)) && this.fd !== 2) {
-              if (!seen.has(this)) seen.set(this, seen.size + 1);
-              if (seen.size < 60) say(kind + '#' + seen.get(this), String(name), a[0] instanceof Error ? a[0].stack.split('\n').slice(0, 3).join(' | ') : a[0]?.length ?? '');
-            }
-            return emit.call(this, name, ...a);
-          };
-          setTimeout(() => {
-            say('STILL HERE', process.getActiveResourcesInfo().join());
-            for (const [o, n] of seen) if (o.readyState !== undefined || o.listening !== undefined) say(n, o.constructor.name, o.readyState, 'destroyed', o.destroyed, 'ended', o.readableEnded, o.writableFinished, 'flow', o.readableFlowing, 'left', o.writableLength, 'listening', o.listening);
-            process.exit(99);
-          }, 5000).unref();
-          setInterval(() => {}, 1e6).unref();
-          J
-          for t in http2-pipe; do
-            echo "::group::$t"; timeout -s KILL 9 "$bao" -r ./trace.cjs test/parallel/test-$t.js > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | tail -60; echo "::endgroup::"
+          at=$PWD; cd "$(cygpath "$RUNNER_TEMP")/node-tests/test/parallel"; export NODE_DEBUG=test
+          for which in new old; do
+            for i in 1 2 3 4 5 6; do
+              timeout -s KILL 6 "$at/$which/bao.exe" test-child-process-fork-net-server.js > out 2>&1 < /dev/null; code=$?
+              echo "$which $code $(grep -c . out)"; [ $code = 0 ] || { cut -c1-160 out; tasklist //FI "IMAGENAME eq bao.exe" //NH; taskkill //F //IM bao.exe > /dev/null 2>&1; }
+            done
           done
-          echo "::group::names"; cd "$RUNNER_TEMP"
-          cat > names.cjs <<'J'
-          const fs = require('fs'), path = require('path'), cp = require('child_process');
-          const show = (name, r) => console.log(name, r.status, r.error?.message, JSON.stringify(String(r.stdout)), JSON.stringify(String(r.stderr)));
-          for (const name of ['plain', '\u00e9', '\u5409', '\u{20BB7}']) {
-            const at = path.join(require('os').tmpdir(), 'm-' + name), turned = at.replaceAll('\\', '/');
-            fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'package.json'), '{"scripts":{"u":"cd"}}');
-            show(name + ' cmd', cp.spawnSync('cmd.exe', ['/c', 'cd'], { cwd: turned }));
-            show(name + ' env', cp.spawnSync(process.env.ComSpec, ['/c', 'cd'], { cwd: turned, env: { ...process.env, PATH: at + ';' + process.env.PATH, npm_package_json: at } }));
-            show(name + ' run', cp.spawnSync(process.execPath, ['run', 'u'], { cwd: at }));
-            show(name + ' real', cp.spawnSync(process.execPath, ['run', 'u'], { cwd: fs.realpathSync.native(at) }));
-          }
-          J
-          timeout 30 "$bao" names.cjs; echo "::endgroup::"
