@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: gh run download "$RUN" -n bao-windows -D build && BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh --fetch
       - run: |
+          set +e
           bao=$PWD/build/bao.exe; cd "$(cygpath "$RUNNER_TEMP")/node-tests"
           cat > trace.cjs <<'J'
           const t0 = Date.now(), seen = new Map();
