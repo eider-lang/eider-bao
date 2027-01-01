@@ -387,7 +387,7 @@ class Socket extends Duplex {
       this.#closed = true;
       this.connecting = false;
       if (failed) this.destroy(systemError(text, 'connect', this._to));
-      else if (code === 1 && !this.destroyed && !this._heardAll) this.destroy(systemError(text, 'read'));
+      else if (code === 1 && !this.destroyed && !this._heardAll && !(this.#way === 2 && system.pipesReset && codeOf(text) === 'ECONNRESET')) this.destroy(systemError(text, 'read'));
       else if (!this.destroyed && !this.readableEnded && !this.readable) this.destroy();
       else if (!this.destroyed && !this._readableState.ended) this._ends(); // what came is still to be read
       else if (!this.destroyed && this.readableEnded && this.writableFinished) this.destroy();

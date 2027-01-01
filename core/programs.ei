@@ -163,6 +163,8 @@ fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Resul
     let mut arguments: List[List[u8]] = List[program]
     o = o.with_name(from.next())
     while from.at + 1 < from.parts.len() { arguments.push(from.next()) }
+    // Windows gives the arguments of a batch file to cmd.exe, which can take them for commands.
+    if !system.here().sh && is_batch(program) { return Err(ioerror.from_status("start", -(EINVAL as i64))) }
     let c = child.start_with(arguments, o)?
     for (i, n) in List[(0, c.stdin), (1, c.stdout), (2, c.stderr)] {
         if n < 0 { continue }
@@ -171,6 +173,16 @@ fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Resul
     }
     unsafe { bao_started(c.pid) }
     Ok(c.pid)
+}
+
+/// Whether a name ends in `.bat` or `.cmd`. Spaces and dots after that do not count there.
+fn is_batch(name: List[u8]) -> bool {
+    let mut end = name.len()
+    while end > 0 && (name[end - 1] == 32 || name[end - 1] == 46) { end -= 1 }
+    if end < 4 { return false }
+    let mut last: List[u8] = List.new()
+    for c in bytes.slice(name, end - 4, end) { last.push(c | 32) } // in small letters
+    bytes.eq(last, ".bat".bytes()) || bytes.eq(last, ".cmd".bytes())
 }
 
 fn stream(o: child.Spawn, i: i32, s: child.Stdio) -> child.Spawn { if i == 0 { o.with_stdin(s) } else if i == 1 { o.with_stdout(s) } else { o.with_stderr(s) } }

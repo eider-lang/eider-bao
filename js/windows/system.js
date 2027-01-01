@@ -19,6 +19,7 @@ const system = {
   home: 'USERPROFILE', temporary: () => (process.env.TEMP || process.env.TMP || `${process.env.SystemRoot || process.env.windir}\\temp`).replace(/(?<=[^:])\\$/, ''),
   brokenPipe: 22, // what its C library says when nobody reads a pipe any more
   sharesPorts: false, // whether programs can listen on one port side by side
+  pipesReset: true, // whether a pipe of a program that was ended is reset, and not at its end
   endOfLine: '\r\n', nowhere: '\\\\.\\nul', pieceSize: 16384, // how much a stream holds
   type: 'Windows_NT', trees: true, // watching a directory tells of all that is in it
   machines: { x64: 'x86_64', arm64: 'arm64' }, browser: () => 'Win32',

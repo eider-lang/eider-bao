@@ -149,16 +149,19 @@ class ChildProcess extends EventEmitter {
     options.stdio = streams;
     check.oneOf(options.serialization, 'options.serialization', [undefined, 'json', 'advanced']);
     const serialization = options.serialization || 'json';
+    // Windows has only plain pipes for the first three streams, so a channel there gets a number after the others.
+    const moved = ipc >= 0 && ipc < 3 && process.platform === 'win32', channelAt = moved ? streams.length : ipc;
+    const told = moved ? [...streams.with(ipc, { kind: 'ignore' }), { kind: 'duplex' }] : streams;
     if (ipc >= 0) {
       if (options.envPairs === undefined) options.envPairs = []; else check.array(options.envPairs, 'options.envPairs');
-      options.envPairs.push(`NODE_CHANNEL_FD=${ipc}`, `NODE_CHANNEL_SERIALIZATION_MODE=${serialization}`);
+      options.envPairs.push(`NODE_CHANNEL_FD=${channelAt}`, `NODE_CHANNEL_SERIALIZATION_MODE=${serialization}`);
     }
     this.spawnfile = check.string(options.file, 'options.file');
     if (options.args !== undefined) check.array(options.args, 'options.args');
     this.spawnargs = options.args ?? [];
     if (started.hasSubscribers) started.start.publish({ process: this, options });
     let fds = [], failed = 0;
-    try { [this.pid, ...fds] = decode(__bao_file(SPAWN, describe(options, streams))).split(' ').map(Number); } catch (error) {
+    try { [this.pid, ...fds] = decode(__bao_file(SPAWN, describe(options, told))).split(' ').map(Number); } catch (error) {
       if (internal.isRefusal(error)) throw error;
       failed = errno.numberIn(error);
       this.pid = undefined;
@@ -188,7 +191,7 @@ class ChildProcess extends EventEmitter {
     if (ipc >= 0) {
       this.#left++;
       let over = false;
-      const { listening } = open(this, fds[ipc], serialization === 'advanced', () => { if (!over) { over = true; closed(); } });
+      const { listening } = open(this, fds[channelAt], serialization === 'advanced', () => { if (!over) { over = true; closed(); } });
       this.on('newListener', (name) => { if (name === 'message') listening(); });
     }
     const wait = operation(FILE, WAIT, String(pid)), watch = this.#watch = operation.last();
