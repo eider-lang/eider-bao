@@ -258,8 +258,24 @@ pub fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, 
         Some(path) => path,
         None => net.parse(host, port)?,
     }
-    let s = net.listener(a, true)?
-    Ok(s as i64 * 65536 + net.local_addr(s)?.port as i64)
+    let s = net.socket(a.family, net.STREAM, true)?
+    match bound(s, a) {
+        Ok(real) => Ok(s as i64 * 65536 + real as i64)
+        Err(e) => {
+            let _ = fd.close(s)
+            Err(e)
+        }
+    }
+}
+
+/// As `net.listener`, but one that listens at all addresses of IPv6 takes those of IPv4 too, which Windows does not do by
+/// itself.
+fn bound(s: i32, a: net.Addr) -> Result[i32, ioerror.Error] uses net {
+    if a.family != net.UNIX { net.set_option(s, net.REUSE_ADDR, 1)? }
+    if a.family == net.IPV6 { net.set_option(s, net.V6_ONLY, 0)? }
+    net.bind(s, a)?
+    net.listen(s, 128)?
+    Ok(net.local_addr(s)?.port)
 }
 
 // The certificates and the key; whom clients' certificates must come from; and "require" or
