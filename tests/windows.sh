@@ -46,6 +46,11 @@ timeout 60 "$bao" install > log 2>&1 || cat log
 head -c 300 node_modules/.bin/tool*
 same "a package's command" 'tool a b|c' "$(ran run tool 'a b' c)"
 same "a package's command in a script" 'tool x|y' "$(ran run tell y)"
+# An executable keeps to the permissions of package.json, and its errors tell the place in the source.
+mkdir -p alone/data alone/src; echo '{ "bao": { "permissions": { "fs-read": ["./data/"] } } }' > alone/package.json; echo yes > alone/data/a; echo no > alone/b
+printf 'type Name = string;\nconst read = (name: Name) => { try { return require("fs").readFileSync(require("path").join(require("path").dirname(process.execPath), name), "utf8").trim(); } catch (e: any) { return e.code; } };\nconsole.log(read("data/a"), read("b"));\nconst told = new Error("x").stack!;\nconsole.log(/src.main\\.ts:4:/.test(told) || told);\n' > alone/src/main.ts
+(cd alone && timeout 60 "$bao" build src/main.ts --compile --sourcemap --outfile app > ../log 2>&1) || cat log
+same 'bao build --compile' 'yes ERR_ACCESS_DENIED true' "$(timeout 30 alone/app 2> said | tr -d '\r' | paste -sd' ')"
 echo 'console.log("first"); setInterval(() => {}, 1000)' > watched.js
 timeout 30 "$bao" --watch watched.js > log 2>&1 & watcher=$!
 seen() { for _ in $(seq 100); do grep -q "$1" log && return; sleep 0.1; done; }
