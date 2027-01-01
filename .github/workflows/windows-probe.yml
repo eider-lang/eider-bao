@@ -1,0 +1,47 @@
+# Looks at single things on Windows with the last bao built there; changed for each question, and to go when the port is done.
+name: Windows probe
+on:
+  push:
+    branches: [bundler]
+    paths: ['.github/workflows/windows-probe.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: '53063188914'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: gh run download "$RUN" -n bao-windows -D build && BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh --fetch
+      - run: |
+          bao=$PWD/build/bao.exe; cd "$(cygpath "$RUNNER_TEMP")/node-tests"
+          cat > trace.cjs <<'J'
+          const t0 = Date.now(), seen = new Map();
+          const { EventEmitter } = require('events'), fs = require('fs');
+          const say = (...a) => fs.writeSync(2, `${Date.now() - t0} ${a.join(' ')}\n`);
+          const emit = EventEmitter.prototype.emit;
+          EventEmitter.prototype.emit = function (name, ...a) {
+            const kind = this.constructor?.name;
+            if (/Socket|Server|ChildProcess|Session|Stream|Incoming|ClientRequest/.test(kind) && !/^(newListener|removeListener)$/.test(String(name)) && this.fd !== 2) {
+              if (!seen.has(this)) seen.set(this, seen.size + 1);
+              if (seen.size < 60) say(kind + '#' + seen.get(this), String(name), a[0] instanceof Error ? a[0].stack.split('\n').slice(0, 3).join(' | ') : a[0]?.length ?? '');
+            }
+            return emit.call(this, name, ...a);
+          };
+          setTimeout(() => {
+            say('STILL HERE', process.getActiveResourcesInfo().join());
+            for (const [o, n] of seen) if (o.readyState !== undefined || o.listening !== undefined) say(n, o.constructor.name, o.readyState, 'destroyed', o.destroyed, 'ended', o.readableEnded, o.writableFinished, 'flow', o.readableFlowing, 'left', o.writableLength, 'listening', o.listening);
+            process.exit(99);
+          }, 5000).unref();
+          setInterval(() => {}, 1e6).unref();
+          J
+          for t in net-unref-timer-parent-undefined http-zero-length-write http-response-statuscode http-upgrade-server tls-pause tls-getprotocol https-drain http2-pipe http2-respond-file http2-window-size http-keep-alive http-timeout net-server-reset http-keepalive-request util-getcallsites-preparestacktrace dns-setserver-when-querying process-getactivehandles; do
+            echo "::group::$t"; timeout -s KILL 12 "$bao" -r ./trace.cjs test/parallel/test-$t.js 2>&1 < /dev/null | cut -c1-260 | head -90; echo "code ${PIPESTATUS[0]}"; echo "::endgroup::"
+          done

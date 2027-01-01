@@ -1037,7 +1037,7 @@ fn way(link: List[u8], dir: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for part in bytes.split(fs.dirname(link), 47) { bytes.append(inout out, b("../")) }
     bytes.append(inout out, dir)
-    out
+    fs.normalize(out) // Windows does not follow a link with `.` in it
 }
 
 fn is_linked(n: Node) -> bool { n.dir.len() > 0 || bytes.starts_with(n.url, b("link:")) }

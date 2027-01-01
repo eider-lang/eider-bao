@@ -3,7 +3,7 @@ name: macOS
 on:
   push:
     branches: [bundler]
-    paths-ignore: ['**.md', '*/windows/**', 'tests/windows*', '.github/workflows/windows.yml']
+    paths-ignore: ['**.md', '*/windows/**', 'tests/windows*', '.github/workflows/windows*.yml']
   workflow_dispatch:
 permissions:
   contents: read

@@ -438,6 +438,8 @@ JSC_DEFINE_HOST_FUNCTION(newWorker, (JSGlobalObject* globalObject, CallFrame* ca
     }
     Worker worker;
     worker.file = utf8(globalObject, callFrame->argument(0));
+    if (isAbsolute(worker.file))
+        worker.file = slashed(worker.file);
     worker.eval = !callFrame->argument(1).isUndefined();
     worker.source = utf8(globalObject, callFrame->argument(1));
     worker.boot = messageOf(globalObject, callFrame->argument(2), callFrame->argument(3));
