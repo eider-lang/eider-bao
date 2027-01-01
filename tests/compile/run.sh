@@ -14,9 +14,9 @@ for options in "" "--minify --sourcemap"; do
   "$bao" build "$here/app/main.ts" --compile --outfile "$tmp/bin/app" $options > "$tmp/log" 2>&1 || { fail "build $options"; cat "$tmp/log"; }
   { (cd "$tmp/else" && ../bin/app --version 'two words' -e) 2>&1; (cd "$tmp/else" && "$tmp/bin/app" worker) 2>&1; } | diff "$here/expected.out" - || fail "what it prints ($options)"
 done
-# An error names the program and ends with 1.
+# An error tells the place in the source (the last build has a source map) and ends with 1.
 "$tmp/bin/app" throw > "$tmp/error" 2>&1; [ $? = 1 ] || fail 'the code of an error'
-grep -q "$tmp/bin/app.js:" "$tmp/error" || { fail 'the place of an error'; cat "$tmp/error"; }
+grep -q "app/greet.ts:1:" "$tmp/error" || { fail 'the place of an error'; cat "$tmp/error"; }
 # While it runs it can be made again, and a compiled program can compile another.
 "$tmp/bin/app" worker > /dev/null & BAO_AS_BAO=1 "$tmp/bin/app" build "$here/app/greet.ts" --compile --outfile "$tmp/bin/app" > /dev/null || fail 'made again'; wait
 size=$(($(stat -c %s "$tmp/bin/app") - $(stat -c %s "$bao")))
