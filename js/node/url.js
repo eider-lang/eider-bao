@@ -1,6 +1,6 @@
 // node:url
 const { check } = globalThis.__bao_internal;
-const path = require('path'), querystring = require('querystring');
+const path = require('path'), querystring = require('querystring'), onWindows = process.platform === 'win32';
 const URL = globalThis.URL, URLSearchParams = globalThis.URLSearchParams;
 const wrong = (code, message, input) => Object.assign(check.make(TypeError, code, message), input !== undefined && { input });
 const invalid = (input) => wrong('ERR_INVALID_URL', 'Invalid URL', input);
@@ -12,7 +12,7 @@ const pathnameOf = (url, windows) => {
   if (typeof url !== 'string' && !(url instanceof URL) && !(typeof url?.href === 'string' && url.protocol)) throw check.invalidType('path', ['string', 'URL'], url);
   url = new URL(url);
   if (url.protocol !== 'file:') throw wrong('ERR_INVALID_URL_SCHEME', 'The URL must be of scheme file');
-  if (url.hostname && !windows) throw wrong('ERR_INVALID_FILE_URL_HOST', 'File URL host must be "localhost" or empty on linux');
+  if (url.hostname && !windows) throw wrong('ERR_INVALID_FILE_URL_HOST', 'File URL host must be "localhost" or empty on ' + process.platform);
   if ((windows ? /%2f|%5c/i : /%2f/i).test(url.pathname)) throw wrong('ERR_INVALID_FILE_URL_PATH', `File URL path must not include encoded ${windows ? '\\ or ' : ''}/ characters`, url);
   return url;
 };
@@ -25,12 +25,12 @@ const pathOf = (url, windows, decode) => {
   if (!/^\\[a-z]:/i.test(name)) throw wrong('ERR_INVALID_FILE_URL_PATH', 'File URL path must be absolute', url);
   return name.slice(1);
 };
-const fileURLToPath = (url, options) => pathOf(url, options?.windows, decodeURIComponent);
+const fileURLToPath = (url, options) => pathOf(url, options?.windows ?? onWindows, decodeURIComponent);
 // For names that are not UTF-8.
-const fileURLToPathBuffer = (url, options) => Buffer.from(pathOf(url, options?.windows, bytesOf), 'latin1');
+const fileURLToPathBuffer = (url, options) => Buffer.from(pathOf(url, options?.windows ?? onWindows, bytesOf), 'latin1');
 const pathToFileURL = (name, options) => {
   check.string(name, 'path');
-  const windows = !!options?.windows, { resolve, sep } = windows ? path.win32 : path, server = windows && name.startsWith('\\\\') && !/^\\\\\?\\[a-z]:/i.test(name);
+  const windows = !!(options?.windows ?? onWindows), { resolve, sep } = windows ? path.win32 : path.posix, server = windows && name.startsWith('\\\\') && !/^\\\\\?\\[a-z]:/i.test(name);
   if (windows && !server && name.startsWith('\\\\')) name = name.slice(4); // \\?\C:\path
   let full = server ? name : resolve(name), host = '';
   if (server || (windows && full.startsWith('\\\\'))) {

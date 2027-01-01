@@ -390,11 +390,11 @@ pub fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Te
     // Nothing is read once the socket is shut down: Linux then would not tell the other side that
     // what it still sends goes nowhere, and it would wait for room for ever.
     let gone = sync.lock(false)
-    // Another program has the socket now: it is closed here, but not shut down.
+    // Another program has the socket now, and it is closed here, but not shut down; or it is over.
     let left = task.root()
     carry(id, greeting(t, note), l, tell, settle, || -> Result[List[u8], ioerror.Error] {
         while true {
-            if t.is_secure() { let ready = t.wait_readable(time.never())? } else {
+            if !t.ready_to_read() {
                 let ready = left.wait_fd(t.fd, fd.READY_READ, time.never())
                 if left.is_cancelled() { return Ok(List.new()) }
             }
@@ -422,6 +422,7 @@ pub fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Te
         gone.modify(|inout g: bool| -> () {
             g = true
             if !left.is_cancelled() { unsafe { bao_tune(t.fd, "x".bytes()) } }
+            left.cancel() // who waits for it learns that so on every system
         })
     }, |how: List[u8]| -> () { if how.len() == 1 && how[0] == LEAVE { left.cancel() } else { unsafe { bao_tune(t.fd, how) } } })
     // Once is enough: it takes what has come, and when nothing is left that nobody read, the other side

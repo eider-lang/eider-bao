@@ -668,7 +668,7 @@ int main(int argc, char** argv)
             rest.push_back(std::move(code));
         runProgram("node:bao:repl", std::move(rest));
     }
-    std::string command = eval || at == arguments.size() ? "" : arguments[at];
+    std::string command = eval || at == arguments.size() ? "" : bao::slashed(arguments[at]);
     std::vector<std::string> rest(arguments.begin() + static_cast<ptrdiff_t>(std::min(at + !eval, arguments.size())), arguments.end());
     // `bao run --watch main.ts` and `bao test --watch` too.
     if ((command == "run" && !rest.empty() && rest[0] == "--watch") || ((command == "test" || command == "build") && std::find(rest.begin(), rest.end(), "--watch") != rest.end())) {
@@ -754,7 +754,7 @@ int main(int argc, char** argv)
         if (rest.empty()) {
             eider_list_scripts(); // ends the process
         }
-        command = rest[0];
+        command = bao::slashed(rest[0]);
         rest.erase(rest.begin());
         runScript(command, rest);
     } else if (!isFile(command))

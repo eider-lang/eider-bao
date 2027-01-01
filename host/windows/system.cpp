@@ -601,8 +601,7 @@ void bao_tune(int32_t fd, const uint8_t* p, uint64_t n)
         ec_sock_setopt(fd, 4, values[0]);
     else if (how[0] == 'r')
         bao::breakConnection(fd);
-    else if (how[0] == 'x')
-        ec_sock_shutdown(fd, 2);
+    // Nothing for "x": what is shut down for both ways tells its reader of an error, and the other side too. Closing it is enough.
 }
 }
 

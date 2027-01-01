@@ -2,7 +2,7 @@
 const EventEmitter = require('events');
 const { Readable, Writable } = require('stream');
 const { startWorker, errorOf, takeMessage, untransferable, uncloneable, shareEnv, check, worker: self } = globalThis.__bao_internal;
-const internal = globalThis.__bao_internal;
+const internal = globalThis.__bao_internal, { system } = internal;
 const { resolve } = require('path');
 const made = require('diagnostics_channel').channel('worker_threads');
 const { fileURLToPath } = require('url');
@@ -77,7 +77,7 @@ class Worker extends EventEmitter {
       path = file.href;
     } else {
       if (typeof file !== 'string' && !(file instanceof URL)) throw check.invalidType('filename', ['string', 'URL'], file);
-      if (typeof file === 'string' && !/^(\/|\.\.?\/)/.test(file)) {
+      if (typeof file === 'string' && !system.absolute.test(file) && !(process.platform === 'win32' ? /^\.\.?[/\\]/ : /^\.\.?\//).test(file)) {
         const wrap = /^(file:\/\/|data:)/.exec(file)?.[1];
         throw check.make(TypeError, 'ERR_WORKER_PATH', `The worker script or module filename must be an absolute path or a relative path starting with './' or '../'.${wrap ? ` Wrap ${wrap} URLs with \`new URL\`.` : ''} Received "${file}"`);
       }
