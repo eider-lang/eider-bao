@@ -10,7 +10,9 @@ system_flags=(-fms-extensions -mno-ms-bitfields -DU_STATIC_IMPLEMENTATION -DNOMI
 link() { # program bytecode
   printf '.section .rdata,"dr"\n.balign 16\n.globl bao_bytecode, bao_bytecode_end\nbao_bytecode:\n.incbin "%s"\nbao_bytecode_end:\n.byte 0\n' "$(cygpath -m "$2")" > "$out/bytecode.s"
   clang++ -c "$out/bytecode.s" -o "$out/bytecode.o"
-  clang++ -static "${objects[@]}" "$out/bytecode.o" "$out/libbaocore.a" "$root/tls/out/lib/libssl.a" "${crypto[0]}" "$root/codecs/out/lib/libcodecs.a" \
+  echo "1 24 \"$(cygpath -m "$root/host/windows/bao.manifest")\"" > "$out/bao.rc" # 24: a manifest
+  windres "$out/bao.rc" -O coff -o "$out/manifest.o"
+  clang++ -static "${objects[@]}" "$out/bytecode.o" "$out/manifest.o" "$out/libbaocore.a" "$root/tls/out/lib/libssl.a" "${crypto[0]}" "$root/codecs/out/lib/libcodecs.a" \
     -Wl,--start-group "$engine"/lib/lib{JavaScriptCoreObjects,JavaScriptCore,WTF,bmalloc}.a -Wl,--end-group -Wl,--gc-sections "$engine"/lib/libicu{i18n,uc,data}.a \
     -lpthread -lwinmm -ldbghelp -lws2_32 -liphlpapi -lbcrypt -lole32 -ladvapi32 -lshlwapi -lsynchronization -lshell32 -lntdll -o "$1"
 }

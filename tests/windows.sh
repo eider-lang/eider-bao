@@ -36,6 +36,8 @@ same 'bao run tell' $'before\ntried tell' "$(ran run tell)"
 same 'bao run node, with arguments' '["a b","c"] 1.2.3' "$(ran run node 'a b' c)"
 same 'bao --run node' '["a b"] undefined' "$(ran --run node -- 'a b')"
 timeout 30 "$bao" run bad > /dev/null 2>&1; same 'the code of a script' 3 $?
+mkdir 'é 吉'; echo '{ "scripts": { "where": "node where.js" } }' > 'é 吉/package.json'; echo 'console.log(require("path").basename(process.cwd()), process.env.BaoName)' > 'é 吉/where.js'
+same 'bao run in a folder with such a name' 'é 吉 ü' "$(cd 'é 吉' && BaoName=ü timeout 30 "$bao" run where 2> ../said | tr -d '\r')"
 mkdir -p tool/bin; echo '{ "name": "tool", "version": "1.0.0", "bin": "bin/tool.js" }' > tool/package.json
 printf '#!/usr/bin/env node\nconsole.log("tool", process.argv.slice(2).join("|"));\n' > tool/bin/tool.js
 echo '{ "name": "tried", "dependencies": { "tool": "file:./tool" }, "scripts": { "tell": "tool x" } }' > package.json

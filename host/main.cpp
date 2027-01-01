@@ -411,7 +411,7 @@ extern "C" int32_t bao_become(const uint8_t* directory, uint64_t directorySize, 
         all.append(entry).push_back('\0');
     std::error_code error;
     if (directorySize)
-        std::filesystem::current_path(text(directory, directorySize), error);
+        std::filesystem::current_path(std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(directory), directorySize)), error);
     int code = error ? error.value() : bao::becomeProgram(argv.c_str(), argv, all);
     return code == ENOSYS ? -1 : code;
 }
