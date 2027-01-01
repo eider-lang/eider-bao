@@ -1,12 +1,21 @@
 //! What differs between the systems. core/linux, core/macos and core/windows each say it for one;
 //! no other file asks which system it is.
 import core.sys
+import std.env
+import std.fs
 import bao_core.platform
 import bao_core.linux.system as linux
 import bao_core.macos.system as macos
 import bao_core.windows.system as windows
 
 pub fn here() -> platform.System { if sys.OS == "macos" { macos.system() } else if sys.OS == "windows" { windows.system() } else { linux.system() } }
+
+/// The user's own folder
+pub fn home() -> Option[List[u8]] uses io {
+    let known = env.get(sys.lit("HOME"))
+    if known.is_some() || sys.OS != "windows" { return known }
+    env.get(sys.lit("USERPROFILE")).map(|p: List[u8]| -> List[u8] fs.from_native(p))
+}
 
 /// The numbers of signals in std.signal, which are Linux's, are the system's own but for these:
 /// (std.signal's, the system's).

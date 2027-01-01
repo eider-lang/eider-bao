@@ -13,6 +13,7 @@ struct addrinfo;
 namespace bao {
 
 extern const char* const systemName; // as process.platform has it
+extern const bool hasPermissions; // whether host/permission.cpp can hold a program to what it may do
 void suitCPUs(); // once, before there are other threads
 
 std::string ownPath(); // of this executable; empty if the system does not say

@@ -19,4 +19,7 @@ try hello -p 'require("zlib").gunzipSync(require("zlib").gzipSync("hello")).toSt
 try true -p 'os.cpus().length > 0 && os.totalmem() > os.freemem() && os.uptime() > 0 && os.hostname().length > 0'
 try '{"a":1}' -e 'const s = require("http").createServer((q, r) => r.end(`{"a":1}`)).listen(0, async () => { console.log(await (await fetch(`http://127.0.0.1:${s.address().port}`)).text()); s.close(); })'
 try hello tests/windows/hello.ts
+try "$(cygpath -w "$PWD" 2>/dev/null || pwd)" -p 'process.cwd()'
+try true -p 'const at = require("path").join(os.tmpdir(), "bao-try"); fs.rmSync(at, { recursive: true, force: true }); fs.mkdirSync(at); fs.writeFileSync(at + "/a", "text"); fs.appendFileSync(at + "/a", "more"); fs.renameSync(at + "/a", at + "/b"); fs.cpSync(at + "/b", at + "/c"); const all = fs.readdirSync(at) + fs.readFileSync(at + "/c", "utf8") + fs.statSync(at + "/b").size; fs.rmSync(at, { recursive: true }); all === "b,ctextmore8" && !fs.existsSync(at)'
+try true -p 'os.homedir().length > 3 && os.userInfo().username.length > 0 && path.isAbsolute(os.homedir())'
 exit $bad

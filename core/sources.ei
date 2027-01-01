@@ -15,6 +15,7 @@ import bao_core.files
 import bao_core.manifest
 import bao_core.npmrc
 import bao_core.semver
+import bao_core.system
 import bao_core.tar
 
 /// What a range in package.json stands for.
@@ -61,7 +62,7 @@ pub type Kept = | At(List[u8]) | Loose(List[tar.File])
 pub type Store = { client: pool.Client, config: npmrc.Config, cache: List[u8] }
 
 pub fn store(client: pool.Client) -> Store uses io, fs {
-    let cache = env.get(b("BAO_CACHE")).unwrap_or(fs.join(env.get(b("HOME")).unwrap_or(b("/tmp")), b(".bao/cache")))
+    let cache = env.get(b("BAO_CACHE")).unwrap_or(fs.join(system.home().unwrap_or(b("/tmp")), b(".bao/cache")))
     let made = fs.mkdir_all(cache)
     Store(client, npmrc.load(b(".")), cache)
 }

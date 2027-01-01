@@ -49,6 +49,7 @@ int64_t ec_time_mono_ns(void);
 namespace bao {
 
 const char* const systemName = "win32";
+const bool hasPermissions = false; // paths have other forms and more than one name, and connecting does not go through mayConnect
 
 static std::string text(std::wstring_view wide)
 {
@@ -191,7 +192,11 @@ std::string userLine()
     if (!GetUserNameW(name, &size))
         return "";
     DWORD n = GetEnvironmentVariableW(L"USERPROFILE", home, 32768);
-    return text(name) + "::-1:-1::" + text({ home, n < 32768 ? n : 0 }) + ":";
+    // Its folder without the drive's colon, which js/node/os.js puts back.
+    std::string folder = text({ home, n < 32768 ? n : 0 });
+    if (folder.size() > 1 && folder[1] == ':')
+        folder[1] = '\1';
+    return text(name) + "::-1:-1::" + folder;
 }
 
 int64_t identity(std::string_view which)

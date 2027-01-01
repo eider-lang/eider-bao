@@ -15,6 +15,7 @@
 #include <set>
 #include <vector>
 #include <fcntl.h>
+#include <cstdio>
 #include <climits>
 #include <JavaScriptCore/Error.h>
 #include <JavaScriptCore/JSCInlines.h>
@@ -595,6 +596,10 @@ bool readPermissions(const std::vector<std::string>& options)
                     rules[i].push_back(ruleOf(path));
             }
         }
+    }
+    if (mode != Off && !hasPermissions) { // better than to seem to hold it
+        fprintf(stderr, "error: bao cannot hold a program to permissions on this system yet\n");
+        finish(1);
     }
     return mode != Off;
 }

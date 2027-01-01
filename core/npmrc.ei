@@ -5,13 +5,14 @@ import std.bytes
 import std.encoding
 import std.env
 import std.fs
+import bao_core.system
 
 pub type Config = { values: Map[List[u8], List[u8]] }
 
 /// `dir` is the project's directory.
 pub fn load(dir: List[u8]) -> Config uses io, fs {
     let mut c = Config(Map.new())
-    let home = env.get(sys.lit("HOME")).unwrap_or(sys.lit("/"))
+    let home = system.home().unwrap_or(sys.lit("/"))
     for file in List[fs.join(home, sys.lit(".npmrc")), fs.join(dir, sys.lit(".npmrc"))] {
         for line in bytes.lines(fs.read(file).unwrap_or(List.new())) {
             let t = bytes.trim(line)

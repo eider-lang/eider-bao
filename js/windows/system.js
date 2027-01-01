@@ -5,6 +5,7 @@ const OPENING = { O_CREAT: 256, O_EXCL: 1024, O_TRUNC: 512, O_APPEND: 8 };
 const system = {
   // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
   absolute: /^(?:[a-z]:)?[/\\]/i, native: (path) => path.replaceAll('/', '\\'),
+  home: 'USERPROFILE', temporary: () => (process.env.TEMP || process.env.TMP || `${process.env.SystemRoot || process.env.windir}\\temp`).replace(/(?<!:)[/\\]$/, ''),
   type: 'Windows_NT', trees: true, // watching a directory tells of all that is in it
   machines: { x64: 'x86_64', arm64: 'arm64' }, browser: () => 'Win32',
   // The numbers that differ from those of Linux, which all of bao knows: those of its C library.

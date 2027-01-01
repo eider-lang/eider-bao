@@ -313,8 +313,8 @@ Object.assign(Module, {
   _resolveFilename: resolveName, _findPath: findPath, _resolveLookupPaths: lookupPaths, _stat: kindAt,
   _nodeModulePaths: (from) => [...pathsAbove(requireBuiltin('path').resolve(from))],
   _initPaths() {
-    const { resolve } = requireBuiltin('path'), { HOME, NODE_PATH } = process.env;
-    modulePaths = [...(NODE_PATH ?? '').split(':').filter(Boolean), ...(HOME ? [resolve(HOME, '.node_modules'), resolve(HOME, '.node_libraries')] : []), resolve(process.execPath, '../../lib/node')];
+    const { resolve } = requireBuiltin('path'), { [system.home]: home, NODE_PATH } = process.env, { delimiter } = requireBuiltin('path');
+    modulePaths = [...(NODE_PATH ?? '').split(delimiter).filter(Boolean), ...(home ? [resolve(home, '.node_modules'), resolve(home, '.node_libraries')] : []), resolve(process.execPath, '../../lib/node')];
     Module.globalPaths = [...modulePaths];
   },
   _preloadModules(requests) {

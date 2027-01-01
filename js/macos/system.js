@@ -8,6 +8,7 @@ const OPENING = { O_CREAT: 512, O_EXCL: 2048, O_NOCTTY: 131072, O_TRUNC: 1024, O
 const system = {
   // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
   absolute: /^\//, native: (path) => path,
+  home: 'HOME', temporary: () => (process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp').replace(/(?!^)\/$/, ''),
   type: 'Darwin', trees: true, // watching a directory tells of all that is in it
   machines: { arm64: 'arm64' }, browser: () => 'MacIntel',
   // The numbers that differ from those of Linux, which all of bao knows.

@@ -34,12 +34,12 @@ const networkInterfaces = () => {
   }
   return all;
 };
-const homedir = () => process.env.HOME || userInfo().homedir;
+const homedir = () => process.env[system.home] || userInfo().homedir;
 const userInfo = (options) => {
   const text = options?.encoding === 'buffer' ? (value) => (value === null ? null : Buffer.from(value)) : (value) => value;
   const uid = Number(/^Uid:\s+(\d+)/m.exec(read('/proc/self/status'))?.[1] ?? 0);
   const entry = __bao_system('user')?.split(':');
-  return { uid, gid: Number(entry?.[3] ?? uid), username: text(entry?.[0] ?? process.env.USER ?? String(uid)), homedir: text(entry?.[5] ?? process.env.HOME ?? '/'), shell: text(entry?.[6] ?? null) };
+  return { uid, gid: Number(entry?.[3] ?? uid), username: text(entry?.[0] ?? process.env.USER ?? String(uid)), homedir: text(entry?.[5].replace('\x01', ':') ?? process.env[system.home] ?? '/'), shell: text(entry?.[6] ?? null) };
 };
 const PRIORITY = 54; // host/files.cpp
 const prioritize = (syscall, pid, value) => {
@@ -62,7 +62,7 @@ module.exports = {
   release: () => read('/proc/sys/kernel/osrelease').trim(), version: () => read('/proc/sys/kernel/version').trim(), hostname: () => read('/proc/sys/kernel/hostname').trim(),
   uptime: () => Number(read('/proc/uptime').split(' ')[0]), loadavg: () => read('/proc/loadavg').split(' ').slice(0, 3).map(Number),
   totalmem: () => memory('MemTotal'), freemem: () => memory('MemAvailable'), availableParallelism: () => cpus().length || 1, cpus,
-  tmpdir: () => (process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp').replace(/(?!^)\/$/, ''), homedir, userInfo, networkInterfaces,
+  tmpdir: system.temporary, homedir, userInfo, networkInterfaces,
 };
 for (const [name, value] of [['EOL', '\n'], ['devNull', '/dev/null'], ['constants', module.exports.constants]]) Object.defineProperty(module.exports, name, { value, enumerable: true, configurable: true, writable: false });
 // `${os.hostname}` is the name, too.
