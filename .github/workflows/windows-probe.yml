@@ -44,10 +44,10 @@ jobs:
           setInterval(() => {}, 1e6).unref();
           J
           for t in http2-zero-length-header http2-server-shutdown-redundant http-server-request-timeout-keepalive net-child-process-connect-reset dns-setserver-when-querying net-socket-reset-send http2-pipe; do
-            echo "::group::$t"; timeout -s KILL 9 "$bao" -r ./trace.cjs test/parallel/test-$t.js 2>&1 < /dev/null | cut -c1-260 | head -60; echo "code ${PIPESTATUS[0]}"; echo "::endgroup::"
+            echo "::group::$t"; timeout -s KILL 9 "$bao" -r ./trace.cjs test/parallel/test-$t.js > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | head -60; echo "::endgroup::"
           done
           for t in util-getcallsites-preparestacktrace module-multi-extensions fs-constants fs-mkdir process-raw-debug child-process-exec-maxbuf child-process-exec-cwd runner-snapshot-file-tests child-process-stdio-big-write-end stdin-pipe-large bench-cli-lifecycle fs-cp-sync-verbatim-dir-symlinks-with-filter; do
-            echo "::group::$t"; f=test/parallel/test-$t.js; [ -f $f ] || f=test/parallel/test-$t.mjs; timeout -s KILL 9 "$bao" $f 2>&1 < /dev/null | cut -c1-260 | head -60; echo "code ${PIPESTATUS[0]}"; echo "::endgroup::"
+            echo "::group::$t"; f=test/parallel/test-$t.js; [ -f $f ] || f=test/parallel/test-$t.mjs; timeout -s KILL 9 "$bao" $f > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | head -60; echo "::endgroup::"
           done
           echo "::group::tool"; mkdir -p "$RUNNER_TEMP/p/tool/bin"; cd "$RUNNER_TEMP/p"
           echo '{ "name": "tool", "version": "1.0.0", "bin": "bin/tool.js" }' > tool/package.json
