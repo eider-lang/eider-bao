@@ -24,9 +24,18 @@ jobs:
       - run: |
           set +e
           at=$PWD; cd "$(cygpath "$RUNNER_TEMP")/node-tests/test/parallel"; export NODE_DEBUG=test
-          for which in new old; do
-            for i in 1 2 3 4 5 6; do
-              timeout -s KILL 6 "$at/$which/bao.exe" test-child-process-fork-net-server.js > out 2>&1 < /dev/null; code=$?
-              echo "$which $code $(grep -c . out)"; [ $code = 0 ] || { cut -c1-160 out; tasklist //FI "IMAGENAME eq bao.exe" //NH; taskkill //F //IM bao.exe > /dev/null 2>&1; }
-            done
+          cat > trace.cjs <<'J'
+          const net = require('net'), fs = require('fs'), { ChildProcess } = require('child_process'), who = process.argv[2] === 'child' ? 'C' : 'P';
+          const say = (...a) => fs.writeSync(2, `${who} ${performance.now().toFixed(1)} ${a.join(' ')}\n`);
+          const { emit } = process; process.emit = function (n, m) { if (n === 'message' || n === 'internalMessage') say('got', JSON.stringify(m)); return emit.apply(this, arguments); };
+          const other = ChildProcess.prototype.emit; ChildProcess.prototype.emit = function (n, m) { if (/message/i.test(n)) say('got', JSON.stringify(m)); return other.apply(this, arguments); };
+          const servers = [], { close } = net.Server.prototype; net.Server.prototype.close = function (...a) { say('server.close'); return close.apply(this, a); };
+          const old = net.Server.prototype.emit; net.Server.prototype.emit = function (n) { if (!servers.includes(this)) servers.push(this); say('server', n); return old.apply(this, arguments); };
+          setTimeout(() => { say('STILL', process.getActiveResourcesInfo().join()); for (const s of servers) say('listening', s.listening, 'connections', s._connections, 'fd', s._handle?.fd); }, 4000).unref();
+          J
+          one() { timeout -s KILL 7 "$at/new/bao.exe" -r ./trace.cjs test-child-process-fork-net-server.js > out$1 2>&1 < /dev/null; echo $? > code$1; }
+          for round in 1 2 3 4 5; do
+            for i in 1 2 3 4 5 6; do one $i & done; wait
+            for i in 1 2 3 4 5 6; do echo "run $(cat code$i)"; [ "$(cat code$i)" = 0 ] || { echo "HUNG"; cut -c1-200 out$i | sed 's/^/| /'; }; done
+            taskkill //F //IM bao.exe > /dev/null 2>&1
           done
