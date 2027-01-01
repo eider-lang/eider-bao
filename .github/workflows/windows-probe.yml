@@ -33,9 +33,13 @@ jobs:
           const old = net.Server.prototype.emit; net.Server.prototype.emit = function (n) { if (!servers.includes(this)) servers.push(this); say('server', n); return old.apply(this, arguments); };
           setTimeout(() => { say('STILL', process.getActiveResourcesInfo().join()); for (const s of servers) say('listening', s.listening, 'connections', s._connections, 'fd', s._handle?.fd); }, 4000).unref();
           J
-          one() { timeout -s KILL 7 "$at/new/bao.exe" -r ./trace.cjs test-child-process-fork-net-server.js > out$1 2>&1 < /dev/null; echo $? > code$1; }
-          for round in 1 2 3 4 5; do
-            for i in 1 2 3 4 5 6; do one $i & done; wait
-            for i in 1 2 3 4 5 6; do echo "run $(cat code$i)"; [ "$(cat code$i)" = 0 ] || { echo "HUNG"; cut -c1-200 out$i | sed 's/^/| /'; }; done
-            taskkill //F //IM bao.exe > /dev/null 2>&1
+          cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"; ls "$cdb"
+          one() { timeout -s KILL 50 "$at/new/bao.exe" -r ./trace.cjs test-child-process-fork-net-server.js > out$1 2>&1 < /dev/null; echo $? > code$1; }
+          for round in 1 2 3 4 5 6 7 8; do
+            for i in 1 2 3 4 5 6; do one $i & done; sleep 6
+            pids=$(tasklist //FI "IMAGENAME eq bao.exe" //NH //FO CSV | tr -d '"\r' | awk -F, '/bao/{print $2}')
+            echo "round $round left: $pids"
+            [ -n "$pids" ] || continue
+            for p in $pids; do echo "STACKS $p"; timeout 40 "$cdb" -pv -p $p -c "~*k 14;q" 2>&1 | grep -aE "^ *[#.]? *[0-9]+ +Id|!|^[0-9a-f]{8}" | cut -c1-150; done
+            taskkill //F //IM bao.exe; break
           done
