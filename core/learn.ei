@@ -267,7 +267,9 @@ pub fn command(program: List[u8], write: bool, arguments: List[List[u8]]) uses i
     for r in records {
         if r.len() == 0 { continue }
         let on = bytes.slice(r, 1, r.len())
-        if r[0] == 108 { add(inout looked, on) } else if r[0] == 98 { add(inout bound, on) } else if bytes.is_digit(r[0]) {
+        if r[0] == 108 || r[0] == 98 { // nothing for what is no name
+            if on.len() > 0 { if r[0] == 108 { add(inout looked, on) } else { add(inout bound, on) } }
+        } else if bytes.is_digit(r[0]) {
             let scope = (r[0] - 48) as usize
             if on.len() == 0 { whole[scope] = true } else { add(inout seen[scope], on) }
         }
