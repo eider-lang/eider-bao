@@ -1,5 +1,6 @@
 // node:util
 const internal = globalThis.__bao_internal;
+const { system } = internal;
 const { inspect, format, formatWith, check, kindOf, withoutColors, colorful } = internal;
 const isDeepEqual = require('bao:equal');
 
@@ -134,7 +135,7 @@ const getCallSites = (count = 8, options) => {
   try { Error.stackTraceLimit = count + 1; stack = new Error().stack; } finally { Error.stackTraceLimit = limit; }
   return stack.split('\n').slice(1).map((line) => {
     const [, name = '', file = line, row = 0, column = 0] = /^(?:(.*?)@)?(.*?)(?::(\d+):(\d+))?$/.exec(line) ?? [];
-    return { functionName: / code$/.test(name) ? '' : name, scriptId: '0', scriptName: file, lineNumber: +row, columnNumber: +column, column: +column };
+    return { functionName: / code$/.test(name) ? '' : name, scriptId: '0', scriptName: system.absolute.test(file) ? system.native(file) : file, lineNumber: +row, columnNumber: +column, column: +column };
   });
 };
 

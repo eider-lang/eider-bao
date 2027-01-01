@@ -1024,8 +1024,9 @@ Error.captureStackTrace = (object, from) => {
 };
 const preparedStack = (object) => {
   const sites = String(object.stack).split('\n').flatMap((line) => {
-    const [, name, file, row, column] = /^(.*?)@(.*?)(?::(\d+):(\d+))?$/.exec(line) ?? [];
-    if (file === undefined || file.startsWith('bao:')) return [];
+    const [, name, at, row, column] = /^(.*?)@(.*?)(?::(\d+):(\d+))?$/.exec(line) ?? [];
+    if (at === undefined || at.startsWith('bao:')) return [];
+    const file = system.absolute.test(at) ? system.native(at) : at;
     const nothing = () => null, no = () => false;
     return [{
       getFileName: () => file, getLineNumber: () => Number(row) || null, getColumnNumber: () => Number(column) || null, getFunctionName: () => name || null, getTypeName: nothing,
