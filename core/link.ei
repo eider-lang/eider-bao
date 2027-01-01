@@ -15,7 +15,9 @@ import std.fs
 import std.path
 import std.task
 import std.time
+import crypto
 import json
+import bao_core.install
 import bao_core.names
 import bao_core.packages
 import bao_core.print
@@ -24,6 +26,7 @@ import bao_core.runner
 import bao_core.shape
 import bao_core.shorten
 import bao_core.syntax
+import bao_core.system
 
 pub type Options = {
     root: List[u8], // the current directory
@@ -967,6 +970,112 @@ fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi, io,
     watched(if specifier.len() > 0 && specifier[0] == 47 { specifier } else if specifier.len() > 0 && specifier[0] == 46 { path.join(from, specifier) } else { path.join(path.join(root, b("node_modules")), specifier) }, true)
 }
 
+// ---- Native addons
+
+/// Whether a file is a native addon, which stays a file of its own.
+pub fn is_addon(file: List[u8]) -> bool { bytes.ends_with(file, b(".node")) }
+
+/// What an addon is called beside the output: its name, and a part that comes from its contents.
+pub fn addon_name(file: List[u8]) -> Result[List[u8], List[u8]] uses fs {
+    let data = match fs.read(file) {
+        Ok(d) => d
+        Err(e) => { return Err(e.message.bytes()) }
+    }
+    let last = path.file_name(file).unwrap_or(file)
+    Ok(say(List[bytes.slice(last, 0, last.len() - 5), b("-"), bytes.slice(bytes.hex(crypto.sha256(data)), 0, 8), b(".node")]))
+}
+
+// The addon of a package for this machine, among the files where its builds are. One for a
+// certain version of Node (`.abi115.`) uses V8, which is not here.
+fn addon_in(folder: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs {
+    let names = match fs.list(folder) {
+        Ok(n) => n
+        Err(_) => { return None }
+    }
+    let mut found: List[List[u8]] = List.new()
+    for name in names {
+        if !is_addon(name) || (wanted.len() > 0 && !bytes.eq(name, wanted)) { continue }
+        if bytes.find(name, b("musl"), 0).is_some() || bytes.find(name, b(".abi"), 0).is_some() { continue }
+        found.push(path.join(folder, name))
+    }
+    if found.len() == 1 { Some(found[0]) } else { None }
+}
+
+fn addon_of(dir: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs, ffi {
+    let built = addon_in(path.join(dir, b("build/Release")), wanted)
+    if built.is_some() { return built }
+    let here = path.join(dir, say(List[b("prebuilds/"), b(system.here().name), b("-"), b(install.arch())]))
+    let alone = bytes.concat(here, b(".node"))
+    if fs.exists(alone) { Some(alone) } else { addon_in(here, List.new()) }
+}
+
+// Packages look for their addon when they run, from the folder they are in, with `node-gyp-build` or
+// `bindings`. In a bundle that is another folder, so they get a function that has the addon already.
+fn with_addon(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses fs, ffi {
+    let mut out = js.copy()
+    for name in ["node-gyp-build", "bindings"] { for quote in ["'", "\""] {
+        let call = say(List[b("require("), b(quote), b(name), b(quote), b(")")])
+        let at = match bytes.find(out, call, 0) {
+            Some(x) => x
+            None => { continue }
+        }
+        let (dir, _) = match packages.about(file)? {
+            Some(x) => x
+            None => { return Ok(out) }
+        }
+        // bindings("name") or bindings("name.node")
+        let mut wanted: List[u8] = List.new()
+        let after = at + call.len()
+        if is(b(name), "bindings") && after + 1 < out.len() && out[after] == 40 && (out[after + 1] == 34 || out[after + 1] == 39) {
+            if let Some(end) = bytes.find_byte(out, out[after + 1], after + 2) {
+                wanted = bytes.slice(out, after + 2, end)
+                if !is_addon(wanted) { bytes.append(inout wanted, b(".node")) }
+            }
+        }
+        if let Some(addon) = addon_of(dir, wanted) { out = say(List[bytes.slice(out, 0, at), b("(() => require("), json.quote(addon), b("))"), bytes.slice(out, at + call.len(), out.len())]) }
+    } }
+    with_choice(file, out)
+}
+
+// Others put together the name of their addon: of a package for each system, among those that they
+// may have, or of one of their own files. What they ask for then is looked up among what is there.
+fn with_choice(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses fs, ffi {
+    let call = b("require(")
+    let mut places: List[usize] = List.new()
+    let mut from: usize = 0
+    while let Some(at) = bytes.find(js, call, from) {
+        from = at + call.len()
+        let next = if from < js.len() { js[from] } else { 41 }
+        let free = at == 0 || !(syntax.is_name_byte(js[at - 1]) || js[at - 1] == 46)
+        if free && next != 34 && next != 39 && next != 41 { places.push(at) }
+    }
+    if places.len() == 0 || bytes.find(file, b("/node_modules/"), 0).is_none() { return Ok(js) }
+    let (dir, d) = match packages.scope_of(file)? {
+        Some(x) => x
+        None => { return Ok(js) }
+    }
+    let mut choice: List[u8] = List.new()
+    if let Some(all) = json.field(d, d.root, "optionalDependencies") {
+        for i in 0..json.len(d, all) {
+            let name = json.as_str(d, json.key_at(d, all, i).unwrap()).unwrap()
+            match resolve.resolve_path(name, file, packages.want(true, false)) {
+                Ok(found) => { if is_addon(found) && bytes.find(found, b("musl"), 0).is_none() { bytes.append(inout choice, say(List[b("x === "), json.quote(name), b(" ? require("), json.quote(name), b(") : ")])) } }
+                Err(_) => {}
+            }
+        }
+    }
+    if let Some(own) = addon_of(dir, List.new()) { bytes.append(inout choice, say(List[b("String(x).endsWith('.node') ? require("), json.quote(own), b(") : ")])) }
+    if choice.len() == 0 { return Ok(js) }
+    let mut out: List[u8] = List.new()
+    let mut done: usize = 0
+    for at in places {
+        bytes.append(inout out, say(List[bytes.slice(js, done, at), b("((x) => "), choice, b("require(x))(")]))
+        done = at + call.len()
+    }
+    bytes.append(inout out, bytes.slice(js, done, js.len()))
+    Ok(out)
+}
+
 // Reads a file and makes a tree of it.
 fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses fs, ffi {
     let mut m = bundled(file, Es)
@@ -974,7 +1083,12 @@ fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses fs, ffi {
     let is_text = bytes.ends_with(file, b(".txt")) || bytes.ends_with(file, b(".md")) || bytes.ends_with(file, b(".html"))
     let mut js: List[u8] = List.new()
     let mut esm = true
-    if is_json || is_text {
+    if is_addon(file) {
+        m.data = true
+        js = say(List[b("process.dlopen(module, __dirname + "), json.quote(bytes.concat(b("/"), addon_name(file)?)), b(");")])
+        m.text = js
+        esm = false
+    } else if is_json || is_text {
         m.text = match fs.read(file) {
             Ok(t) => t
             Err(e) => { return Err(e.message.bytes()) }
@@ -986,7 +1100,7 @@ fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses fs, ffi {
     } else {
         let (text, made) = resolve.source(file)?
         m.text = text
-        js = made
+        js = with_addon(file, made)?
         esm = resolve.kind(file, js)? != 3
         m.pure = no_effects(file)?
         m.typed = bytes.ends_with(file, b("ts")) || bytes.ends_with(file, b("tsx"))

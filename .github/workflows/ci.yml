@@ -95,3 +95,6 @@ jobs:
       - name: Node's tests
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: tests/nodejs/run.sh
+      - name: Native addons
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: tests/addons/run.sh

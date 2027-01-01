@@ -51,6 +51,13 @@ mkdir -p alone/data alone/src; echo '{ "bao": { "permissions": { "fs-read": ["./
 printf 'type Name = string;\nconst read = (name: Name) => { try { return require("fs").readFileSync(require("path").join(require("path").dirname(process.execPath), name), "utf8").trim(); } catch (e: any) { return e.code; } };\nconsole.log(read("data/a"), read("b"));\nconst told = new Error("x").stack!;\nconsole.log(/src.main\\.ts:4:/.test(told) || told);\n' > alone/src/main.ts
 (cd alone && timeout 60 "$bao" build src/main.ts --compile --sourcemap --outfile app > ../log 2>&1) || cat log
 same 'bao build --compile' 'yes ERR_ACCESS_DENIED true' "$(timeout 30 alone/app 2> said | tr -d '\r' | paste -sd' ')"
+# Native addons of packages that bring one for each system, found in two ways; and beside an executable.
+mkdir addons; echo '{ "type": "module" }' > addons/package.json
+echo 'import bcrypt from "bcrypt"; import { transform } from "lightningcss"; console.log(await bcrypt.compare("a", await bcrypt.hash("a", 4)), String(transform({ filename: "a.css", code: Buffer.from("a { color: #ff0000 }"), minify: true }).code));' > addons/main.mjs
+(cd addons && timeout 120 "$bao" add bcrypt@6.0.0 lightningcss@1.33.0 > ../log 2>&1) || cat log
+same 'native addons' 'true a{color:red}' "$(cd addons && ran main.mjs)"
+(cd addons && timeout 60 "$bao" build main.mjs --compile --outfile out/app > ../log 2>&1 && mv node_modules away) || cat log
+same 'native addons beside an executable' 'true a{color:red}' "$(timeout 30 addons/out/app 2> said | tr -d '\r')"
 # What a program needs is found, is enough for it, and is the same text as on other systems.
 mkdir -p learn/src; echo '{ "type": "module" }' > learn/package.json; echo 'export const one: number = 1;' > learn/src/one.ts
 echo 'import { one } from "./src/one.ts"; import fs from "node:fs"; fs.mkdirSync("out", { recursive: true }); fs.writeFileSync("out/a", ""); const s = Bao.serve({ port: 0, fetch: () => new Response("x") }); console.log(one, await (await fetch(`http://localhost:${s.port}/`)).text()); await s.stop(true);' > learn/main.ts

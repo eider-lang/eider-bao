@@ -686,6 +686,30 @@ std::string systemAuthorities()
     return readAll("/dev/eider/roots.pem");
 }
 
+// Libraries that it needs are looked for beside it first, as Node does.
+void* openLibrary(const std::string& file, int, std::string& error)
+{
+    std::wstring name = wide(file);
+    std::replace(name.begin(), name.end(), L'/', L'\\');
+    if (HMODULE library = LoadLibraryExW(name.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH))
+        return library;
+    wchar_t* words = nullptr;
+    DWORD why = GetLastError();
+    DWORD size = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, why, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), reinterpret_cast<wchar_t*>(&words), 0, nullptr);
+    if (!size)
+        size = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, why, 0, reinterpret_cast<wchar_t*>(&words), 0, nullptr);
+    error = text({ words ? words : L"", size });
+    while (error.ends_with('\n') || error.ends_with('\r'))
+        error.pop_back();
+    error += error.empty() ? "error " + std::to_string(why) : "";
+    error += " " + file;
+    LocalFree(words);
+    return nullptr;
+}
+void* findSymbol(void* library, const char* name) { return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(library), name)); }
+
+std::string libraryVersion() { return { }; }
+
 } // namespace bao
 
 extern "C" {

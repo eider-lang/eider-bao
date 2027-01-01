@@ -1,6 +1,7 @@
 // This process: who it is, its terminal, and what it becomes.
 #include "unix.h"
 
+#include <dlfcn.h>
 #include <algorithm>
 #include <grp.h>
 #include <poll.h>
@@ -288,5 +289,14 @@ int rawInput(int fd, bool on)
     }
     return 0;
 }
+
+void* openLibrary(const std::string& path, int flags, std::string& error)
+{
+    void* library = dlopen(path.c_str(), flags ? flags : RTLD_LAZY);
+    if (!library)
+        error = dlerror();
+    return library;
+}
+void* findSymbol(void* library, const char* name) { return dlsym(library, name); }
 
 } // namespace bao

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <gnu/libc-version.h>
 #include <linux/fs.h>
 #include <sched.h>
 #include <sys/epoll.h>
@@ -143,6 +144,8 @@ int watchFile(int notifier, const char* path)
 }
 int unwatchFile(int notifier, int number) { return inotify_rm_watch(notifier, number); }
 int cloneFile(int from, int to) { return ioctl(to, FICLONE, from); }
+
+std::string libraryVersion() { return gnu_get_libc_version(); }
 
 } // namespace bao
 

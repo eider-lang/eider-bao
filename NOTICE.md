@@ -23,6 +23,9 @@ this repository's code and links it. The published engine (`engine/fetch.sh`) is
 [codecs/pin.sh](codecs/pin.sh). zlib is under the zlib licence, Brotli under the MIT licence, and zstd under
 its BSD licence, one of the two it offers. The build puts their texts in `codecs/out/licences`.
 
+`host/node-api` holds the headers of Node-API from **[Node.js](https://github.com/nodejs/node)**, which is under the MIT licence:
+[licences/node](licences/node).
+
 TLS and `node:crypto` use **AWS-LC**, linked statically from the Eider toolchain. Its TLS library, for
 `node:tls` and `node:https`, is built here from the same release, named in [tls/pin.sh](tls/pin.sh). It is under the Apache
 License 2.0 or the ISC licence, and parts of it are under others: [licences/aws-lc](licences/aws-lc) lists them.

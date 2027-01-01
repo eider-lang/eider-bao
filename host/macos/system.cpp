@@ -479,6 +479,8 @@ int unwatchFile(int, int number)
 }
 int cloneFile(int, int) { return -1; } // the system clones only to a path where nothing is
 
+std::string libraryVersion() { return { }; }
+
 } // namespace bao
 
 // ---- In place of the system's functions: what is defined here goes before them for all code in this program,

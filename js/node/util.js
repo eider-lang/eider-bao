@@ -110,7 +110,7 @@ const types = {
   isAsyncFunction: (v) => typeof v === 'function' && kindOf(v) !== 'Proxy' && /^Async/.test(tag(v)), isGeneratorFunction: (v) => typeof v === 'function' && kindOf(v) !== 'Proxy' && /GeneratorFunction$/.test(tag(v)),
   isGeneratorObject: ofKind('Generator'), isMapIterator: ofKind('Map Iterator'), isSetIterator: ofKind('Set Iterator'), isModuleNamespaceObject: ofKind('Module'),
   isNumberObject: ofKind('Number'), isStringObject: ofKind('String'), isBooleanObject: ofKind('Boolean'), isSymbolObject: ofKind('Symbol'), isBigIntObject: ofKind('BigInt'),
-  isBoxedPrimitive: ofKind('Number', 'String', 'Boolean', 'Symbol', 'BigInt'), isArgumentsObject: ofKind('Arguments'), isProxy: ofKind('Proxy'), isExternal: () => false, isEventTarget: (value) => value instanceof EventTarget,
+  isBoxedPrimitive: ofKind('Number', 'String', 'Boolean', 'Symbol', 'BigInt'), isArgumentsObject: ofKind('Arguments'), isProxy: ofKind('Proxy'), isExternal: (value) => __bao_external(value) !== undefined, isEventTarget: (value) => value instanceof EventTarget,
 };
 for (const name of ['Uint8', 'Uint8Clamped', 'Uint16', 'Uint32', 'Int8', 'Int16', 'Int32', 'Float16', 'Float32', 'Float64', 'BigInt64', 'BigUint64']) types[`is${name}Array`] = (value) => kindOf(value) === 'TypedArray' && typedName.call(value) === `${name}Array`;
 const parseEnv = (text) => {

@@ -290,7 +290,7 @@ Object.assign(Module, {
         throw error;
       }
     },
-    '.node'(module, path) { throw Object.assign(new Error(`bao cannot load native addons: ${path}`), { code: 'ERR_DLOPEN_FAILED' }); },
+    '.node'(module, path) { process.dlopen(module, path); },
     '.ts': loadScript, '.cts': loadScript, '.mts': loadScript,
   }),
   _load(request, parent, isMain) {

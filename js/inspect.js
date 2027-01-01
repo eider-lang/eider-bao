@@ -552,6 +552,7 @@ const showObject = (ctx, value, level, inView) => {
     } else items = (_, all, inner) => listItems(ctx, rest, inner, rest.length);
   } else {
     keys = keysOf(value, showHidden);
+    if (typeof value === 'object' && name === null && __bao_external(value) !== undefined) return stylize(`[External: ${__bao_external(value).toString(16)}]`, 'special');
     if (typeof value === 'function') {
       base = functionBase(ctx, value, name, tag);
       if (bare()) return stylize(base, 'special');

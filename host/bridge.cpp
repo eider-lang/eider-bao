@@ -147,6 +147,11 @@ template<typename Work> static void turn(const Work& work)
         outputError = errno;
 }
 
+void inTurn(const std::function<void(JSGlobalObject*)>& work)
+{
+    turn([&](VM&, JSGlobalObject* globalObject) { work(globalObject); });
+}
+
 void start(const char* file)
 {
     turn([&](VM& vm, JSGlobalObject* globalObject) {
@@ -400,6 +405,7 @@ int64_t bao_engine(int64_t now)
             bao::turn([&](VM&, JSGlobalObject* globalObject) { bao::nextMessage(globalObject); });
         if (bao::waitingMessages())
             s.engineWoken = true;
+        bao::runAddons();
         RunLoop::cycle(); // its timers take the engine lock themselves
         // What it ran, such as the code after a compile of WebAssembly, may have left ticks and rejections.
         bao::turn([](VM&, JSGlobalObject*) { });
@@ -415,6 +421,8 @@ bool bao_engine_ready() { return state().engineWoken.load(); }
 
 bool bao_engine_pending()
 {
+    if (bao::addonsWait())
+        return true;
     JSLockHolder lock(*state().vm);
     return state().vm->deferredWorkTimer->hasImminentlyScheduledWork();
 }
@@ -455,6 +463,7 @@ bool bao_idle()
 void bao_exit()
 {
     bao::lastTurn();
+    bao::closeAddons();
     if (state().failed && bao::abortsOnError())
         bao::abortProgram();
     bao::finish(state().failed ? state().failCode : state().exitCode);

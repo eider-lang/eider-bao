@@ -320,9 +320,10 @@ static bool findModule(const std::string& specifier, const std::string& referrer
                 names.append(option.substr(13)).push_back('\0');
         return names;
     }();
-    int flags = require + 2 * (referrer.empty() ? keepsMain : keepsLinks) + (conditions ? 12 : more.empty() ? 0 : 4);
+    const std::string names = mayLoadAddons() ? more : more + "-node-addons" + '\0';
+    int flags = require + 2 * (referrer.empty() ? keepsMain : keepsLinks) + (conditions ? 12 : names.empty() ? 0 : 4);
     if (flags & 4)
-        state().op.first = conditions ? *conditions : more;
+        state().op.first = conditions ? *conditions : names;
     if (!eider_resolve_module(specifier.c_str(), referrer.c_str(), flags))
         return true;
     if (!isNodeModule(name))
@@ -1862,6 +1863,8 @@ JSC_DEFINE_HOST_FUNCTION(systemFact, (JSGlobalObject* globalObject, CallFrame* c
         return JSValue::encode(state().evalPath.empty() ? jsUndefined() : JSValue(jsString(vm, fromUTF8(native(state().evalPath)))));
     if (name == "user"_s) // its line of /etc/passwd
         return text(userLine());
+    if (name == "libc"_s) // its version, where programs depend on it
+        return text(libraryVersion());
     if (name == "env"_s)
         return JSValue::encode(jsString(vm, fromUTF8(state().envFiles)));
     if (name == "options"_s) {
@@ -2112,6 +2115,7 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_serve"_s, serve, 5);
     add("__bao_respond"_s, respond, 4);
     addWorkerFunctions(vm, this);
+    addAddonFunctions(vm, this);
     addContextFunctions(vm, this);
     addCodecFunctions(vm, this);
     addTlsFunctions(vm, this);

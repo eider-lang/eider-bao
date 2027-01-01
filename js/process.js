@@ -335,7 +335,7 @@ const performance = new Performance(ENTRY);
 
 // `node`: the version whose behaviour is followed. `openssl`: the version whose
 // interface AWS-LC, the library in use, says it is compatible with.
-const VERSIONS = { bao: '0.0.16', node: '24.0.0', openssl: '3.0.0', awslc: '5.12.0', uv: '1.53.0', modules: '137' };
+const VERSIONS = { bao: '0.0.16', node: '24.0.0', openssl: '3.0.0', awslc: '5.12.0', uv: '1.53.0', modules: '137', napi: '10' };
 const env = Object.fromEntries(__bao_env().map((entry) => {
   const at = entry.indexOf('=', 1);
   return [entry.slice(0, at), entry.slice(at + 1)];
@@ -750,6 +750,12 @@ const process = {
     process.reallyExit(checkCode(exitCode));
   },
   reallyExit: (code) => __bao_exit(checkCode(code)),
+  // Loads a native addon, with what it exports in `module.exports`.
+  dlopen(module, filename, flags) {
+    if (module === null || typeof module !== 'object') throw internal.check.invalidType('module', 'object', module);
+    if (flags !== undefined) internal.check.int32(flags, 'flags');
+    module.exports = __bao_addon(`${filename}`, module.exports, flags);
+  },
   get _exiting() { return exiting; },
   set _exiting(value) { exiting = !!value; },
   // The process is an event emitter, but does not need node:events for that. It is told of a
@@ -854,7 +860,7 @@ const process = {
     try { found = requireBuiltin(__bao_resolve(`node:${name.replace(/^node:/, '')}`, '/_')); } catch { return undefined; }
     return missing.has(found) ? undefined : found;
   },
-  config: Object.freeze({ target_defaults: Object.freeze({}), variables: Object.freeze({ node_module_version: Number(VERSIONS.modules) }) }),
+  config: Object.freeze({ target_defaults: Object.freeze({ default_configuration: 'Release' }), variables: Object.freeze({ node_module_version: Number(VERSIONS.modules) }) }),
   features: { inspector: false, debug: false, uv: false, ipv6: true, tls_alpn: true, tls_sni: true, tls_ocsp: false, tls: true, openssl_is_boringssl: false, cached_builtins: true, require_module: true, dtls: false, quic: false, typescript: 'transform' }, allowedNodeEnvironmentFlags: new Set(), get report() { return requireBuiltin('bao:report'); },
   emitWarning(warning, type, code, above) {
     if (process.noDeprecation && type === 'DeprecationWarning') return;

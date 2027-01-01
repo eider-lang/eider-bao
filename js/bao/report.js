@@ -40,7 +40,7 @@ const report = (error, { event = 'JavaScript API', trigger = 'GetReport', filena
   return {
     header: {
       reportVersion: 5, event, trigger, filename, dumpEventTime: now.toISOString().replace(/\.\d+Z$/, 'Z'), dumpEventTimeStamp: `${+now}`, processId: process.pid, threadId: globalThis.__bao_internal.worker?.thread ?? 0, cwd: process.cwd(),
-      commandLine: read('/proc/self/cmdline').split('\0').slice(0, -1), nodejsVersion: process.version, wordSize: 64, arch: process.arch, platform: process.platform,
+      commandLine: read('/proc/self/cmdline').split('\0').slice(0, -1), nodejsVersion: process.version, ...(__bao_system('libc') && { glibcVersionRuntime: __bao_system('libc') }), wordSize: 64, arch: process.arch, platform: process.platform,
       componentVersions: { ...process.versions }, release: { ...process.release }, osName: os.type(), osRelease: os.release(), osVersion: os.version(), osMachine: os.machine(),
       cpus: os.cpus().map(({ model, speed, times }) => ({ model, speed, user: times.user, nice: times.nice, sys: times.sys, idle: times.idle, irq: times.irq })),
       ...(!settings.excludeNetwork && { networkInterfaces: interfaces() }), host: os.hostname(),

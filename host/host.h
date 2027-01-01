@@ -9,6 +9,7 @@
 #include <JavaScriptCore/Strong.h>
 #include <atomic>
 #include <deque>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -177,6 +178,14 @@ bool watchEngine(); // false if the process may open no more files
 void start(const char* file);
 [[noreturn]] void finish(int code);
 
+// host/addons.cpp: native addons
+void addAddonFunctions(JSC::VM&, JSC::JSGlobalObject*);
+void runAddons(); // calls back what their threads have done, each in a turn
+bool addonsWait(); // whether that may still happen
+void closeAddons(); // when this thread runs no more JavaScript
+// One turn of the event loop, for what is not in host/bridge.cpp.
+void inTurn(const std::function<void(JSC::JSGlobalObject*)>&);
+
 // host/memory.cpp
 void limitMemory();
 size_t memoryLimit(); // 0 for none
@@ -194,6 +203,7 @@ std::string confinePermissions(const std::string& program, const std::string& en
 void beginPermissions();
 bool restricted();
 bool mayRead(const std::string& path);
+bool mayLoadAddons();
 JSC::JSObject* refused(JSC::JSGlobalObject*, Permission, const std::string& on);
 JSC::JSObject* refusedListening(JSC::JSGlobalObject*, const std::string& host, int port);
 JSC::JSObject* refusedDatagram(JSC::JSGlobalObject*, int call, const std::string& address, int port);

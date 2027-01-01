@@ -12,14 +12,14 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 version=v26.14.0
 tests=${BAO_NODE_TESTS:-$HOME/.cache/bao-node-tests}
-if [ "$(cat "$tests/version" 2>/dev/null)" != "$version, module-hooks" ]; then
+if [ "$(cat "$tests/version" 2>/dev/null)" != "$version, addons" ]; then
   mkdir -p "$tests"
   git -C "$tests" init -q
   git -C "$tests" config core.longpaths true && git -C "$tests" config core.autocrlf false # for Windows
   # Git's shell on Windows would make `/test` a folder of its own.
-  (cd "$tests" && MSYS_NO_PATHCONV=1 git sparse-checkout set --no-cone /test/parallel /test/module-hooks /test/common /test/fixtures)
+  (cd "$tests" && MSYS_NO_PATHCONV=1 git sparse-checkout set --no-cone /test/parallel /test/module-hooks /test/js-native-api /test/node-api /test/common /test/fixtures)
   git -C "$tests" fetch -q --depth 1 --filter=blob:none https://github.com/nodejs/node.git "refs/tags/$version" && git -C "$tests" checkout -q FETCH_HEAD || exit 1
-  echo "$version, module-hooks" > "$tests/version"
+  echo "$version, addons" > "$tests/version"
 fi
 [ "${1:-}" = --fetch ] && exit 0
 all=; [ "${1:-}" = --all ] && { all=1; shift; }

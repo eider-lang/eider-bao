@@ -288,6 +288,10 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
             } else { io.err(say(List[b("warning: "), w, b("\n")])) }
         }
         modules += output.files.len()
+        let mut addons: List[List[u8]] = List.new()
+        for f in output.files { if link.is_addon(f) { addons.push(f) } }
+        if addons.len() > 0 && opt.browser { fail_as(say(List[addons[0], b(": browsers cannot load native addons")]), as_json) }
+        if addons.len() > 0 && printed { fail_as(say(List[addons[0], b(" is a native addon, which has to lie beside the output; use --outdir or --outfile <file>")]), as_json) }
         let mut js = output.js.copy()
         let file = if outfile.len() > 0 { outfile } else { path.join(outdir, output.name) }
         if is(map_kind, "inline") { bytes.append(inout js, say(List[b("//# sourceMappingURL=data:application/json;base64,"), base64(output.map), b("\n")])) }
@@ -321,6 +325,21 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
         if outputs.len() > 0 { outputs.push(44) }
         bytes.append(inout outputs, say(List[json.quote(file), b(","), json.quote(if opt.maps && !is(map_kind, "inline") { bytes.concat(file, b(".map")) } else { List.new() }), b(if output.entry { ",\"entry-point\"" } else { ",\"chunk\"" })]))
         bytes.append(inout report, say(List[b("  "), file, b("  "), kilobytes(size), b("\n")]))
+        for f in addons {
+            let name = path.join(dir, match link.addon_name(f) {
+                Ok(n) => n
+                Err(_) => path.file_name(f).unwrap_or(f)
+            })
+            match fs.copy(f, name) {
+                Ok(_) => {}
+                Err(e) => { fail_as(e.message.bytes(), as_json) }
+            }
+            bytes.append(inout outputs, say(List[b(","), json.quote(name), b(",\"\",\"asset\"")]))
+            bytes.append(inout report, say(List[b("  "), name, b("  "), kilobytes(match fs.stat(name) {
+                Ok(s) => s.size as usize
+                Err(_) => 0
+            }), b("\n")]))
+        }
         if output.map.len() > 0 && !is(map_kind, "inline") {
             let name = bytes.concat(file, b(".map"))
             match fs.write(name, output.map) {

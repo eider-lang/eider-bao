@@ -62,8 +62,13 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   CommonJS ones with their named exports, and `require` loads ES modules that have no top-level
   `await`. Tools can hook in as in Node, through `Module._load`, `Module._resolveFilename`,
   `require.extensions` and `module._compile`, or with `module.registerHooks`, `module.register` and
-  `--experimental-loader`; `--conditions` adds a condition for `exports`. Native addons
-  (`.node`) do not load.
+  `--experimental-loader`; `--conditions` adds a condition for `exports`.
+- **Native addons.** Packages with code in C, C++ or Rust (`.node` files) load if they use
+  [Node-API](https://nodejs.org/api/n-api.html), up to version 10; most do, such as `sharp`, `better-sqlite3` and `bcrypt`. Those
+  that use V8 or libuv themselves do not load. `bao build` puts a program's addons beside its output, also with `--compile`:
+  give them along. An addon that needs other libraries from its package, as `sharp` does, stays in `node_modules`, which then
+  has to be there. Under `--permission` a program needs `--allow-addons`. An addon can do what it
+  likes inside the process: allow only packages that you trust.
 - **Node's options.** Among them `--run <script>`, which starts a script of `package.json` without those before
   and after it, `--watch-kill-signal`, `--disable-proto=delete|throw`, `--disallow-code-generation-from-strings` and
   `--network-family-autoselection-attempt-timeout`. A context of `node:vm` keeps to its `codeGeneration`.

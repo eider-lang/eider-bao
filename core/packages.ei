@@ -12,7 +12,7 @@ import bao_core.typescript
 import bao_core.system
 
 /// Who asks for a module: `require` or an import, for this program or for a browser.
-// `names` are more conditions, each ended by a NUL; with `only` there are no others but `default`.
+// `names` are more conditions, each ended by a NUL, or `-node-addons` where no addon may load; with `only` there are no others but `default`.
 pub type Want = { require: bool, browser: bool, names: List[u8], only: bool }
 
 pub fn want(require: bool, browser: bool) -> Want { Want(require, browser, List.new(), false) }
@@ -47,7 +47,7 @@ fn is_file(p: List[u8]) -> bool uses fs { fs.exists(p) && !fs.is_dir(p) }
 // `.mjs` one next to it; and packages may come with their sources, which are not to be run.
 fn extensions(p: List[u8]) -> List[List[u8]] {
     let installed = bytes.find(p, sys.lit("/node_modules/"), 0).is_some()
-    bytes.split(sys.lit(if installed { ".js,.json,.cjs,.mjs,.jsx,.ts,.tsx,.mts,.cts" } else { ".tsx,.jsx,.ts,.mts,.cts,.js,.mjs,.cjs,.json" }), 44)
+    bytes.split(sys.lit(if installed { ".js,.json,.node,.cjs,.mjs,.jsx,.ts,.tsx,.mts,.cts" } else { ".tsx,.jsx,.ts,.mts,.cts,.js,.mjs,.cjs,.json,.node" }), 44)
 }
 
 fn with_extension(p: List[u8]) -> Option[List[u8]] uses fs {
@@ -198,7 +198,7 @@ fn condition_holds(name: List[u8], want: Want) -> bool {
     }
     if want.only { return is(name, "default") }
     let kind = is(name, if want.require { "require" } else { "import" }) || is(name, "default")
-    let place = if want.browser { is(name, "browser") || is(name, "module") } else { is(name, "node") || is(name, "module-sync") }
+    let place = if want.browser { is(name, "browser") || is(name, "module") } else { is(name, "node") || is(name, "module-sync") || is(name, "node-addons") && bytes.find(want.names, sys.lit("-node-addons"), 0).is_none() }
     kind || place
 }
 

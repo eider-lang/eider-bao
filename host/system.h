@@ -50,6 +50,12 @@ void endWithParent(); // the end of the process that started this one ends it to
 int sendSignal(int process, int number); // 0 or the system's error number
 void onInterrupt(void (*handler)()); // when Ctrl+C is pressed; nullptr for what was before
 
+// A library that is opened stays so. nullptr, with the system's words on it, if it cannot be. `flags` are those of dlopen,
+// 0 for the usual ones.
+void* openLibrary(const std::string& path, int flags, std::string& error);
+void* findSymbol(void* library, const char* name);
+std::string libraryVersion(); // of the C library on Linux, nothing elsewhere
+
 // Terminals
 bool isTerminal(int fd);
 int terminalSize(int fd, bool columns); // 0 for none

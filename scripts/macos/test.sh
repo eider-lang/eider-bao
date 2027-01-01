@@ -16,6 +16,7 @@ done 2>/dev/null & progress=$!
 # Name servers there do not answer one of the tests, which takes 30 s then; and these machines are slow.
 LIMIT=60 JOBS=5 tests/nodejs/run.sh || failed=1
 kill $progress
+JOBS=3 tests/addons/run.sh || failed=1
 sleep 5 # the system takes a moment to write its reports
 for report in ~/Library/Logs/DiagnosticReports/bao*.ips; do
   [ -e "$report" ] || continue

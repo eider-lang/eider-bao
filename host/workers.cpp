@@ -588,6 +588,7 @@ int64_t bao_worker_end()
     }
     if (!s.stopping && !s.failed)
         lastTurn();
+    closeAddons();
     int64_t code = s.failed ? 1 : s.exitCode;
     if (s.stopping && !s.exited)
         code = 1; // it was terminated

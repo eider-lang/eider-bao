@@ -47,7 +47,8 @@ while read -r file; do
     js/check.js|js/inspect.js|js/console.js) suite test.sh; named 'util|console|assert|repl' ;;
     js/workers.js) suite test.sh wpt/run.sh; named 'worker|messag' ;;
     js/process.js) suite test.sh; named 'process|timers|next-tick|signal|stdin|stdout|stdio' ;;
-    js/modules.js) suite test.sh npm/run.sh; named 'require|module|esm' ;;
+    host/addons.*|host/napi.cpp|host/node-api/*|tests/addons/*) suite addons/run.sh ;;
+    js/modules.js) suite test.sh npm/run.sh addons/run.sh; named 'require|module|esm' ;;
     host/cipher.cpp|host/crypto*) suite test.sh; named 'crypto|webcrypto|tls|https' ;;
     host/tls.cpp|tls/*) suite test.sh; named 'tls|https|http2' ;;
     core/lookup.ei) suite test.sh; named dns ;;
@@ -57,9 +58,9 @@ while read -r file; do
     core/check.ei|core/types/*) suite samples/run.sh ;;
     core/learn.ei) suite test.sh ;;
     core/upgrade.ei) suite installer/run.sh ;;
-    core/emit.ei|core/link.ei|core/print.ei|core/shape.ei|core/names.ei|core/build.ei) suite test.sh bundle/run.sh ;;
+    core/emit.ei|core/link.ei|core/print.ei|core/shape.ei|core/names.ei|core/build.ei) suite test.sh bundle/run.sh addons/run.sh ;;
     host/*|core/*|js/*|engine/*|codecs/*|scripts/build.sh) # all of it stands on these
-      suite test.sh samples/run.sh npm/run.sh; named '.' ;;
+      suite test.sh samples/run.sh npm/run.sh addons/run.sh; named '.' ;;
     tests/wpt/*) suite wpt/run.sh ;;
     tests/npm/*) suite npm/run.sh ;;
     tests/bundle/*) suite bundle/run.sh ;;

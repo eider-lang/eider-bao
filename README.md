@@ -122,6 +122,7 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 | Tools | `bao test` with snapshots, mocks and coverage; `bao build` for bundles, and for executables with `--compile`; `bao check` for types; `bao permissions`, which finds what a program needs |
 | Web APIs | `fetch`, streams, `URL`, `WebSocket`, `crypto` and others |
 | `Bao` | `serve`, `file`, `write`, `spawn`, `build`, `Transpiler` |
+| Native code | packages with native addons, such as `sharp`, `better-sqlite3` and `bcrypt` |
 | Node | most `node:` modules, among them `http`, `https`, `net`, `tls`, `fs`, `stream`, `zlib`, `crypto` and `worker_threads` ([test results](tests/nodejs/RESULTS.md)) |
 
 ## Limits
@@ -130,7 +131,7 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 - **On Windows**, `child_process.fork`, `node:cluster` and named pipes do not work yet.
 - **On macOS and Windows**, the kernel does not enforce permissions; bao itself does.
 - **Types are not checked**, only removed.
-- **Native addons** (`.node`) do not load.
+- **Native addons** load if they use only Node-API, as most do. Those that use V8 or libuv themselves do not.
 - **`bao build` has no CSS** yet.
 - **An executable** from `--compile` is about 80 MB on x86-64. Read [NOTICE.md](NOTICE.md) before you give one to others.
 - **Not all of Node.** `node:vm` ignores `timeout`, `node:tls` has no renegotiation, `crypto` has no X448 or Ed448 keys, and more:

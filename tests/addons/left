@@ -1,0 +1,37 @@
+Node's tests of Node-API that bao does not pass, under the reason.
+
+# The engine's own words in errors: JavaScriptCore's are others than V8's
+js-native-api/6_object_wrap/test.js
+js-native-api/test_constructor/test.js
+js-native-api/test_object/test.js
+js-native-api/test_properties/test.js
+
+# They want a finalizer to run while memory is collected; bao runs it right after
+js-native-api/6_object_wrap/test-basic-finalizer.js
+js-native-api/test_finalizer/test.js
+js-native-api/test_finalizer/test_fatal_finalize.js
+
+# async_hooks does not tell of the work of addons
+node-api/test_async/test-async-hooks.js
+node-api/test_async_context/test-gcable-callback.js
+node-api/test_async_context/test.js
+node-api/test_make_callback/test-async-hooks.js
+
+# They use libuv itself, which bao does not have
+node-api/test_async_cleanup_hook/test.js
+node-api/test_callback_scope/test-async-hooks.js
+node-api/test_callback_scope/test-resolve-async.js
+node-api/test_callback_scope/test.js
+node-api/test_uv_loop/test.js
+
+# No report is written at a fatal error
+node-api/test_fatal/test_threads_report.js
+
+# Domains do not catch what a callback of an addon throws
+node-api/test_make_callback_recurse/test.js
+
+# The error names bao and not Node.js
+node-api/test_module_version_mismatch/test.js
+
+# Memory that belongs to an addon is copied to a worker, and Node refuses
+node-api/test_worker_buffer_callback/test.js
