@@ -2,7 +2,7 @@
 # Installs bao, or a newer version of it, into ~/.bao:
 #
 #   curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh -s -- --version 0.0.17
+#   curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh -s -- --version 0.0.18
 #
 # --version X   that version instead of the newest
 # --dir PATH    there instead of ~/.bao (or BAO_INSTALL)
