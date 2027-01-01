@@ -63,6 +63,8 @@ void closeDescriptor(int fd);
 void neverBlock(int fd); // and writing to a socket whose other side has gone is an error, and no signal
 // What there is, and what there is room for: how many bytes, 0 at the end, or one of these. errno says why it failed.
 constexpr int64_t kLater = -1, kFailed = -2;
+// Whether a poller tells of a socket again after a read that got less than it asked for. If not, it is to be read until nothing is left.
+extern const bool shortReadIsAll;
 int64_t receiveSome(int socket, void* out, size_t most);
 int64_t sendSome(int socket, const void* data, size_t size);
 void endSending(int socket);

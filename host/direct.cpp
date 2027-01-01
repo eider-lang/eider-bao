@@ -258,7 +258,7 @@ void serve(Direct& d, Connection& c)
         if (n > 0) {
             c.in.assign(piece, n);
             // Less than there was room for is all there was; what comes later is told of again.
-            c.readable = c.ended || n == sizeof piece;
+            c.readable = c.ended || n == sizeof piece || !shortReadIsAll;
         } else if (n == kLater)
             c.readable = false;
         else

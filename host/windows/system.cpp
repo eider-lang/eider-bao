@@ -342,6 +342,7 @@ static int64_t soFar(int64_t n)
     errno = static_cast<int>(-n);
     return errno == EAGAIN || errno == EWOULDBLOCK ? kLater : kFailed;
 }
+const bool shortReadIsAll = false;
 int64_t receiveSome(int socket, void* out, size_t most)
 {
     int64_t n = soFar(ec_sock_recv(socket, static_cast<int64_t>(most), 0));
@@ -384,7 +385,7 @@ void wake(int waker)
 }
 void clearWaker(int waker)
 {
-    while (ec_read_fd(waker, 4096) == 4096) { }
+    while (ec_read_fd(waker, 4096) > 0) { } // until nothing is left, or the poller does not tell of it again
 }
 bool waitForWaker(int waker, double milliseconds) { return ec_fd_wait(waker, 1, static_cast<int64_t>(milliseconds)) > 0; }
 

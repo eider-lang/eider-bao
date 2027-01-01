@@ -212,7 +212,7 @@ bool turn(Stream& s)
     s.asked = false;
     if (n > 0) {
         // Less than there was room for is all there was; what comes later is told of again.
-        s.readable = s.hung || n == sizeof piece;
+        s.readable = s.hung || n == sizeof piece || !shortReadIsAll;
         bao_piece(s.id, kBinary, reinterpret_cast<const uint8_t*>(piece), n);
         return true;
     }
