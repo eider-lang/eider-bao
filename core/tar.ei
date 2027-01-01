@@ -2,6 +2,9 @@
 import core.sys
 import std.bytes
 
+/// Where a file is in the archive.
+pub type Entry = { path: List[u8], from: usize, to: usize, executable: bool }
+
 pub type File = { path: List[u8], data: List[u8], executable: bool }
 
 fn text_at(s: List[u8], from: usize, max: usize) -> List[u8] {
@@ -57,8 +60,8 @@ fn inside(path: List[u8]) -> Option[List[u8]] {
 }
 
 /// Only regular files: npm leaves links out too, and directories follow from the files.
-pub fn files(tar: List[u8]) -> Result[List[File], String] {
-    let mut out: List[File] = List.new()
+pub fn entries(tar: List[u8]) -> Result[List[Entry], String] {
+    let mut out: List[Entry] = List.new()
     let mut at: usize = 0
     let mut long: Option[List[u8]] = None
     let mut long_size: Option[usize] = None
@@ -92,7 +95,7 @@ pub fn files(tar: List[u8]) -> Result[List[File], String] {
                     None => if prefix.len() > 0 { bytes.join(List[prefix, name], "/".bytes()) } else { name }
                 }
                 match inside(path) {
-                    Some(p) => { out.push(File(p, bytes.slice(tar, from, from + size), (octal(tar, at + 100, 8).unwrap_or(0) & 73) != 0)) }
+                    Some(p) => { out.push(Entry(p, from, from + size, (octal(tar, at + 100, 8).unwrap_or(0) & 73) != 0)) }
                     None => { return Err("the archive has a file outside the package: {sys.to_string(path)}") }
                 }
             }
@@ -104,5 +107,11 @@ pub fn files(tar: List[u8]) -> Result[List[File], String] {
         at = from + (size + 511) / 512 * 512
     }
     if out.len() == 0 { return Err(String.from("the archive has no files")) }
+    Ok(out)
+}
+
+pub fn files(tar: List[u8]) -> Result[List[File], String] {
+    let mut out: List[File] = List.new()
+    for e in entries(tar)? { out.push(File(e.path, bytes.slice(tar, e.from, e.to), e.executable)) }
     Ok(out)
 }

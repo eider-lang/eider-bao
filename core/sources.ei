@@ -1,5 +1,6 @@
 // Where packages come from, and the cache of unpacked ones in ~/.bao/cache.
 import std.bytes
+import std.chan
 import std.encoding
 import std.env
 import std.fs
@@ -59,12 +60,15 @@ pub fn of(range: List[u8]) -> Source {
 /// An unpacked package: a directory of the cache, or its files if there is no cache.
 pub type Kept = | At(List[u8]) | Loose(List[tar.File])
 
-pub type Store = { client: pool.Client, config: npmrc.Config, cache: List[u8] }
+/// `large`: who unpacks a large archive holds its place, so that only one at a time is in memory.
+pub type Store = { client: pool.Client, config: npmrc.Config, cache: List[u8], large: chan.Channel[bool] }
+
+const LARGE: usize = 2000000 // bytes, compressed
 
 pub fn store(client: pool.Client) -> Store uses io, fs {
     let cache = env.get(b("BAO_CACHE")).unwrap_or(fs.join(system.home().unwrap_or(b("/tmp")), b(".bao/cache")))
     let made = fs.mkdir_all(cache)
-    Store(client, npmrc.load(b(".")), cache)
+    Store(client, npmrc.load(b(".")), cache, chan.bounded(1))
 }
 
 /// The SHA-512 in an `integrity`, which may list several checksums.
@@ -104,6 +108,21 @@ pub fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.F
             made.insert(above, true)
         }
         done(fs.write_mode(to, f.data, if f.executable { 493 } else { 420 }))?
+    }
+    Ok(())
+}
+
+// The same from the archive itself, one file in memory at a time.
+fn write_entries(data: List[u8], list: List[tar.Entry], dir: List[u8]) -> Result[(), manifest.Failure] uses fs {
+    let mut made: Map[List[u8], bool] = Map.new()
+    for e in list {
+        let to = fs.join(dir, e.path)
+        let above = fs.dirname(to)
+        if made.get(above).is_none() {
+            done(fs.mkdir_all(above))?
+            made.insert(above, true)
+        }
+        done(fs.write_mode(to, bytes.slice(data, e.from, e.to), if e.executable { 493 } else { 420 }))?
     }
     Ok(())
 }
@@ -190,20 +209,24 @@ impl Store {
     }
 
     /// Written beside its place and moved there, so that another install never sees half of it.
-    fn keep(self, list: List[tar.File], name: List[u8]) -> Kept uses fs, clock {
+    fn keep(self, data: List[u8], name: List[u8]) -> Result[Kept, manifest.Failure] uses fs, clock {
+        let list = match tar.entries(data) {
+            Ok(l) => l
+            Err(e) => { return Err(e.bytes()) }
+        }
         let dir = fs.join(self.cache, name)
         let part = manifest.say(List[dir, b("."), bytes.from_i64(time.mono_ns())])
-        match write_files(list, part) {
+        match write_entries(data, list, part) {
             Ok(_) => {
                 if fs.rename(part, dir).is_ok() || fs.is_dir(dir) {
                     let left = fs.remove_all(part)
-                    return At(dir)
+                    return Ok(At(dir))
                 }
             }
             Err(_) => {}
         }
         let left = fs.remove_all(part)
-        Loose(list)
+        Ok(Loose(opened(data)?))
     }
 
     /// The package at an address, from the cache if it is there, with its checksum tested. Answers
@@ -217,7 +240,7 @@ impl Store {
             let repository = bytes.slice(url, 4, hash)
             let commit = self.commit(repository, after(url, if hash < url.len() { hash + 1 } else { hash }))?
             let packed = git(List[b("-C"), self.repository(repository)?, b("archive"), b("--format=tar"), b("--prefix=package/"), commit])?
-            return Ok((self.keep(opened(packed)?, name), List.new()))
+            return Ok((self.keep(packed, name)?, List.new()))
         }
         let wanted = checksum(integrity)
         match wanted {
@@ -238,8 +261,15 @@ impl Store {
             Some(w) => { if !bytes.eq(sum, w) { return Err(b("the archive does not have the checksum that is expected")) } }
             None => {}
         }
-        let list = if data.len() > 1 && data[0] == 31 && data[1] == 139 { opened(unzipped(data)?)? } else { opened(data)? }
-        Ok((self.keep(list, bytes.hex(sum)), manifest.say(List[b("sha512-"), encoding.base64(sum).bytes()])))
+        let large = data.len() > LARGE
+        if large { let _sent = self.large.send(true, time.never()) }
+        let kept = self.unpacked(data, bytes.hex(sum))
+        if large { let _free = self.large.recv(time.never()) }
+        Ok((kept?, manifest.say(List[b("sha512-"), encoding.base64(sum).bytes()])))
+    }
+
+    fn unpacked(self, data: List[u8], name: List[u8]) -> Result[Kept, manifest.Failure] uses fs, clock {
+        if data.len() > 1 && data[0] == 31 && data[1] == 139 { self.keep(unzipped(data)?, name) } else { self.keep(data, name) }
     }
 
     // Our copy of a repository.
@@ -299,10 +329,17 @@ impl Store {
 pub fn unzipped(data: List[u8]) -> Result[List[u8], manifest.Failure] {
     let mut limits = compression.limits()
     limits.max_output = 1073741824
-    match gzip.decompress_with(data, limits) {
-        Ok(t) => Ok(t)
-        Err(_) => Err(b("the archive cannot be decompressed"))
+    // In pieces, as the decoder keeps what it has made of one until it is through with it.
+    let mut decoder = gzip.decoder(limits)
+    let mut out: List[u8] = List.new()
+    let mut at: usize = 0
+    let mut good = true
+    while good && at < data.len() {
+        let to = if data.len() - at > 65536 { at + 65536 } else { data.len() }
+        good = decoder.feed(bytes.slice(data, at, to), inout out).is_ok()
+        at = to
     }
+    if good && decoder.finish().is_ok() { Ok(out) } else { Err(b("the archive cannot be decompressed")) }
 }
 
 pub fn opened(data: List[u8]) -> Result[List[tar.File], manifest.Failure] {
