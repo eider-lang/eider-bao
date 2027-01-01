@@ -333,6 +333,13 @@ int sendSignal(int process, int number)
     if (number == 28) // SIGWINCH ends no program, and a program can only be ended
         return ENOSYS;
     int64_t n = ec_kill(process, number);
+    if (n == -EACCES) { // also said of one that is just ending, which is as good as gone
+        if (HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(process))) {
+            if (WaitForSingleObject(handle, 200) == WAIT_OBJECT_0)
+                n = -ESRCH;
+            CloseHandle(handle);
+        }
+    }
     return n < 0 ? static_cast<int>(-n) : 0;
 }
 
