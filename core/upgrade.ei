@@ -63,9 +63,12 @@ fn obtain(client: pool.Client, releases: List[u8], version: List[u8], name: List
 
 fn replace(own: List[u8], files: List[tar.File], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net, clock {
     let dir = fs.dirname(own)
-    let new = say(List[own, b(".new."), bytes.from_i64(time.mono_ns())])
+    let exe = b(system.here().exe)
+    let name = bytes.concat(b("bao"), exe)
+    let new = say(List[own, b(".new."), bytes.from_i64(time.mono_ns()), exe])
+    clear(own)
     let mut program: Option[List[u8]] = None
-    for f in files { if bytes.eq(f.path, b("bao")) { program = Some(f.data) } }
+    for f in files { if bytes.eq(f.path, name) { program = Some(f.data) } }
     let data = match program {
         Some(d) => d
         None => { return Err(b("the release has no program")) }
@@ -80,13 +83,13 @@ fn replace(own: List[u8], files: List[tar.File], version: List[u8]) -> Result[()
     if bytes.ends_with(dir, b("/bin")) && fs.exists(fs.join(doc, b("licences"))) {
         let old = fs.remove_all(doc)
         let mut rest: List[tar.File] = List.new()
-        for f in files { if !bytes.eq(f.path, b("bao")) { rest.push(f) } }
+        for f in files { if !bytes.eq(f.path, name) { rest.push(f) } }
         sources.write_files(rest, doc)?
     }
     Ok(())
 }
 
-fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net {
+fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net, clock {
     match fs.write_mode(new, data, 493) {
         Ok(_) => {}
         Err(e) => { return Err(say(List[b("cannot write beside "), own, b(": "), e.message.bytes()])) }
@@ -100,7 +103,30 @@ fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Res
         Err(e) => { return Err(e.message.bytes()) }
     }
     // A bao that is running keeps its file.
-    sources.done(fs.rename(new, own))
+    if system.here().sh { return sources.done(fs.rename(new, own)) }
+    // On Windows that file cannot be replaced or removed, but it can have another name.
+    let old = say(List[own, b(OLD), bytes.from_i64(time.mono_ns())])
+    sources.done(fs.rename(own, old))?
+    let moved = sources.done(fs.rename(new, own))
+    if moved.is_err() { let back = fs.rename(old, own) }
+    moved
+}
+
+const OLD: str = ".old."
+
+// Removes what earlier upgrades had to leave.
+fn clear(own: List[u8]) uses fs {
+    if system.here().sh { return }
+    let dir = fs.dirname(own)
+    match fs.list(dir) {
+        Ok(names) => {
+            for n in names {
+                let one = fs.join(dir, n)
+                if bytes.starts_with(one, bytes.concat(own, b(OLD))) { let gone = fs.remove(one) }
+            }
+        }
+        Err(_) => {}
+    }
 }
 
 fn upgrade(arguments: List[List[u8]]) -> Result[(), manifest.Failure] uses net, io, fs, clock, threads, ffi {

@@ -11,6 +11,7 @@ import json
 import bao_core.files
 import bao_core.emit
 import bao_core.link
+import bao_core.system
 
 fn b(s: str) -> List[u8] { s.bytes() }
 fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
@@ -225,6 +226,8 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
         if opt.split || opt.browser || opt.format != link.Esm { fail(b("--compile does not go with --splitting, --target browser or another --format than esm")) }
         if outfile.len() == 0 { outfile = if in_dir { path.join(outdir, base_name(entries[0])) } else { base_name(entries[0]) } }
         if is(outfile, "-") { fail(b("--compile needs a file to write")) }
+        let exe = b(system.here().exe)
+        if !bytes.ends_with(outfile, exe) { outfile = bytes.concat(outfile, exe) }
         if fs.is_dir(outfile) || bytes.eq(outfile, entries[0]) { fail(say(List[outfile, b(" is there already; name the executable with --outfile")])) }
         if opt.maps { map_kind = b("inline") }
     }

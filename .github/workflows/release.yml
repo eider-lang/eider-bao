@@ -1,5 +1,5 @@
 # Builds the archives that people install, on an old distribution, and installs them on others with
-# install.sh. For a tag v<version> it then publishes them as that release:
+# install.sh and install.ps1. For a tag v<version> it then publishes them as that release:
 #
 #   git tag v0.0.1 && git push origin v0.0.1
 name: Release
@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths: [install.sh, scripts/pack.sh, scripts/*/pack.sh, .github/workflows/release.yml]
+    paths: [install.sh, install.ps1, scripts/pack.sh, scripts/*/pack.sh, .github/workflows/release.yml, .github/workflows/windows.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
       image: almalinux:9
       options: --init
     env:
-      EIDER_VERSION: 0.12.6
+      EIDER_VERSION: 0.12.7
     steps:
       - name: Install build tools
         run: |
@@ -53,7 +53,7 @@ jobs:
   macos:
     runs-on: xcode-27 # macOS 27; what it builds runs on 15, too
     env:
-      EIDER_VERSION: 0.12.6
+      EIDER_VERSION: 0.12.7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Eider and tools
@@ -79,6 +79,10 @@ jobs:
           name: release-macos
           path: build/release/
           retention-days: 3
+  windows: # also installs it
+    uses: ./.github/workflows/windows.yml
+    with:
+      release: true
   install-macos:
     needs: macos
     runs-on: ${{ matrix.image }}
@@ -135,7 +139,7 @@ jobs:
           [ "$(grep -c '^works .* ca978112$' output)" = 2 ]
   publish:
     if: github.ref_type == 'tag'
-    needs: [install, install-macos]
+    needs: [install, install-macos, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -152,13 +156,19 @@ jobs:
         run: |
           cd files
           sha256sum bao-*.tar.gz | tee SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" = 3 ]
+          [ "$(wc -l < SHA256SUMS)" = 4 ]
           raw=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME
           cat > ../notes.md <<END
-          For Macs with Apple silicon and macOS 15 or newer, and for Linux on x86-64 and ARM (aarch64) with glibc 2.34 or newer. bao is early: it runs small programs and services, but it is not ready for real work.
+          For Macs with Apple silicon and macOS 15 or newer, and for Linux on x86-64 and ARM (aarch64) with glibc 2.34 or newer, and, as a first try, for Windows on x86-64. bao is early: it runs small programs and services, but it is not ready for real work.
 
           \`\`\`console
           \$ curl -fsSL $raw/install.sh | sh -s -- --version ${GITHUB_REF_NAME#v}
+          \`\`\`
+
+          On Windows, in PowerShell:
+
+          \`\`\`powershell
+          & ([scriptblock]::Create((irm $raw/install.ps1))) -Version ${GITHUB_REF_NAME#v} -ModifyPath
           \`\`\`
 
           Or unpack an archive below and put its \`bao\` where you like; it needs no other file. The licences of what is in it are beside it. [What works](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#what-works)
@@ -175,3 +185,12 @@ jobs:
         run: |
           curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/install.sh" | sh
           [ "v$(~/.bao/bin/bao -v)" = "$GITHUB_REF_NAME" ]
+  published-windows:
+    needs: publish
+    runs-on: windows-2025
+    steps:
+      - name: Install as the README says
+        shell: powershell
+        run: |
+          irm "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_REF_NAME/install.ps1" | iex
+          if ("v$(& "$env:USERPROFILE\.bao\bin\bao.exe" -v)" -ne $env:GITHUB_REF_NAME) { throw 'not that version' }

@@ -4,7 +4,7 @@ import bao_core.platform
 pub fn system() -> platform.System {
     platform.System(
         "linux", "Linux", // name, title
-        "linux", "glibc", // release, libc
+        "linux", "", "glibc", // release, exe, libc
         platform.Multicast(2, 33, 34, 32, 35, 36, 39, 40), // ipv4: ttl, hops, loops, interface, join, leave, join_source, leave_source
         platform.Multicast(16, 18, 19, 17, 20, 21, 46, 47), // ipv6
         10, // family_ipv6

@@ -10,6 +10,8 @@ pub type System = {
     title: str,
     /// Its name in the files of a release
     release: str,
+    /// What the name of a program ends in
+    exe: str,
     /// The C library, as npm's packages name it
     libc: str,
     ipv4: Multicast,

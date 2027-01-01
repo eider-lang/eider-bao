@@ -4,7 +4,7 @@ import bao_core.platform
 pub fn system() -> platform.System {
     platform.System(
         "darwin", "macOS", // name, title
-        "macos", "none", // release, libc
+        "macos", "", "none", // release, exe, libc
         platform.Multicast(4, 10, 11, 9, 12, 13, 70, 71), // ipv4: ttl, hops, loops, interface, join, leave, join_source, leave_source
         platform.Multicast(4, 10, 11, 9, 12, 13, 82, 83), // ipv6
         30, // family_ipv6

@@ -5,13 +5,16 @@ on:
     branches: [bundler]
     paths-ignore: ['**.md', 'host/unix/**', 'host/linux/**', 'host/macos/**', 'js/linux/**', 'js/macos/**', 'scripts/linux/**', 'scripts/macos/**', 'tests/**', '!tests/windows*', '!tests/nodejs/run.sh', '.github/workflows/[a-v]*.yml', '.github/workflows/windows-probe.yml']
   workflow_dispatch:
+  workflow_call: # for a release
+    inputs:
+      release: { type: boolean, default: false }
 permissions:
   contents: read
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 env:
-  EIDER_VERSION: 0.12.6
+  EIDER_VERSION: 0.12.7
   MINGW: '20261215'
 jobs:
   engine: # on Linux, which is faster at it
@@ -73,18 +76,60 @@ jobs:
         if: needs.engine.outputs.same != 'true'
         run: engine/windows/trial/run.sh
       - name: Build bao
-        run: scripts/build.sh
+        run: scripts/build.sh ${{ inputs.release && '--release' || '' }}
+      - name: The tag is the version that bao says
+        if: inputs.release && github.ref_type == 'tag'
+        run: '[ "v$(build/bao -v | tr -d "\r")" = "$GITHUB_REF_NAME" ]'
       - name: Try bao
         run: tests/windows.sh
+      - name: Test the installer and bao upgrade
+        run: tests/installer/run.sh
+      - name: Pack
+        run: scripts/pack.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: build/release/
+          retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: bao-windows
           path: build/bao.exe
           retention-days: 3
+  install:
+    needs: build
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2022, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release-windows
+          path: releases/latest/download
+      - name: Install on ${{ matrix.image }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'bao-windows-x86_64.tar.gz'
+          $sum = (Get-FileHash "releases/latest/download/$name").Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD/releases/latest/download/SHA256SUMS", "$sum  $name`n")
+          $env:BAO_RELEASES = "file:///$PWD/releases" -replace '\\', '/'
+          Get-Content -Raw install.ps1 | Invoke-Expression # as the README says
+          .\install.ps1 -ModifyPath # again, over it
+          Set-Location (New-Item -ItemType Directory "$env:RUNNER_TEMP\tried")
+          $env:Path = "$env:SystemRoot\System32;" + [Environment]::GetEnvironmentVariable('Path', 'User') # without the compiler's libraries
+          [IO.File]::WriteAllText("$PWD\hello.ts", 'import { createHash } from "node:crypto"; const text: string = "a"; console.log("works", process.versions.bao, createHash("sha256").update(text).digest("hex").slice(0, 8));')
+          $said = @(bao hello.ts; bao build hello.ts --compile --outfile hello | Out-Host; .\hello.exe)
+          $said
+          if (@($said -match '^works .* ca978112$').Count -ne 2) { throw 'it does not work' }
   node: # how many of Node's own tests pass; not all have to yet
     needs: build
-    if: always() && needs.build.result != 'skipped'
+    if: always() && needs.build.result != 'skipped' && !inputs.release
     runs-on: windows-2025
     timeout-minutes: 50
     continue-on-error: true

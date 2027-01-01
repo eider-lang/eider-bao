@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds JavaScriptCore for Windows on x86-64, from the pinned WebKit release, on Linux, with LLVM-MinGW: the compiler that Eider
-# uses there. Into engine/windows/out/{bin,include,lib}. A trial: bao itself does not build for Windows yet.
+# uses there. Into engine/windows/out/{bin,include,lib,licences}.
 #
 # Needs: git clang make curl cmake ninja ruby python3 perl (with English, FindBin and JSON::PP), and about 3 GB.
 set -euo pipefail
@@ -57,4 +57,9 @@ cp build/cmakeconfig.h "$out/include/"
 cp -r icu/install/include/unicode "$out/include/unicode"
 cp build/lib/lib{JavaScriptCore,WTF,bmalloc}.a icu/install/lib/*.a "$out/lib/"
 (cd build && ninja -t commands bin/jsc.exe | tail -1 | tr ' ' '\n' | grep '\.obj$' | grep -v '/shell/CMakeFiles/' | sort -u | xargs llvm-ar qcs "$out/lib/libJavaScriptCoreObjects.a")
+mkdir -p "$out/licences" # as engine/build.sh does
+cp icu/icu/LICENSE "$out/licences/ICU"
+(cd src/Source && for file in JavaScriptCore/COPYING.LIB WTF/LICENSE-*.txt WTF/wtf/{dtoa,fast_float,simdutf}/{LICENSE,COPYING}*; do
+  [ ! -f "$file" ] || cp "$file" "$out/licences/${file//\//-}"
+done)
 echo "engine: built $WEBKIT_TAG for Windows into $out"

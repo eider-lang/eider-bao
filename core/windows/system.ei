@@ -4,7 +4,7 @@ import bao_core.platform
 pub fn system() -> platform.System {
     platform.System(
         "win32", "Windows", // name, title
-        "windows", "none", // release, libc
+        "windows", ".exe", "none", // release, exe, libc
         platform.Multicast(4, 10, 11, 9, 12, 13, 15, 16), // ipv4: ttl, hops, loops, interface, join, leave, join_source, leave_source
         platform.Multicast(4, 10, 11, 9, 12, 13, 45, 46), // ipv6
         23, // family_ipv6

@@ -27,6 +27,9 @@ TLS and `node:crypto` use **AWS-LC**, linked statically from the Eider toolchain
 `node:tls` and `node:https`, is built here from the same release, named in [tls/pin.sh](tls/pin.sh). It is under the Apache
 License 2.0 or the ISC licence, and parts of it are under others: [licences/aws-lc](licences/aws-lc) lists them.
 
+On Windows `bao` also contains libraries of **LLVM-MinGW**: libc++, libunwind and compiler-rt under the Apache License 2.0 with LLVM
+exceptions, and the MinGW-w64 runtime and winpthreads under licences of their own.
+
 A release of bao has all these texts in `licences`, beside this file.
 
 ## Programs made with `bao build --compile`
