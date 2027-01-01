@@ -128,6 +128,7 @@ const describe = ({ file, args = [], cwd, envPairs = [], detached, uid, gid }, s
 // ---- A program that runs
 const LENT = Symbol('lent'); // a stream that another program uses
 const LATER = new Set(['EACCES', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOENT']); // told as an event
+const soon = setTimeout; // also while a test has timers of its own
 class ChildProcess extends EventEmitter {
   #left = 1; #watch;
   constructor() {
@@ -189,7 +190,17 @@ class ChildProcess extends EventEmitter {
     }
     const wait = operation(FILE, WAIT, String(pid)), watch = this.#watch = operation.last();
     this._handle = { pid, kill: (signal) => -__bao_kill(pid, system.killing(signal)), ref: () => __bao_hold(watch, true), unref: () => __bao_hold(watch, false), hasRef: () => true };
-    wait.then((text) => { const [code, signal] = decode(text).split(' ').map(Number); this.#ended(signal ? 0 : code, signal, 3); }, (error) => this.emit('error', error));
+    wait.then((text) => {
+      const [code, signal] = decode(text).split(' ').map(Number);
+      // What it wrote before it ended comes before 'exit' if somebody listens. The pipes end with it, unless a program that
+      // it started has them too: that is not waited for.
+      const reading = [this.stdout, this.stderr].filter((stream) => stream?.readableFlowing && !stream.readableEnded && !stream.destroyed);
+      let open = reading.length + 1, timer;
+      const end = () => { if (!--open) { clearTimeout(timer); this.#ended(signal ? 0 : code, signal, 3); } };
+      if (reading.length) timer = soon(() => { open = 1; end(); open = 0; }, 20);
+      for (const stream of reading) stream.once('close', end);
+      end();
+    }, (error) => this.emit('error', error));
     return 0;
   }
   #ended(code, signal, rounds) {
