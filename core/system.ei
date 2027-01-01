@@ -10,6 +10,14 @@ import bao_core.windows.system as windows
 
 pub fn here() -> platform.System { if sys.OS == "macos" { macos.system() } else if sys.OS == "windows" { windows.system() } else { linux.system() } }
 
+/// A path, or several, as other programs and people see it
+pub fn native(path: List[u8]) -> List[u8] {
+    if sys.OS != "windows" { return path }
+    let mut out = path.copy()
+    for i in 0..out.len() { if out[i] == 47 { out[i] = 92 } }
+    out
+}
+
 /// The user's own folder
 pub fn home() -> Option[List[u8]] uses io {
     let known = env.get(sys.lit("HOME"))

@@ -24,7 +24,7 @@ fi
 [ "${1:-}" = --fetch ] && exit 0
 all=; [ "${1:-}" = --all ] && { all=1; shift; }
 out=$(mktemp -d "${TMPDIR:-/tmp}/XXXXXX"); trap 'rm -rf "$out"' EXIT
-export out bao=${BAO:-$here/../../build/bao} limit=${LIMIT:-20}
+export out bao=${BAO:-$here/../../build/bao} lasts=${LIMIT:-20}
 [ -f "$bao.exe" ] && bao=$bao.exe
 bao=$(realpath "$bao")
 cd "$tests/test/parallel" || exit 1
@@ -43,7 +43,7 @@ one() {
   known=1; grep -qxF "$1" "$here/passing" || known=
   for try in 1 2 3; do
     mkdir -p "$out/$2"
-    NODE_TEST_DIR=$out/$2 TEST_THREAD_ID=$2 TEST_SERIAL_ID=$2 timeout -s KILL "$limit" $apart sh -c '"$0" "$1"; exit $?' "$bao" "$at" > "$out/$1.log" 2>&1 < /dev/null
+    NODE_TEST_DIR=$out/$2 TEST_THREAD_ID=$2 TEST_SERIAL_ID=$2 timeout -s KILL "$lasts" $apart sh -c '"$0" "$1"; exit $?' "$bao" "$at" > "$out/$1.log" 2>&1 < /dev/null
     code=$?
     chmod -R u+rwx "$out/$2" 2>/dev/null; rm -rf "$out/$2"
     grep -aq '^1..0 # Skipped' "$out/$1.log" && code=skip

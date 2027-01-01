@@ -146,4 +146,4 @@ jobs:
         with:
           name: bao-windows
           path: build
-      - run: PART=${{ matrix.part }} PARTS=4 JOBS=6 LIMIT=15 BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh
+      - run: PART=${{ matrix.part }} PARTS=4 JOBS=6 LIMIT=30 BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh

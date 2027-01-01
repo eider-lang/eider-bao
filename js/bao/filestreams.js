@@ -44,6 +44,11 @@ module.exports = (fs, { optionsOf, plainPath, checkFd, FileHandle, hold, letGo }
     const given = options.fd !== undefined && options.fd !== null;
     if (options.windowsHandle !== undefined && options.windowsHandle !== null) {
       if (given) throw check.make(TypeError, 'ERR_INCOMPATIBLE_OPTION_PAIR', 'Option "windowsHandle" cannot be used in combination with option "fd"');
+      if (process.platform === 'win32') {
+        if (options.fs) throw notHere('windowsHandle with fs');
+        if (typeof options.windowsHandle !== 'bigint') throw check.invalidType('options.windowsHandle', 'bigint', options.windowsHandle);
+        if (BigInt.asUintN(64, options.windowsHandle) !== options.windowsHandle) throw check.outOfRange('options.windowsHandle', '>= 0n && < 2n ** 64n', options.windowsHandle);
+      }
       throw check.make(TypeError, 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM', `The feature windowsHandle is unavailable on the current platform, which is being used to run Node.js`);
     }
     stream[FS] = options.fs || fs;

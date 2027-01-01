@@ -113,17 +113,17 @@ fn stand_in(own: List[u8]) -> Option[List[u8]] uses io, fs {
 fn with_node(search: List[u8]) -> List[u8] uses io, fs, ffi {
     if on_path("node", search) { return search }
     match stand_in(files.own_path()) {
-        Some(dir) => say(List[search, separator(), dir])
+        Some(dir) => say(List[search, separator(), system.native(dir)])
         None => search
     }
 }
 
-/// An argument as the shell takes it
+/// An argument as the shell takes it. cmd.exe does not know \" and would take what comes after it as its own.
 fn quoted(text: List[u8]) -> List[u8] {
     let sh = system.here().sh
     let mut out = if sh { b("'") } else { b("\"") }
     for c in text {
-        if sh && c == 39 { bytes.append(inout out, b("'\\''")) } else if !sh && c == 34 { bytes.append(inout out, b("\\\"")) } else { out.push(c) }
+        if sh && c == 39 { bytes.append(inout out, b("'\\''")) } else if !sh && c == 34 { bytes.append(inout out, b("\"\"")) } else { out.push(c) }
     }
     bytes.append(inout out, if sh { b("'") } else { b("\"") })
     out
@@ -172,11 +172,11 @@ fn filled(command: List[u8], changes: Changes) -> List[u8] uses io {
     out
 }
 
-/// The program and its arguments that run a command. cmd.exe reads its command line in a way of its own, so it gets the
+/// The program and its arguments that run a command with arguments of its own. cmd.exe reads its command line in a way of its own, so it gets the
 /// command in a variable, which it puts in place before it reads the line.
-fn shell(command: List[u8], inout changes: Changes) -> List[List[u8]] uses io {
-    if system.here().sh { return List[b("/bin/sh"), b("-c"), command] }
-    changes.set("BAO_COMMAND", filled(command, changes))
+fn shell(command: List[u8], arguments: List[List[u8]], inout changes: Changes) -> List[List[u8]] uses io {
+    if system.here().sh { return List[b("/bin/sh"), b("-c"), with_arguments(command, arguments)] }
+    changes.set("BAO_COMMAND", with_arguments(filled(command, changes), arguments))
     List[env.get(b("ComSpec")).unwrap_or(b("cmd.exe")), b("/d"), b("/s"), b("/c"), b("%BAO_COMMAND%")]
 }
 
@@ -219,17 +219,17 @@ pub fn script(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
     }
     let own = files.own_path()
     let mut changes = Changes(List.new())
-    let mut search = say(List[all.bins, separator(), fs.dirname(own)])
+    let mut search = say(List[system.native(all.bins), separator(), system.native(fs.dirname(own))])
     match env.get(b("PATH")) {
         Some(p) if p.len() > 0 => { search = say(List[search, separator(), p]) }
         _ => {}
     }
     changes.set("PATH", with_node(search))
-    changes.usual("INIT_CWD", fs.cwd().unwrap_or(List.new()))
-    changes.set("npm_execpath", own)
+    changes.usual("INIT_CWD", system.native(fs.cwd().unwrap_or(List.new())))
+    changes.set("npm_execpath", system.native(own))
     changes.set("npm_package_name", all.package)
     changes.set("npm_package_version", all.version)
-    changes.set("npm_package_json", say(List[all.directory, b("/package.json")]))
+    changes.set("npm_package_json", system.native(say(List[all.directory, b("/package.json")])))
     changes.set(engines.CHECKED, b("1"))
     changes.usual("npm_config_user_agent", say(List[b("bao/"), b(engines.BAO)]))
     for i in 0..all.steps.len() {
@@ -240,11 +240,12 @@ pub fn script(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
         if s.name.len() == 0 { // a package's command, where the user is
             for a in arguments { arguments_.push(a) }
         } else {
-            let command = if bytes.eq(s.name, name) { with_arguments(s.command, arguments) } else { s.command }
+            let more = if bytes.eq(s.name, name) { arguments } else { List.new() }
+            let command = with_arguments(s.command, more)
             stdio.errln(say(List[b("$ "), command]))
             now.set("npm_lifecycle_event", s.name)
             now.set("npm_lifecycle_script", command)
-            arguments_ = shell(command, inout now)
+            arguments_ = shell(s.command, more, inout now)
             directory = all.directory
         }
         if i + 1 == all.steps.len() { become(arguments_, directory, now) }
@@ -276,10 +277,10 @@ pub fn as_node(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi 
     let mut package = here.copy()
     while !fs.exists(fs.join(package, b("package.json"))) {
         let above = fs.dirname(package)
-        if bytes.eq(above, package) { fail(List[b("Can't find package.json for directory "), here]) }
+        if bytes.eq(above, package) { fail(List[b("Can't find package.json for directory "), system.native(here)]) }
         package = above
     }
-    let file = fs.join(package, b("package.json"))
+    let file = system.native(fs.join(package, b("package.json")))
     let all = match scripts.find(List.new()) {
         Ok(_) => found(List.new()).unwrap_or(Scripts(package, List.new(), List.new(), List.new(), List.new()))
         Err(why) => {
@@ -301,7 +302,7 @@ pub fn as_node(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi 
     let mut at = here.copy()
     while true {
         let bins = fs.join(at, b("node_modules/.bin"))
-        if fs.exists(bins) { search = say(List[search, bins, separator()]) }
+        if fs.exists(bins) { search = say(List[search, system.native(bins), separator()]) }
         if bytes.eq(at, package) { break }
         at = fs.dirname(at)
     }
@@ -309,7 +310,7 @@ pub fn as_node(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi 
     changes.set("PATH", with_node(say(List[search, env.get(b("PATH")).unwrap_or(List.new())])))
     changes.set("NODE_RUN_SCRIPT_NAME", name)
     changes.set("NODE_RUN_PACKAGE_JSON_PATH", file)
-    let run_it = shell(with_arguments(command.unwrap_or(List.new()), arguments), inout changes)
+    let run_it = shell(command.unwrap_or(List.new()), arguments, inout changes)
     become(run_it, all.directory, changes)
 }
 

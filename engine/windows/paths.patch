@@ -1,0 +1,13 @@
+diff --git a/Source/JavaScriptCore/parser/SourceProvider.cpp b/Source/JavaScriptCore/parser/SourceProvider.cpp
+--- a/Source/JavaScriptCore/parser/SourceProvider.cpp
++++ b/Source/JavaScriptCore/parser/SourceProvider.cpp
+@@ -84,7 +84,8 @@
+         return m_sourceURLStripped;
+     if (!m_sourceURLStripped.isNull()) [[likely]]
+         return m_sourceURLStripped;
+-    m_sourceURLStripped = URL(m_sourceURL).strippedForUseAsReport();
++    // D:/file.js is a path and no address of the scheme d.
++    m_sourceURLStripped = m_sourceURL.length() > 1 && m_sourceURL[1] == ':' ? m_sourceURL : URL(m_sourceURL).strippedForUseAsReport();
+     return m_sourceURLStripped;
+ }
+ 

@@ -524,6 +524,12 @@ static int64_t priority(const std::string& data, std::string& answer)
 }
 
 // A junction: a folder that leads to another one of this machine, for which nobody needs a right of their own, as for links.
+// A long path, which the system takes only when it is marked as one.
+static std::wstring marked(const std::wstring& path)
+{
+    return path.size() >= 248 && path.size() > 2 && path[1] == L':' ? L"\\\\?\\" + path : path;
+}
+
 static DWORD makeJunction(const std::wstring& path, const std::wstring& target)
 {
     wchar_t full[32768];
@@ -556,8 +562,9 @@ static DWORD makeJunction(const std::wstring& path, const std::wstring& target)
 // a folder when this user may not make links.
 static int64_t makeLink(const std::string& at, char kind, const std::string& to)
 {
-    std::wstring path = wide(native(at)), target = wide(native(to));
+    std::wstring path = marked(wide(native(at))), target = marked(wide(native(to)));
     std::wstring from = isAbsolute(to) ? target : path.substr(0, path.find_last_of(L'\\') + 1) + target;
+    from = marked(from);
     if (kind == 'j') {
         DWORD error = makeJunction(path, from);
         return error ? -numberOf(error) : 0;
