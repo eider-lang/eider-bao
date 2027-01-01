@@ -64,12 +64,8 @@ console.log(rest, Buffer.from(data));
 console.log('big', (await resolver.resolve4('big.test')).length);
 console.log('asked again', seen.filter((one) => one === 'silent.test').length);
 // The second server is asked when nobody is at the first.
-const free = dgram.createSocket('udp4').bind(0, '127.0.0.1');
-await once(free, 'listening');
-const nobody = `127.0.0.1:${free.address().port}`;
-free.close();
-await once(free, 'close');
-const two = new Resolver({ timeout: 200, tries: 1 });
+const nobody = '127.0.0.1:1'; // a port that no other test is given
+const two = new Resolver({ timeout: 2000, tries: 1 });
 two.setServers([nobody, `127.0.0.1:${port}`]);
 await show('second', two.resolve4('a.test'));
 two.setServers([nobody]);
