@@ -25,6 +25,7 @@ type Reader = {
     out: Scan,
     required: List[(List[u8], List[u8])], // variable, specifier: `var a = require("b")`
     brief: bool, // ends once the file is known to be an ES module
+    waits: bool, // has an await outside of brackets, which the body of `async () => a && await b` has too
 }
 
 fn is(a: List[u8], b: str) -> bool { a.len() == b.len() && bytes.eq(a, sys.lit(b)) }
@@ -299,7 +300,7 @@ impl Reader {
             let next = self.byte(self.skip(after))
             if top && (next == 123 || next == 42 || word_byte(next)) { self.out.esm = true }
         } else if top && is(w, "await") {
-            self.out.esm = true
+            self.waits = true
         }
     }
 
@@ -419,7 +420,9 @@ pub fn scan(src: List[u8]) -> Scan { read(src, false) }
 pub fn scan_kind(src: List[u8]) -> Scan { read(src, true) }
 
 fn read(src: List[u8], brief: bool) -> Scan {
-    let mut r = Reader(src, 0, List.new(), 0, true, List.new(), Scan(false, false, List.new(), List.new()), List.new(), brief)
+    let mut r = Reader(src, 0, List.new(), 0, true, List.new(), Scan(false, false, List.new(), List.new()), List.new(), brief, false)
     r.run()
-    r.out
+    let mut out = r.out
+    out.esm = out.esm || r.waits && !out.commonjs
+    out
 }

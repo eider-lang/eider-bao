@@ -8,5 +8,6 @@ at load 2
 esm default esm named true true
 2
 true true function undefined true shebang
+waits waits.js 2
 import esm undefined
 a,b,default,module.exports,reexported,viaDefine 1

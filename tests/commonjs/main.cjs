@@ -10,3 +10,6 @@ console.log(require('esm').default, require('esm').named, require('esm').__esMod
 delete require.cache[require.resolve('./lib/value')]; console.log(require('./lib/value').n);
 console.log(module.children.length > 3, module.paths[0].endsWith('commonjs/node_modules'), typeof require('module').createRequire, process.getBuiltinModule('node:nothing'), process.getBuiltinModule('fs') === require('fs'), require('./lib/shebang'));
 import('dual').then((m) => { console.log('import', m.kind, m.default?.kind); return import('names'); }).then((m) => { console.log(Object.keys(m).sort().join(), m.default.a); });
+
+const waits = require('./lib/waits');
+waits.either(1, 2).then((value) => console.log('waits', waits.name, value));
