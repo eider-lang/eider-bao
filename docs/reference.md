@@ -63,6 +63,19 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `await`. Tools can hook in as in Node, through `Module._load`, `Module._resolveFilename`,
   `require.extensions` and `module._compile`, or with `module.registerHooks`, `module.register` and
   `--experimental-loader`; `--conditions` adds a condition for `exports`.
+- **Native code without an addon.** `node:ffi` calls the functions of any shared library, as in Node 26. With Eider, for example, put
+  `export fn add(a: i32, b: i32) -> i32 { a + b }` in `adder.ei` and run `eider build --lib adder.ei`. Then, on Linux:
+
+  ```ts
+  import { dlopen } from 'node:ffi';
+  const { functions } = dlopen('./libadder.so', { eider_add: { return: 'int32', arguments: ['int32', 'int32'] } });
+  console.log(functions.eider_add(2, 3)); // 5
+  ```
+
+  C, Rust and other languages that make shared libraries work the same way. The library's functions can also call yours (`registerCallback`): an
+  error that yours throws reaches the code that called the library, where Node ends the program. A wrong signature or address can crash the program,
+  as in C. Structures passed by value and functions like `printf` that take any number of arguments are not supported, and there can be 256 callbacks at a time (fewer on Windows).
+  Under `--permission` a program needs `--allow-ffi`.
 - **Native addons.** Packages with code in C, C++ or Rust (`.node` files) load if they use
   [Node-API](https://nodejs.org/api/n-api.html), up to version 10; most do, such as `sharp`, `better-sqlite3` and `bcrypt`. Those
   that use V8 or libuv themselves do not load. `bao build` puts a program's addons beside its output, also with `--compile`:

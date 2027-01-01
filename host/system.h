@@ -53,7 +53,8 @@ void onInterrupt(void (*handler)()); // when Ctrl+C is pressed; nullptr for what
 
 // A library that is opened stays so. nullptr, with the system's words on it, if it cannot be. `flags` are those of dlopen,
 // 0 for the usual ones.
-void* openLibrary(const std::string& path, int flags, std::string& error);
+void* openLibrary(const std::string& path, int flags, std::string& error); // no path: this program itself, but on Windows
+void closeLibrary(void* library);
 void* findSymbol(void* library, const char* name);
 std::string libraryVersion(); // of the C library on Linux, nothing elsewhere
 
@@ -64,6 +65,7 @@ int terminalSize(int fd, bool columns); // 0 for none
 // of the program puts it back.
 int rawInput(int fd, bool on);
 void restoreTerminal();
+void endConnections(); // before the end of the process, where the system would otherwise drop what they still have
 void outputAsErrors(); // what goes to the output comes where errors do
 // The text that Linux has in one of its files on the system, with those lines that bao reads.
 std::string systemText(const std::string& path);

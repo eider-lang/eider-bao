@@ -27,6 +27,9 @@ try 'true index.js true' -p 'const at = fs.mkdtempSync(path.join(os.tmpdir(), "b
 try 'rename new' -e 'const at = fs.mkdtempSync(path.join(os.tmpdir(), "bao-")), w = fs.watch(at, (kind, name) => { console.log(kind, name); w.close(); fs.rmSync(at, { recursive: true }); }); setTimeout(() => fs.writeFileSync(at + "/new", "1"), 200)'
 try held tests/windows/names.mjs
 try $'on 4\n{"back":{"text":"é\\n"}}\nhanded over\n1 2' tests/windows/programs.cjs
+# node:ffi, and what is left for the other side when a program ends at once
+library=$(mktemp -d)/ffi.dll; clang -shared -O1 tests/addons/ffi.c -o "$library" && try $'ok\nok' tests/addons/ffi.mjs "$library"
+try 'all of it' -e 'const { spawn } = require("child_process"), net = require("net"); net.createServer((s) => { let n = 0; s.on("data", (d) => { s.pause(); n += d.length; setTimeout(() => s.resume(), 20); }).on("end", () => { console.log(n === 300000 ? "all of it" : n); process.exit(); }); }).listen(0, "127.0.0.1", function () { spawn(process.execPath, ["-e", `require("net").connect(${this.address().port}, "127.0.0.1").write("x".repeat(300000), () => process.exit())`]); })'
 # https, by each of the two ways in bao
 try '200 200' -e 'const https = require("https"), at = "https://registry.npmjs.org/is-number/latest"; const one = (await fetch(at)).status; https.get(at, (r) => { console.log(one, r.statusCode); r.destroy(); })'
 # package.json's scripts, and --watch

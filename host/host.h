@@ -183,6 +183,9 @@ void addAddonFunctions(JSC::VM&, JSC::JSGlobalObject*);
 void runAddons(); // calls back what their threads have done, each in a turn
 bool addonsWait(); // whether that may still happen
 void closeAddons(); // when this thread runs no more JavaScript
+// host/ffi.cpp: functions of shared libraries
+void addForeignFunctions(JSC::VM&, JSC::JSGlobalObject*);
+void closeLibraries(); // when this thread runs no more JavaScript
 // One turn of the event loop, for what is not in host/bridge.cpp.
 void inTurn(const std::function<void(JSC::JSGlobalObject*)>&);
 

@@ -46,6 +46,7 @@ void finish(int code)
         outputError = errno;
     fflush(stderr);
     restoreTerminal();
+    endConnections();
     _exit(code);
 }
 
@@ -464,6 +465,7 @@ void bao_exit()
 {
     bao::lastTurn();
     bao::closeAddons();
+    bao::closeLibraries();
     if (state().failed && bao::abortsOnError())
         bao::abortProgram();
     bao::finish(state().failed ? state().failCode : state().exitCode);

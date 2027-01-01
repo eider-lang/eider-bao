@@ -714,6 +714,18 @@ void* openLibrary(const std::string& file, int, std::string& error)
     LocalFree(words);
     return nullptr;
 }
+// Windows resets those that a process leaves open, and the other side loses what it has not read yet.
+void endConnections()
+{
+    for (int fd = 3, free = 0; fd < 65536 && free < 1024; fd++) { // the lowest free number is taken first
+        if (familyOfSocket(fd) >= 0) {
+            ec_fd_close(fd);
+            free = 0;
+        } else
+            free++;
+    }
+}
+void closeLibrary(void* library) { FreeLibrary(static_cast<HMODULE>(library)); }
 void* findSymbol(void* library, const char* name) { return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(library), name)); }
 
 std::string libraryVersion() { return { }; }

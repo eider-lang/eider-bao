@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Native addons: Node's own tests of Node-API (but for those in `left`), whose addons it compiles
-# with clang; then how addons are bundled and when a program may load them.
+# with clang; then node:ffi; then how addons are bundled and when a program may load them.
 #   tests/addons/run.sh [regex of tests]     --all: those in `left` too, and which of them pass
 set -uo pipefail
 ulimit -c 0 # some end with a fatal error, and writing down all their memory can take minutes
@@ -28,6 +28,9 @@ echo "$(grep -c '^ok' "$tmp/results") of $(wc -l < "$tmp/results") tests of Node
 if [ -n "$all" ]; then sed -n 's/^ok //p' "$tmp/results" | grep -xFf "$here/left" | sed 's/^/passes by now: /'; exit 0; fi
 while read -r _ name; do failed=1; echo "FAIL $name"; grep -a -m6 . "$tmp/${name//\//_}"; done < <(grep '^FAIL' "$tmp/results")
 [ -n "${1:-}" ] && exit $failed
+
+# Functions of a shared library, without an addon
+clang -shared -fPIC -O1 "$here/ffi.c" -o "$tmp/ffi.library" && "$bao" "$here/ffi.mjs" "$tmp/ffi.library" > "$tmp/ffi.log" 2>&1 || { failed=1; echo "FAIL ffi"; head -20 "$tmp/ffi.log"; }
 
 # Packages that look for their addon in the folder they are in. In a bundle it lies beside the output.
 addon=$tests/test/js-native-api/2_function_arguments/build/Release/2_function_arguments.node

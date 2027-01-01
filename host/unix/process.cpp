@@ -293,11 +293,13 @@ int rawInput(int fd, bool on)
 
 void* openLibrary(const std::string& path, int flags, std::string& error)
 {
-    void* library = dlopen(path.c_str(), flags ? flags : RTLD_LAZY);
+    void* library = dlopen(path.empty() ? nullptr : path.c_str(), flags ? flags : RTLD_LAZY);
     if (!library)
         error = dlerror();
     return library;
 }
+void endConnections() { }
+void closeLibrary(void* library) { dlclose(library); }
 void* findSymbol(void* library, const char* name) { return dlsym(library, name); }
 
 } // namespace bao
