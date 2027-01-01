@@ -19,6 +19,7 @@ import crypto
 import json
 import bao_core.install
 import bao_core.names
+import bao_core.native
 import bao_core.packages
 import bao_core.print
 import bao_core.resolve
@@ -266,7 +267,7 @@ const READERS: usize = 8
 
 fn place_key(referrer: List[u8], specifier: List[u8], require: bool) -> List[u8] { say(List[referrer, List[0 as u8, if require { 1 } else { 0 }], specifier]) }
 
-fn read_one(file: List[u8], opt: Options) -> Read uses fs, ffi {
+fn read_one(file: List[u8], opt: Options) -> Read uses fs, ffi, io, net {
     let m = match read_module(file) {
         Ok(m) => prepared(m, opt)
         Err(_) => { return Read(file, None, List.new()) }
@@ -296,7 +297,7 @@ fn read_one(file: List[u8], opt: Options) -> Read uses fs, ffi {
 }
 
 impl Linker {
-    fn read_ahead(inout self, entry: List[u8]) uses fs, ffi, io, clock, threads {
+    fn read_ahead(inout self, entry: List[u8]) uses fs, ffi, io, clock, threads, net {
         if is_external(self.opt, entry) { return }
         let first = match locate(self.opt, entry, List.new(), false) {
             Ok(At(file)) => file
@@ -359,7 +360,7 @@ impl Linker {
     }
 
     // The module for `specifier` in module `from`, read if it is new. None if there is none.
-    fn module_for(inout self, specifier: List[u8], from: i32, require: bool) -> Result[i32, List[u8]] uses fs, ffi, io {
+    fn module_for(inout self, specifier: List[u8], from: i32, require: bool) -> Result[i32, List[u8]] uses fs, ffi, io, net {
         if is_external(self.opt, specifier) { return Ok(self.external(specifier)) }
         let referrer = if from < 0 { List.new() } else { self.all[from as usize].file }
         let place = match self.places.get(place_key(referrer, specifier, require)) {
@@ -385,7 +386,7 @@ impl Linker {
         i
     }
 
-    fn module_at(inout self, file: List[u8]) -> Result[i32, List[u8]] uses fs, ffi, io {
+    fn module_at(inout self, file: List[u8]) -> Result[i32, List[u8]] uses fs, ffi, io, net {
         if let Some(i) = self.known.get(file) { return Ok(i) }
         let i = self.all.len() as i32
         watched(file, false)
@@ -412,7 +413,7 @@ impl Linker {
     }
 
     // Reads what the module asks for.
-    fn follow(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi, io {
+    fn follow(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi, io, net {
         if self.all[m as usize].kind == Es { self.statements(m)? }
         let count = self.all[m as usize].t.nodes.len() as i32
         for i in 0..count {
@@ -518,7 +519,7 @@ impl Linker {
         false
     }
 
-    fn import_from(inout self, m: i32, node: i32) -> Result[i32, List[u8]] uses fs, ffi, io {
+    fn import_from(inout self, m: i32, node: i32) -> Result[i32, List[u8]] uses fs, ffi, io, net {
         let specifier = self.string(m, node)
         let to = match self.module_for(specifier, m, false) {
             Ok(to) => to
@@ -538,7 +539,7 @@ impl Linker {
     }
 
     // The statements of an ES module: what they declare, import and export.
-    fn statements(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi, io {
+    fn statements(inout self, m: i32) -> Result[(), List[u8]] uses fs, ffi, io, net {
         let list = self.node(m, self.all[m as usize].t.root).a
         let mut from = 0
         for k in 0..self.all[m as usize].t.count(list) {
@@ -973,16 +974,19 @@ fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi, io,
 // ---- Native addons
 
 /// Whether a file is a native addon, which stays a file of its own.
-pub fn is_addon(file: List[u8]) -> bool { bytes.ends_with(file, b(".node")) }
+pub fn is_addon(file: List[u8]) -> bool { bytes.ends_with(file, b(".node")) || native.is_eider(file) }
+
+/// Where what lies beside the output comes from: the addon itself, or the library of a file of Eider.
+pub fn addon_source(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net { if native.is_eider(file) { Ok(native.library(file, true)?.file) } else { Ok(file) } }
 
 /// What an addon is called beside the output: its name, and a part that comes from its contents.
-pub fn addon_name(file: List[u8]) -> Result[List[u8], List[u8]] uses fs {
-    let data = match fs.read(file) {
+pub fn addon_name(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net {
+    let data = match fs.read(addon_source(file)?) {
         Ok(d) => d
         Err(e) => { return Err(e.message.bytes()) }
     }
     let last = path.file_name(file).unwrap_or(file)
-    Ok(say(List[bytes.slice(last, 0, last.len() - 5), b("-"), bytes.slice(bytes.hex(crypto.sha256(data)), 0, 8), b(".node")]))
+    Ok(say(List[bytes.slice(last, 0, bytes.rfind_byte(last, 46).unwrap_or(last.len())), b("-"), bytes.slice(bytes.hex(crypto.sha256(data)), 0, 8), b(".node")]))
 }
 
 // The addon of a package for this machine, among the files where its builds are. One for a
@@ -1077,7 +1081,7 @@ fn with_choice(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses 
 }
 
 // Reads a file and makes a tree of it.
-fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses fs, ffi {
+fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses io, fs, net, ffi {
     let mut m = bundled(file, Es)
     let is_json = bytes.ends_with(file, b(".json")) || bytes.ends_with(file, b(".jsonc"))
     let is_text = bytes.ends_with(file, b(".txt")) || bytes.ends_with(file, b(".md")) || bytes.ends_with(file, b(".html"))
@@ -1085,9 +1089,10 @@ fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses fs, ffi {
     let mut esm = true
     if is_addon(file) {
         m.data = true
-        js = say(List[b("process.dlopen(module, __dirname + "), json.quote(bytes.concat(b("/"), addon_name(file)?)), b(");")])
+        let at = say(List[b("dirname + "), json.quote(bytes.concat(b("/"), addon_name(file)?))])
+        esm = native.is_eider(file)
+        js = if esm { native.code(native.library(file, true)?, say(List[b("import.meta."), at])) } else { say(List[b("process.dlopen(module, __"), at, b(");")]) }
         m.text = js
-        esm = false
     } else if is_json || is_text {
         m.text = match fs.read(file) {
             Ok(t) => t
@@ -1173,7 +1178,7 @@ impl Linker {
 
 /// Reads programs from their first files, given with the names of their output, and leaves only what
 /// they need. Several make sense only with `split`.
-pub fn link(entries: List[(List[u8], List[u8])], opt: Options) -> Result[Linker, List[u8]] uses fs, ffi, io, clock, threads {
+pub fn link(entries: List[(List[u8], List[u8])], opt: Options) -> Result[Linker, List[u8]] uses fs, ffi, io, clock, threads, net {
     let mut l = Linker(opt, List.new(), Map.new(), List.new(), List.new(), List.new(), Map.new(), List.new(), List.new(), Map.new(), Map.new(), Map.new())
     for (entry, name) in entries {
         l.read_ahead(entry)

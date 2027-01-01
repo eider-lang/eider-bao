@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Native addons: Node's own tests of Node-API (but for those in `left`), whose addons it compiles
-# with clang; then node:ffi; then how addons are bundled and when a program may load them.
+# with clang; then node:ffi, and files of Eider that are imported; then how addons are bundled and when a program may load them.
 #   tests/addons/run.sh [regex of tests]     --all: those in `left` too, and which of them pass
 set -uo pipefail
 ulimit -c 0 # some end with a fatal error, and writing down all their memory can take minutes
@@ -32,6 +32,21 @@ while read -r _ name; do failed=1; echo "FAIL $name"; grep -a -m6 . "$tmp/${name
 # Functions of a shared library, without an addon
 clang -shared -fPIC -O1 "$here/ffi.c" -o "$tmp/ffi.library" && "$bao" "$here/ffi.mjs" "$tmp/ffi.library" > "$tmp/ffi.log" 2>&1 || { failed=1; echo "FAIL ffi"; head -20 "$tmp/ffi.log"; }
 
+# Files of Eider: run, checked, changed, in a bundle, and held to the permissions
+cp -r "$here/eider" "$tmp/eider" && cd "$tmp/eider" || exit 1
+check() { local name=$1 wanted=$2 got; shift 2; got=$("$@" 2>&1); [[ $got == *"$wanted"* ]] || { failed=1; echo "FAIL $name: $got" | head -12; }; }
+wanted=$(cat expected)
+check 'import of Eider' "$wanted" "$bao" main.ts
+check 'require of Eider' 5 "$bao" -p "require('./all.ei').add(2, 3)"
+[ -n "${BAO_NO_CHECK:-}" ] || check 'bao check with Eider' 'No mistakes' "$bao" check main.ts
+"$bao" build main.ts --compile --outfile "$tmp/alone/app" > log 2>&1 || { failed=1; cat log; }
+check 'an executable with Eider' "$wanted" "$tmp/alone/app"
+check 'Eider without permission' '--allow-ffi' "$bao" --permission '--allow-fs-read=*' main.ts
+echo 'pub fn sum(a: i32, b: i32) -> i32 { a * b }' > lib/more.ei
+check 'Eider that changed' 42 "$bao" -p "require('./all.ei').add(6, 7)"
+echo 'pub fn sum(a: i32, b: i32) -> i32 { a * "b" }' > lib/more.ei
+check 'a mistake in Eider' 'more.ei:1:' "$bao" main.ts
+
 # Packages that look for their addon in the folder they are in. In a bundle it lies beside the output.
 addon=$tests/test/js-native-api/2_function_arguments/build/Release/2_function_arguments.node
 system=$("$bao" -p 'process.platform + "-" + process.arch')
@@ -52,7 +67,6 @@ import built from 'built'; import chosen from 'chosen'; import flat from 'flat';
 console.log(built.add(1, 2), chosen.add(3, 4), flat.add(5, 6));
 J
 echo '{"name":"app"}' > package.json
-check() { local name=$1 wanted=$2 got; shift 2; got=$("$@" 2>&1); [[ $got == *"$wanted"* ]] || { failed=1; echo "FAIL $name: $got" | head -12; }; }
 check 'packages with addons' '3 7 11' "$bao" main.mjs
 "$bao" build main.mjs --outdir "$tmp/out" > log 2>&1 && "$bao" build main.mjs --compile --outfile "$tmp/out/app" >> log 2>&1 || { failed=1; cat log; }
 mv node_modules away

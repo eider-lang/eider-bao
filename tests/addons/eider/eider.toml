@@ -1,0 +1,4 @@
+[package]
+name = "with_eider"
+version = "0.1.0"
+eider = "0.13"

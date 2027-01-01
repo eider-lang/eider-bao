@@ -47,7 +47,7 @@ while read -r file; do
     js/check.js|js/inspect.js|js/console.js) suite test.sh; named 'util|console|assert|repl' ;;
     js/workers.js) suite test.sh wpt/run.sh; named 'worker|messag' ;;
     js/process.js) suite test.sh; named 'process|timers|next-tick|signal|stdin|stdout|stdio' ;;
-    host/addons.*|host/napi.cpp|host/node-api/*|tests/addons/*) suite addons/run.sh ;;
+    host/addons.*|host/ffi.cpp|js/node/ffi.js|core/native.ei|host/napi.cpp|host/node-api/*|tests/addons/*) suite addons/run.sh ;;
     js/modules.js) suite test.sh npm/run.sh addons/run.sh; named 'require|module|esm' ;;
     host/cipher.cpp|host/crypto*) suite test.sh; named 'crypto|webcrypto|tls|https' ;;
     host/tls.cpp|tls/*) suite test.sh; named 'tls|https|http2' ;;

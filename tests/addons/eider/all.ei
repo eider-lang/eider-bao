@@ -1,0 +1,20 @@
+//! Every type that can cross, and more of them than there are registers.
+import std.bytes
+import std.strings
+import with_eider.lib.more
+
+export fn add(a: i32, b: i32) -> i32 { more.sum(a, b) }
+export fn scale(x: f64, by: f32) -> f64 { x * (by as f64) }
+export fn big(a: i64, b: u64) -> i64 { a + (b as i64) }
+export fn small(a: u8, b: u16, c: u32) -> u64 { a as u64 + b as u64 + c as u64 }
+export fn both(a: bool, b: bool) -> bool { a && b }
+export fn shout(text: String) -> String { strings.to_upper(text) }
+export fn reversed(data: List[u8]) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    for i in 0..data.len() { out.push(data[data.len() - 1 - i]) }
+    out
+}
+export fn many(a: String, b: List[u8], c: f64, d: String, e: i32, f: String, g: bool) -> String {
+    String.from_bytes(bytes.join(List[a.bytes(), b, d.bytes(), f.bytes(), "{c} {e} {g}".bytes()], "|".bytes())).unwrap_or(String.from("?"))
+}
+export fn delete(new: i32) { }

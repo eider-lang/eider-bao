@@ -13,6 +13,7 @@ import json
 import bao_core.engines
 import bao_core.files
 import bao_core.manifest
+import bao_core.native
 import bao_core.packages
 import bao_core.system
 
@@ -41,6 +42,42 @@ fn is_json(name: List[u8]) -> bool { bytes.ends_with(name, b(".json")) }
 fn is_code(name: List[u8]) -> bool {
     for end in [".ts", ".tsx", ".mts", ".cts"] { if bytes.ends_with(name, b(end)) { return true } }
     false
+}
+
+fn eider_in(dir: List[u8], inout out: List[List[u8]]) uses fs {
+    for entry in fs.list_kinds(dir).unwrap_or(List.new()) {
+        if entry.name[0] == 46 || bytes.eq(entry.name, b("node_modules")) { continue }
+        let at = path.join(dir, entry.name)
+        match entry.kind {
+            fs.Dir => { eider_in(at, inout out) }
+            _ => { if native.is_eider(at) { out.push(at) } }
+        }
+    }
+}
+
+/// Describes the files of Eider below `root` for TypeScript, in a folder that stands for `root` (`rootDirs`): `adder.d.ei.ts` has
+/// the types of `adder.ei`. None if there are none.
+fn eider_types(root: List[u8]) -> Option[List[u8]] uses io, fs, net {
+    let mut all: List[List[u8]] = List.new()
+    eider_in(root, inout all)
+    let mut dir: Option[List[u8]] = None
+    for file in all {
+        // Those that export nothing for others are parts of the ones that do.
+        if bytes.find(fs.read(file).unwrap_or(List.new()), b("export fn"), 0).is_none() { continue }
+        let to = dir.unwrap_or(path.join(native.store(file), b("types")))
+        if dir.is_none() { let gone = fs.remove_all(to) } // of files that may be gone
+        dir = Some(to)
+        match native.types_of(file) {
+            Ok(text) => {
+                let rest = bytes.slice(file, root.len(), file.len() - 3)
+                let at = say(List[to, rest, b(".d.ei.ts")])
+                let made = must(fs.mkdir_all(fs.dirname(at)))
+                let written = must(fs.write(at, text))
+            }
+            Err(why) => { fail(List[file, b(": "), why]) }
+        }
+    }
+    dir
 }
 
 /// What is in one of the folders above `file`.
@@ -121,7 +158,7 @@ fn own_types() -> List[u8] uses io, fs {
 }
 
 /// What a project says of itself, with all that its tsconfig.json extends.
-type Project = { file: List[u8], types: Option[List[List[u8]]], roots: List[List[u8]], references: List[List[u8]], empty: bool }
+type Project = { file: List[u8], types: Option[List[List[u8]]], roots: List[List[u8]], references: List[List[u8]], files: List[List[u8]], dirs: List[List[u8]] }
 
 fn project(tsc: List[u8], file: List[u8]) -> Option[Project] uses io, fs, net, ffi {
     let dir = fs.dirname(file)
@@ -134,10 +171,12 @@ fn project(tsc: List[u8], file: List[u8]) -> Option[Project] uses io, fs, net, f
         Ok(d) => d
         Err(_) => { return None }
     }
-    let mut p = Project(file, None, List.new(), List.new(), json.field(d, d.root, "files").is_none())
+    let mut p = Project(file, None, List.new(), List.new(), List.new(), List.new())
+    for name in manifest.strings(d, d.root, "files") { p.files.push(absolute(name, dir)) }
     if let Some(o) = json.field(d, d.root, "compilerOptions") {
         if json.field(d, o, "types").is_some() { p.types = Some(manifest.strings(d, o, "types")) }
         for root in manifest.strings(d, o, "typeRoots") { p.roots.push(absolute(root, dir)) }
+        for root in manifest.strings(d, o, "rootDirs") { p.dirs.push(absolute(root, dir)) }
     }
     if let Some(list) = json.field(d, d.root, "references") {
         for i in 0..json.len(d, list) {
@@ -201,26 +240,41 @@ fn with_types(file: List[u8], p: Option[Project], old: bool) -> List[List[u8]] u
 }
 
 /// A file that describes a program of these files, as the project does or else as bao runs it.
-fn described(list: List[List[u8]], base: Option[List[u8]]) -> List[u8] uses io, fs {
+/// `dirs` are folders that stand for one another.
+fn described(list: List[List[u8]], base: Option[List[u8]], dirs: List[List[u8]]) -> List[u8] uses io, fs {
     let mut d = json.new_doc()
     if base.is_none() {
         d = json.parse(b(r#"{"compilerOptions":{"strict":true,"target":"esnext","lib":["esnext","dom","dom.iterable"],"module":"preserve","moduleResolution":"bundler","allowImportingTsExtensions":true,"jsx":"react-jsx","resolveJsonModule":true,"skipLibCheck":true,"noEmit":true}}"#)).unwrap_or(d)
     }
     let mut keys: List[List[u8]] = List.new()
     let mut values: List[u32] = List.new()
+    let mut options: List[List[u8]] = List.new()
+    let mut settings: List[u32] = List.new()
     if let Some(file) = base {
         keys.push(b("extends"))
         values.push(json.new_string(inout d, file))
         keys.push(b("include"))
         values.push(json.new_array(inout d, List.new()))
         // A part of such a project is not all of it.
-        keys.push(b("compilerOptions"))
         let no = json.new_bool(inout d, false)
-        values.push(json.new_object(inout d, List[b("composite"), b("incremental")], List[no, no]))
-    } else {
-        keys.push(b("compilerOptions"))
-        values.push(json.field(d, d.root, "compilerOptions").unwrap())
+        for name in ["composite", "incremental"] {
+            options.push(b(name))
+            settings.push(no)
+        }
+    } else if let Some(all) = json.field(d, d.root, "compilerOptions") {
+        for i in 0..json.len(d, all) {
+            options.push(json.as_str(d, json.key_at(d, all, i).unwrap()).unwrap())
+            settings.push(json.val_at(d, all, i).unwrap())
+        }
     }
+    if dirs.len() > 0 {
+        options.push(b("allowArbitraryExtensions"))
+        settings.push(json.new_bool(inout d, true))
+        options.push(b("rootDirs"))
+        settings.push(manifest.put_strings(inout d, dirs))
+    }
+    keys.push(b("compilerOptions"))
+    values.push(json.new_object(inout d, options, settings))
     keys.push(b("files"))
     values.push(manifest.put_strings(inout d, list))
     let top = json.new_object(inout d, keys, values)
@@ -291,10 +345,20 @@ pub fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
         if let Some(p) = known {
             if whole {
                 for i in 0..p.references.len() { left.push(p.references[p.references.len() - 1 - i]) }
-                if p.empty && p.references.len() > 0 { continue }
+                if p.files.len() == 0 && p.references.len() > 0 { continue }
             }
         }
-        let made = if whole { None } else { Some(described(list, config)) }
+        let root = if config.is_some() { fs.dirname(file) } else { here }
+        let mut dirs: List[List[u8]] = List.new()
+        if let Some(types) = eider_types(root) {
+            dirs = match known {
+                Some(p) => p.dirs.copy()
+                None => List.new()
+            }
+            dirs.push(root)
+            dirs.push(types)
+        }
+        let made = if !whole { Some(described(list, config, dirs)) } else if dirs.len() > 0 && known.is_some() { Some(described(known.unwrap().files, config, dirs)) } else { None }
         all.push(b("-p"))
         all.push(made.unwrap_or(file))
         for option in with_types(file, known, old) { all.push(option) }

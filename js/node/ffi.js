@@ -35,6 +35,13 @@ const lettersOf = (signature, name, whole = 'Function signature') => {
 };
 const callable = (pointer, call) => Object.defineProperty(call, 'pointer', { value: pointer, enumerable: true, configurable: true, writable: true });
 
+// ---- Files of Eider: core/native.ei writes the code that calls this, with the library it made and its functions' types.
+const ofEider = (path, functions) => {
+  const id = __bao_ffi(OPEN, path), out = { __proto__: null };
+  for (const name in functions) out[name] = __bao_ffi(WRAP, id, __bao_ffi(SYMBOL, id, `eider_${name}`), functions[name], name);
+  return out;
+};
+
 // ---- Libraries
 class DynamicLibrary {
   #id; #path; #functions = { __proto__: null }; #letters = new Map(); #symbols = { __proto__: null };
@@ -175,3 +182,4 @@ module.exports = {
   toBuffer: (pointer, length, copy = true) => Buffer.from(viewOf(pointer, length, copy, 'a buffer')),
   types,
 };
+Object.defineProperty(module.exports, Symbol.for('bao.eider'), { value: ofEider });

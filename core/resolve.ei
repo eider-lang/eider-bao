@@ -4,7 +4,9 @@ import core.sys
 import std.fs
 import std.path
 import std.bytes
+import json
 import bao_core.commonjs
+import bao_core.native
 import bao_core.packages
 import bao_core.syntax
 import bao_core.typescript
@@ -114,7 +116,13 @@ pub fn source(file: List[u8]) -> Result[(List[u8], List[u8]), List[u8]] uses fs 
 /// A module's JavaScript: 0 if it is an ES module, 3 if it is CommonJS, 4 if it could be both (it
 /// is what `import` or `require` makes of it). Answers 1 if it cannot
 /// be read, 2 if it is not valid. `mocks` is for a test file, whose mocks come before its imports.
-pub fn load(file: List[u8], mocks: bool) -> i32 uses fs, ffi {
+pub fn load(file: List[u8], mocks: bool) -> i32 uses io, fs, net, ffi {
+    if native.is_eider(file) {
+        return match native.library(file, false) {
+            Ok(l) => done(0, native.code(l, json.quote(l.file)))
+            Err(e) => done(2, e)
+        }
+    }
     let text = match fs.read(file) {
         Ok(b) => b
         Err(e) => { return done(1, e.message.bytes()) }

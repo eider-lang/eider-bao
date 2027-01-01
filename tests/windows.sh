@@ -29,6 +29,8 @@ try held tests/windows/names.mjs
 try $'on 4\n{"back":{"text":"é\\n"}}\nhanded over\n1 2' tests/windows/programs.cjs
 # node:ffi, and what is left for the other side when a program ends at once
 library=$(mktemp -d)/ffi.dll; clang -shared -O1 tests/addons/ffi.c -o "$library" && try $'ok\nok' tests/addons/ffi.mjs "$library"
+# a file of Eider that is imported
+cp -r tests/addons/eider "$(dirname "$library")/eider"; try "$(tr -d '\r' < tests/addons/eider/expected)" "$(cygpath -m "$(dirname "$library")" 2>/dev/null || dirname "$library")/eider/main.ts"
 try 'all of it' -e 'const { spawn } = require("child_process"), net = require("net"); net.createServer((s) => { let n = 0; s.on("data", (d) => { s.pause(); n += d.length; setTimeout(() => s.resume(), 20); }).on("end", () => { console.log(n === 300000 ? "all of it" : n); process.exit(); }); }).listen(0, "127.0.0.1", function () { spawn(process.execPath, ["-e", `require("net").connect(${this.address().port}, "127.0.0.1").write("x".repeat(300000), () => process.exit())`]); })'
 # https, by each of the two ways in bao
 try '200 200' -e 'const https = require("https"), at = "https://registry.npmjs.org/is-number/latest"; const one = (await fetch(at)).status; https.get(at, (r) => { console.log(one, r.statusCode); r.destroy(); })'

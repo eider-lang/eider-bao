@@ -122,7 +122,7 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 | Tools | `bao test` with snapshots, mocks and coverage; `bao build` for bundles, and for executables with `--compile`; `bao check` for types; `bao permissions`, which finds what a program needs |
 | Web APIs | `fetch`, streams, `URL`, `WebSocket`, `crypto` and others |
 | `Bao` | `serve`, `file`, `write`, `spawn`, `build`, `Transpiler` |
-| Native code | functions of shared libraries in C, Rust or Eider, called from TypeScript (`node:ffi`); packages with native addons, such as `sharp`, `better-sqlite3` and `bcrypt` |
+| Native code | files of Eider, imported as they are (`import { add } from './adder.ei'`); functions of shared libraries in C, Rust and others (`node:ffi`); packages with native addons, such as `sharp`, `better-sqlite3` and `bcrypt` |
 | Node | most `node:` modules, among them `http`, `https`, `net`, `tls`, `fs`, `stream`, `zlib`, `crypto` and `worker_threads` ([test results](tests/nodejs/RESULTS.md)) |
 
 ## Limits

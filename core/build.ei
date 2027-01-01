@@ -89,7 +89,7 @@ fn base64(data: List[u8]) -> List[u8] {
     out
 }
 
-fn build(program: List[(List[u8], List[u8])], opt: link.Options, as_json: bool) -> List[link.Output] uses io, fs, ffi, clock, threads {
+fn build(program: List[(List[u8], List[u8])], opt: link.Options, as_json: bool) -> List[link.Output] uses io, fs, ffi, clock, threads, net {
     let linked = link.link(program, opt)
     let made = match linked {
         Ok(l) => emit.emit(l)
@@ -142,7 +142,7 @@ fn put_executable(file: List[u8], data: List[u8]) -> Result[bool, ioerror.Error]
     fs.rename(new, file)
 }
 
-pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
+pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads, net {
     let started = time.mono_ms()
     let root = match fs.cwd() {
         Ok(d) => d
@@ -330,7 +330,7 @@ pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads {
                 Ok(n) => n
                 Err(_) => path.file_name(f).unwrap_or(f)
             })
-            match fs.copy(f, name) {
+            match fs.copy(link.addon_source(f).unwrap_or(f), name) {
                 Ok(_) => {}
                 Err(e) => { fail_as(e.message.bytes(), as_json) }
             }

@@ -63,16 +63,32 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `await`. Tools can hook in as in Node, through `Module._load`, `Module._resolveFilename`,
   `require.extensions` and `module._compile`, or with `module.registerHooks`, `module.register` and
   `--experimental-loader`; `--conditions` adds a condition for `exports`.
-- **Native code without an addon.** `node:ffi` calls the functions of any shared library, as in Node 26. With Eider, for example, put
-  `export fn add(a: i32, b: i32) -> i32 { a + b }` in `adder.ei` and run `eider build --lib adder.ei`. Then (on Windows with `libadder.dll`):
+- **Eider in TypeScript.** Import a file of [Eider](https://eider-lang.github.io/) as it is, and call what it exports:
+
+  ```
+  // adder.ei
+  export fn add(a: i32, b: i32) -> i32 { a + b }
+  ```
+
+  ```ts
+  import { add } from './adder.ei';
+  console.log(add(2, 3)); // 5
+  ```
+
+  bao compiles the file the first time and again when it, or another Eider file of its package, changes. That needs Eider 0.13 or newer on your machine.
+  `bao check` knows the types. An exported function can take and return numbers, `bool`, `String` and `List[u8]` (a `Uint8Array`);
+  64-bit integers come back as `bigint`. Anything that does not fit is an error before the call, but a failure inside Eider, such as
+  a division by zero, ends the program. `bao build` puts the compiled library beside its output, also with `--compile`: give it along. Whoever
+  runs that does not need Eider. Under `--permission` a program needs `--allow-ffi`.
+- **Native code in other languages.** `node:ffi` calls the functions of any shared library, as in Node 26, without an addon. On Linux, for example:
 
   ```ts
   import { dlopen } from 'node:ffi';
-  const { functions } = dlopen('./libadder.so', { eider_add: { return: 'int32', arguments: ['int32', 'int32'] } });
-  console.log(functions.eider_add(2, 3)); // 5
+  const { functions } = dlopen('libm.so.6', { pow: { return: 'double', arguments: ['double', 'double'] } });
+  console.log(functions.pow(2, 10)); // 1024
   ```
 
-  C, Rust and other languages that make shared libraries work the same way. The library's functions can also call yours (`registerCallback`): an
+  It works with C, Rust and other languages that make shared libraries. The library's functions can also call yours (`registerCallback`): an
   error that yours throws reaches the code that called the library, where Node ends the program. A wrong signature or address can crash the program,
   as in C. Structures passed by value and functions like `printf` that take any number of arguments are not supported, and there can be 256 callbacks at a time (fewer on Windows).
   Under `--permission` a program needs `--allow-ffi`.

@@ -13,6 +13,7 @@
 #include <JavaScriptCore/JSCInlines.h>
 #include <JavaScriptCore/JSNativeStdFunction.h>
 #include <JavaScriptCore/JSPromise.h>
+#include <JavaScriptCore/JSTypedArrays.h>
 #include <JavaScriptCore/StrongInlines.h>
 #include <JavaScriptCore/TopExceptionScope.h>
 #include <array>
@@ -20,20 +21,22 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <wtf/Scope.h>
 
 using namespace JSC;
 
 namespace bao {
 
 // ---- Values. A type is a letter: v void, c int8, C uint8, k char, s int16, S uint16, i int32, I uint32, l int64, L uint64,
-// f float, d double, p what is passed as an address.
+// f float, d double, p what is passed as an address. For functions of Eider only: b bool, and T text and B bytes, which go in
+// as an address and a length and come back as a record of both, which is the caller's.
 
 static bool isFloat(char type) { return type == 'f' || type == 'd'; }
 static char plain(char type) { return type != 'k' ? type : static_cast<char>(-1) < 0 ? 'c' : 'C'; }
 static size_t sizeOf(char type)
 {
     switch (type) {
-    case 'c': case 'C':
+    case 'c': case 'C': case 'b':
         return 1;
     case 's': case 'S':
         return 2;
@@ -99,6 +102,7 @@ static bool numberBits(char type, JSValue value, uint64_t& out)
 static JSValue valueOfBits(JSGlobalObject* globalObject, char type, uint64_t bits)
 {
     switch (type) {
+    case 'b': return jsBoolean(bits & 1);
     case 'v': return jsUndefined();
     case 'c': return jsNumber(static_cast<int8_t>(bits));
     case 'C': return jsNumber(static_cast<uint8_t>(bits));
@@ -131,7 +135,7 @@ static bool bytesOf(JSValue value, std::span<uint8_t>& out)
 static EncodedJSValue fail(JSGlobalObject* globalObject, ThrowScope& scope, const String& text, ASCIILiteral code = "ERR_INVALID_ARG_VALUE"_s)
 {
     VM& vm = globalObject->vm();
-    JSObject* error = code == "ERR_INVALID_ARG_VALUE"_s ? createTypeError(globalObject, text) : createError(globalObject, text);
+    JSObject* error = code == "ERR_INVALID_ARG_VALUE"_s || code == "ERR_INVALID_ARG_TYPE"_s ? createTypeError(globalObject, text) : createError(globalObject, text);
     error->putDirect(vm, Identifier::fromString(vm, "code"_s), jsString(vm, String(code)));
     throwException(globalObject, scope, error);
     return { };
@@ -194,6 +198,11 @@ template<typename R, size_t... I> static R invoke(void* function, const Register
         r.floats[0], r.floats[1], r.floats[2], r.floats[3], r.floats[4], r.floats[5], r.floats[6], r.floats[7], r.stack[I]...);
 #endif
 }
+struct Piece { // as Eider's header has it: in two registers, but on Windows at an address that is passed first
+    uint8_t* at;
+    size_t size;
+};
+
 template<typename R> static R invoke(void* function, const Registers& r, size_t words)
 {
     if (!words)
@@ -218,7 +227,7 @@ struct Running {
 };
 static thread_local Running* running = nullptr;
 
-static EncodedJSValue callC(JSGlobalObject* globalObject, CallFrame* callFrame, const Library& library, void* function, const std::string& types, char result)
+static EncodedJSValue callC(JSGlobalObject* globalObject, CallFrame* callFrame, const Library& library, void* function, const std::string& types, char result, void (*release)(void*))
 {
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -229,11 +238,49 @@ static EncodedJSValue callC(JSGlobalObject* globalObject, CallFrame* callFrame, 
     Registers registers;
     Places places;
     std::vector<CString> texts; // those that C sees
+    auto put = [&](char type, uint64_t bits) {
+        size_t at = 0;
+        int place = places.next(type, at);
+        if (place < 0)
+            memcpy(reinterpret_cast<uint8_t*>(registers.stack) + at, &bits, std::min<size_t>(sizeOf(type), 8));
+        else if (kFloats && isFloat(type))
+            registers.floats[place] = std::bit_cast<double>(bits);
+        else
+            registers.ints[place] = bits;
+    };
+    Piece piece { };
+    bool pieces = result == 'T' || result == 'B';
+#if OS(WINDOWS)
+    if (pieces)
+        put('L', reinterpret_cast<uintptr_t>(&piece));
+#endif
     for (size_t i = 0; i < types.size(); i++) {
         JSValue value = callFrame->uncheckedArgument(i);
         uint64_t bits = 0;
         char type = types[i];
-        if (type == 'p') {
+        if (type == 'T') {
+            if (!value.isString())
+                return fail(globalObject, scope, makeString("Argument "_s, i, " must be a string"_s), "ERR_INVALID_ARG_TYPE"_s);
+            String text = value.toWTFString(globalObject);
+            RETURN_IF_EXCEPTION(scope, { });
+            if (text.contains(char16_t(0))) // Eider would end the process
+                return fail(globalObject, scope, makeString("Argument "_s, i, " must not contain null characters"_s));
+            texts.push_back(text.utf8(ConversionMode::StrictConversionReplacingUnpairedSurrogatesWithFFFD));
+            put('L', reinterpret_cast<uintptr_t>(texts.back().data()));
+            bits = texts.back().length();
+            type = 'L';
+        } else if (type == 'B') {
+            std::span<uint8_t> bytes;
+            if (!bytesOf(value, bytes))
+                return fail(globalObject, scope, makeString("Argument "_s, i, " must be a Uint8Array, a buffer or an ArrayBuffer"_s), "ERR_INVALID_ARG_TYPE"_s);
+            put('L', reinterpret_cast<uintptr_t>(bytes.data()));
+            bits = bytes.size();
+            type = 'L';
+        } else if (type == 'b') {
+            if (!value.isBoolean())
+                return fail(globalObject, scope, makeString("Argument "_s, i, " must be a boolean"_s), "ERR_INVALID_ARG_TYPE"_s);
+            bits = value.asBoolean();
+        } else if (type == 'p') {
             std::span<uint8_t> bytes;
             if (value.isString()) {
                 String text = value.toWTFString(globalObject);
@@ -249,23 +296,36 @@ static EncodedJSValue callC(JSGlobalObject* globalObject, CallFrame* callFrame, 
                 return fail(globalObject, scope, makeString("Argument "_s, i, " must be a buffer, an ArrayBuffer, a string, or a bigint"_s));
         } else if (!numberBits(type, value, bits))
             return fail(globalObject, scope, makeString("Argument "_s, i, " must be "_s, nameOf(type)));
-        size_t at = 0;
-        int place = places.next(type, at);
-        if (place < 0)
-            memcpy(reinterpret_cast<uint8_t*>(registers.stack) + at, &bits, std::min<size_t>(sizeOf(type), 8));
-        else if (kFloats && isFloat(type))
-            registers.floats[place] = std::bit_cast<double>(bits);
-        else
-            registers.ints[place] = bits;
+        put(type, bits);
     }
+    uint64_t bits = 0;
     Running call { { }, running };
     running = &call;
-    uint64_t bits = isFloat(result) ? std::bit_cast<uint64_t>(invoke<double>(function, registers, (places.bytes + 7) / 8)) : invoke<uint64_t>(function, registers, (places.bytes + 7) / 8);
+#if !OS(WINDOWS)
+    if (pieces)
+        piece = invoke<Piece>(function, registers, (places.bytes + 7) / 8);
+    else
+#else
+    if (pieces)
+        invoke<uint64_t>(function, registers, (places.bytes + 7) / 8);
+    else
+#endif
+        bits = isFloat(result) ? std::bit_cast<uint64_t>(invoke<double>(function, registers, (places.bytes + 7) / 8)) : invoke<uint64_t>(function, registers, (places.bytes + 7) / 8);
     running = call.outer;
+    auto released = makeScopeExit([&] { if (pieces) release(piece.at); });
     RETURN_IF_EXCEPTION(scope, { }); // the thread is to end
     if (call.thrown) {
         throwException(globalObject, scope, call.thrown);
         return { };
+    }
+    if (result == 'T')
+        RELEASE_AND_RETURN(scope, JSValue::encode(jsString(vm, String::fromUTF8ReplacingInvalidSequences(std::span { reinterpret_cast<const char8_t*>(piece.at), piece.size }))));
+    if (result == 'B') {
+        auto* made = JSUint8Array::createUninitialized(globalObject, globalObject->typedArrayStructure(TypeUint8, false), piece.size);
+        RETURN_IF_EXCEPTION(scope, { });
+        if (piece.size)
+            memcpy(made->typedVector(), piece.at, piece.size);
+        return JSValue::encode(made);
     }
     RELEASE_AND_RETURN(scope, JSValue::encode(valueOfBits(globalObject, result, bits)));
 }
@@ -515,8 +575,13 @@ JSC_DEFINE_HOST_FUNCTION(ffi, (JSGlobalObject* globalObject, CallFrame* callFram
         types.erase(0, 1);
         Places places;
         size_t at;
-        for (char type : types)
+        for (char type : types) {
             places.next(type, at);
+            if (type == 'T' || type == 'B')
+                places.next('L', at);
+        }
+        if (result == 'T' || result == 'B')
+            places.next('L', at);
         if (places.bytes > kMostWords * 8)
             return fail(globalObject, scope, "Too many arguments"_s);
         if (what == Wrap) {
@@ -524,8 +589,9 @@ JSC_DEFINE_HOST_FUNCTION(ffi, (JSGlobalObject* globalObject, CallFrame* callFram
             RETURN_IF_EXCEPTION(scope, { });
             auto* function = reinterpret_cast<void*>(address(second));
             unsigned length = types.size();
-            return JSValue::encode(JSNativeStdFunction::create(vm, globalObject, length, name, [library, function, types = WTF::move(types), result](JSGlobalObject* globalObject, CallFrame* callFrame) {
-                return callC(globalObject, callFrame, *library, function, types, result);
+            auto release = result == 'T' || result == 'B' ? reinterpret_cast<void (*)(void*)>(findSymbol(library->handle, "eider_free")) : nullptr;
+            return JSValue::encode(JSNativeStdFunction::create(vm, globalObject, length, name, [library, function, types = WTF::move(types), result, release](JSGlobalObject* globalObject, CallFrame* callFrame) {
+                return callC(globalObject, callFrame, *library, function, types, result, release);
             }));
         }
         int from = kindOf(types, result) * kCallbacks, place = from;

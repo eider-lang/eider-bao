@@ -507,6 +507,8 @@ JSPromise* GlobalObject::fetch(JSGlobalObject* globalObject, JSModuleLoader*, JS
     if (hooked < 0) {
         if (isAbsolute(path) && path != state().evalPath) {
             JSObject* error = refused(globalObject, FileRead, path);
+            if (!error && path.ends_with(".ei")) // before it is compiled
+                error = refused(globalObject, FFI, "");
             RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(vm, scope));
             if (error) {
                 promise->reject(vm, error);
