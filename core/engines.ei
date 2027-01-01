@@ -9,7 +9,7 @@ import bao_core.npmrc
 import bao_core.semver
 
 // As in `process.versions`. tests/install/run.sh sees to it that they are the same.
-pub const BAO: str = "0.0.16"
+pub const BAO: str = "0.0.17"
 const NODE: str = "24.0.0"
 
 /// Set for the programs that are started after a check, which need not do it again.

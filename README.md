@@ -43,7 +43,7 @@ Or with the install script, on macOS and Linux:
 curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
 ```
 
-This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. `| sh -s -- --version 0.0.16` installs a certain version, and
+This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. `| sh -s -- --version 0.0.17` installs a certain version, and
 `--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
 
 On Windows, in PowerShell:
