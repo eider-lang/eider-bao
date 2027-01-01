@@ -429,6 +429,7 @@ const permission = permissionMode ? (() => {
     if (scope === 4 && path !== undefined) return __bao_permission(8, path);
     return scope !== undefined && __bao_permission(1, scope, path === '*' ? undefined : path?.replace(/\*.*$/s, ''));
   });
+  internal.permissionRecord = __bao_permission(10);
   // The error for a connection to an address that is not allowed, which the system's one stands for.
   internal.refusedAddress = (code, target) => (code === 'EACCES' && permissionMode === 1 ? __bao_permission(7, target) : undefined);
   internal.warnOfPermissions = () => {

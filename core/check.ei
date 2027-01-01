@@ -1,0 +1,311 @@
+//! `bao check`: looks for mistakes in types with TypeScript's own checker. It is the project's, or else the one that core/types
+//! names, which is fetched once with the checksums of its bao.lock. The types of Node and bao are there without being asked for.
+
+import std.bytes
+import std.child
+import std.embed
+import std.env
+import std.fs
+import std.io as stdio
+import std.ioerror
+import std.path
+import json
+import bao_core.engines
+import bao_core.files
+import bao_core.manifest
+import bao_core.packages
+import bao_core.system
+
+/// bao.d.ts, and the package.json and bao.lock of what is fetched
+const TYPES: List[u8] = comptime embed_dir("types")
+const USAGE: str = "usage: bao check [--watch] [<file|folder|tsconfig.json>...]\n\nLooks for mistakes in types, with TypeScript's own checker. Without names it checks the project that\nthe nearest tsconfig.json describes, or all TypeScript here if there is none. It uses the `typescript`\nof the project, or fetches one the first time. Nothing is written in the project."
+
+fn b(s: str) -> List[u8] { s.bytes() }
+fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+fn fail(parts: List[List[u8]]) uses io {
+    stdio.errln(say(List[b("error: "), say(parts)]))
+    env.exit(1)
+}
+fn must[T](r: Result[T, ioerror.Error]) -> T uses io {
+    match r {
+        Ok(v) => v
+        Err(e) => {
+            fail(List[e.message.bytes()])
+            r.unwrap()
+        }
+    }
+}
+
+fn absolute(name: List[u8], from: List[u8]) -> List[u8] { path.normalize(if path.is_relative(name) { path.join(from, name) } else { name }) }
+fn is_json(name: List[u8]) -> bool { bytes.ends_with(name, b(".json")) }
+fn is_code(name: List[u8]) -> bool {
+    for end in [".ts", ".tsx", ".mts", ".cts"] { if bytes.ends_with(name, b(end)) { return true } }
+    false
+}
+
+/// What is in one of the folders above `file`.
+fn above(file: List[u8], name: str) -> Option[List[u8]] uses fs {
+    for dir in packages.parents(file) {
+        let at = path.join(dir, b(name))
+        if fs.exists(at) { return Some(at) }
+    }
+    None
+}
+
+fn code_in(dir: List[u8], inout out: List[List[u8]]) uses io, fs {
+    for entry in must(fs.list_kinds(dir)) {
+        if entry.name[0] == 46 || bytes.eq(entry.name, b("node_modules")) { continue }
+        let at = path.join(dir, entry.name)
+        match entry.kind {
+            fs.Dir => { code_in(at, inout out) }
+            _ => { if is_code(at) { out.push(at) } }
+        }
+    }
+}
+
+/// Runs a program of JavaScript with this bao and answers its code; what it prints goes to a file, if one is given.
+fn run(arguments: List[List[u8]], directory: List[u8], output: Option[List[u8]]) -> i32 uses io, fs, net, ffi {
+    let mut o = child.options().with_name(b("bao")).with_cwd(directory)
+    if let Some(file) = output { o = o.with_stdout(child.File(file)) }
+    let mut all = List[files.own_path(), b("--no-env-file")]
+    for a in arguments { all.push(a) }
+    let c = must(child.start_with(all, o))
+    let e = child.wait(c.pid).unwrap_or(child.Exit(1, 0))
+    if e.signal != 0 { 128 + system.signal_own(e.signal) } else { e.code }
+}
+
+/// ~/.bao/check
+fn store() -> List[u8] uses io, fs {
+    let at = match env.get(b("BAO_CACHE")) {
+        Some(cache) => path.join(cache, b("check"))
+        None => path.join(system.home().unwrap_or(env.temp_dir()), b(".bao/check"))
+    }
+    let made = must(fs.mkdir_all(at))
+    at
+}
+
+fn embedded(name: str) -> List[u8] { embed.get(TYPES, b(name)).unwrap_or(List.new()) }
+
+/// The folder with the checker and the types of Node, which is made if it is not there.
+fn fetched() -> List[u8] uses io, fs, net, ffi {
+    let wanted = embedded("package.json")
+    let d = json.parse(wanted).unwrap_or(json.new_doc())
+    let mut name = b("")
+    for (_, version) in manifest.pairs(d, d.root, "dependencies") { name = say(List[name, if name.len() > 0 { b("-") } else { b("") }, version]) }
+    let dir = path.join(store(), name)
+    if fs.exists(dir) { return dir }
+    stdio.errln(b("Fetching TypeScript and the types of Node, once for all projects"))
+    let new = say(List[dir, b("."), "{child.id()}".bytes()])
+    let made = must(fs.mkdir_all(new))
+    let a = must(fs.write(path.join(new, b("package.json")), wanted))
+    let c = must(fs.write(path.join(new, b("bao.lock")), embedded("bao.lock")))
+    if run(List[b("ci")], new, Some(path.join(new, b("log")))) != 0 {
+        let gone = fs.remove_all(new)
+        fail(List[b("the type checker could not be fetched. A project can have its own: bao add -d typescript @types/node")])
+    }
+    // Another bao may have been faster.
+    if fs.rename(new, dir).is_err() { let gone = fs.remove_all(new) }
+    dir
+}
+
+/// The folder whose folder `bao` has the types of this bao.
+fn own_types() -> List[u8] uses io, fs {
+    let root = path.join(store(), say(List[b("bao-"), b(engines.BAO)]))
+    let file = path.join(root, b("bao/index.d.ts"))
+    let text = embedded("bao.d.ts")
+    if !bytes.eq(fs.read(file).unwrap_or(List.new()), text) {
+        let made = must(fs.mkdir_all(path.join(root, b("bao"))))
+        let written = must(fs.write(file, text))
+    }
+    root
+}
+
+/// What a project says of itself, with all that its tsconfig.json extends.
+type Project = { file: List[u8], types: Option[List[List[u8]]], roots: List[List[u8]], references: List[List[u8]], empty: bool }
+
+fn project(tsc: List[u8], file: List[u8]) -> Option[Project] uses io, fs, net, ffi {
+    let dir = fs.dirname(file)
+    let out = must(fs.temp_file(fs.join(env.temp_dir(), b("bao-check-")))).path
+    let code = run(List[tsc, b("-p"), file, b("--showConfig")], dir, Some(out))
+    let text = fs.read(out).unwrap_or(List.new())
+    let removed = fs.remove(out)
+    if code != 0 { return None }
+    let d = match json.parse(text) {
+        Ok(d) => d
+        Err(_) => { return None }
+    }
+    let mut p = Project(file, None, List.new(), List.new(), json.field(d, d.root, "files").is_none())
+    if let Some(o) = json.field(d, d.root, "compilerOptions") {
+        if json.field(d, o, "types").is_some() { p.types = Some(manifest.strings(d, o, "types")) }
+        for root in manifest.strings(d, o, "typeRoots") { p.roots.push(absolute(root, dir)) }
+    }
+    if let Some(list) = json.field(d, d.root, "references") {
+        for i in 0..json.len(d, list) {
+            if let Some(at) = manifest.string_field(d, json.at(d, list, i).unwrap(), "path") {
+                let to = absolute(at, dir)
+                p.references.push(if fs.is_dir(to) { path.join(to, b("tsconfig.json")) } else { to })
+            }
+        }
+    }
+    Some(p)
+}
+
+/// The options that give a program of this folder the types of Node and bao besides its own.
+fn with_types(file: List[u8], p: Option[Project], old: bool) -> List[List[u8]] uses io, fs, net, ffi {
+    let mut roots = match p {
+        Some(known) => known.roots.copy()
+        None => List.new()
+    }
+    if roots.len() == 0 {
+        for dir in packages.parents(file) {
+            let at = path.join(dir, b("node_modules/@types"))
+            if fs.is_dir(at) { roots.push(at) }
+        }
+    }
+    let mut node = above(file, "node_modules/@types/node").is_some()
+    for root in roots { node = node || fs.is_dir(path.join(root, b("node"))) }
+    let mut names: List[List[u8]] = List.new()
+    let given = match p {
+        Some(known) => known.types.copy()
+        None => None
+    }
+    match given {
+        Some(list) => { for name in list { names.push(name) } }
+        None => { // before TypeScript 6 that was all there are
+            if old { for root in roots { for entry in fs.list(root).unwrap_or(List.new()) { if entry[0] != 46 { names.push(entry) } } } }
+        }
+    }
+    if !node { roots.push(path.join(fetched(), b("node_modules/@types"))) }
+    roots.push(own_types())
+    let mut all: List[List[u8]] = List.new()
+    for name in names {
+        // By its place, since the program may be described by a file that is elsewhere.
+        let mut at = name.copy()
+        if name.len() > 0 && name[0] == 46 { at = absolute(name, fs.dirname(file)) } else {
+            let mut known = bytes.eq(name, b("*"))
+            for root in roots { known = known || fs.is_dir(path.join(root, name)) }
+            if !known {
+                for dir in packages.parents(file) {
+                    let to = path.join(path.join(dir, b("node_modules")), name)
+                    if fs.exists(to) || fs.exists(bytes.concat(to, b(".d.ts"))) {
+                        at = to
+                        break
+                    }
+                }
+            }
+        }
+        all.push(at)
+    }
+    for name in ["node", "bao"] { all.push(b(name)) }
+    List[b("--noEmit"), b("--typeRoots"), bytes.join(roots, b(",")), b("--types"), bytes.join(all, b(","))]
+}
+
+/// A file that describes a program of these files, as the project does or else as bao runs it.
+fn described(list: List[List[u8]], base: Option[List[u8]]) -> List[u8] uses io, fs {
+    let mut d = json.new_doc()
+    if base.is_none() {
+        d = json.parse(b(r#"{"compilerOptions":{"strict":true,"target":"esnext","lib":["esnext","dom","dom.iterable"],"module":"preserve","moduleResolution":"bundler","allowImportingTsExtensions":true,"jsx":"react-jsx","resolveJsonModule":true,"skipLibCheck":true,"noEmit":true}}"#)).unwrap_or(d)
+    }
+    let mut keys: List[List[u8]] = List.new()
+    let mut values: List[u32] = List.new()
+    if let Some(file) = base {
+        keys.push(b("extends"))
+        values.push(json.new_string(inout d, file))
+        keys.push(b("include"))
+        values.push(json.new_array(inout d, List.new()))
+        // A part of such a project is not all of it.
+        keys.push(b("compilerOptions"))
+        let no = json.new_bool(inout d, false)
+        values.push(json.new_object(inout d, List[b("composite"), b("incremental")], List[no, no]))
+    } else {
+        keys.push(b("compilerOptions"))
+        values.push(json.field(d, d.root, "compilerOptions").unwrap())
+    }
+    keys.push(b("files"))
+    values.push(manifest.put_strings(inout d, list))
+    let top = json.new_object(inout d, keys, values)
+    let file = bytes.concat(must(fs.temp_file(fs.join(env.temp_dir(), b("bao-check-")))).path, b(".json"))
+    let written = must(fs.write(file, json.write(d, top)))
+    file
+}
+
+pub fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
+    let here = must(fs.cwd())
+    let mut watch = false
+    let mut names: List[List[u8]] = List.new()
+    for a in arguments {
+        if bytes.eq(a, b("-h")) || bytes.eq(a, b("--help")) {
+            print(USAGE)
+            env.exit(0)
+        }
+        if bytes.eq(a, b("--watch")) { watch = true } else if a[0] == 45 {
+            stdio.errln(say(List[b("error: unknown option "), a, b("\n\n"), b(USAGE)]))
+            env.exit(9)
+        } else { names.push(absolute(fs.from_native(a), here)) }
+    }
+    for name in names { if !fs.exists(name) { fail(List[b("there is no "), name]) } }
+
+    // One folder or tsconfig.json is a project, and files are some of one.
+    let mut config: Option[List[u8]] = None
+    let mut list: List[List[u8]] = List.new()
+    let mut whole = names.len() == 0
+    if names.len() == 1 && is_json(names[0]) {
+        config = Some(names[0])
+        whole = true
+    } else {
+        let from = if names.len() == 0 { here } else { names[0] }
+        config = above(if fs.is_dir(from) { path.join(from, b("_")) } else { from }, "tsconfig.json")
+        if let Some(file) = config { whole = whole || (names.len() == 1 && bytes.eq(fs.dirname(file), names[0])) }
+        if !whole || config.is_none() {
+            if names.len() == 0 { names.push(here) }
+            for name in names { if fs.is_dir(name) { code_in(name, inout list) } else { list.push(name) } }
+            if list.len() == 0 { fail(List[b("there is no TypeScript in "), from]) }
+            whole = false
+        }
+    }
+    let start = match config {
+        Some(file) => file
+        None => list[0]
+    }
+    let tsc = match above(start, "node_modules/typescript/bin/tsc") {
+        Some(own) => own
+        None => path.join(fetched(), b("node_modules/typescript/bin/tsc"))
+    }
+    let mut old = false
+    if let Ok(Some(d)) = manifest.read_json(path.join(fs.dirname(fs.dirname(tsc)), b("package.json"))) {
+        let version = manifest.string_field(d, d.root, "version").unwrap_or(List.new())
+        old = bytes.parse_u64(bytes.slice(version, 0, bytes.find_byte(version, 46, 0).unwrap_or(0))).unwrap_or(7) < 6
+    }
+
+    let mut left = List[start]
+    let mut seen: List[List[u8]] = List.new()
+    let mut worst = 0
+    while left.len() > 0 {
+        let file = left.pop().unwrap()
+        let mut again = false
+        for one in seen { again = again || bytes.eq(one, file) }
+        if again { continue }
+        seen.push(file)
+        let known = if config.is_some() { project(tsc, file) } else { None }
+        let mut all = List[tsc]
+        if let Some(p) = known {
+            if whole {
+                for i in 0..p.references.len() { left.push(p.references[p.references.len() - 1 - i]) }
+                if p.empty && p.references.len() > 0 { continue }
+            }
+        }
+        let made = if whole { None } else { Some(described(list, config)) }
+        all.push(b("-p"))
+        all.push(made.unwrap_or(file))
+        for option in with_types(file, known, old) { all.push(option) }
+        if watch { all.push(b("--watch")) }
+        let code = run(all, here, None)
+        if let Some(temporary) = made {
+            let a = fs.remove(temporary)
+            let c = fs.remove(bytes.slice(temporary, 0, temporary.len() - 5))
+        }
+        if code > worst { worst = code }
+    }
+    if worst == 0 { print("No mistakes in types") }
+    env.exit(if worst > 1 && worst < 128 { 1 } else { worst })
+}

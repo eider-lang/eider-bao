@@ -10,6 +10,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -55,6 +56,22 @@ bool whole[kCount];
 std::vector<Rule> rules[2]; // for reading and for writing
 Confined confined; // what the kernel holds of it
 
+// For `bao permissions` (core/learn.ei), which started this program: what it does that nothing allows, each once, as the
+// permission's digit and on what, or nothing for all.
+std::string recordFile;
+std::set<std::string> recorded;
+
+bool recording() { return mode == Audit && !recordFile.empty(); }
+
+void record(char kind, const std::string& on)
+{
+    std::lock_guard guard(lock);
+    std::string line = kind + on.substr(0, on.find('\0'));
+    line.push_back('\0');
+    if (recorded.insert(line).second)
+        std::ofstream(recordFile, std::ios::binary | std::ios::app).write(line.data(), static_cast<std::streamsize>(line.size()));
+}
+
 // ---- The network. `--allow-net=` takes a name, `*.name`, an address, a range of addresses, `*` for all public
 // addresses, each with `:port` or for all ports, and `unix:/path`.
 
@@ -72,6 +89,7 @@ std::vector<NetRule> netRules;
 // What the names that a rule has led to, with the rule's port: these may be private, too. By a name that only
 // `*.name` or `*` allows, a program would get at the machine's own network, so of those only public ones count.
 std::set<std::pair<Address, int>> resolved;
+std::map<Address, std::string> namesOf; // what led to an address, while recording
 std::atomic<int> refusedAddresses { 0 }; // that fetch and WebSocket have not heard of yet
 
 std::optional<Address> addressOf(std::string text)
@@ -346,6 +364,7 @@ struct Need {
     bool all = false;
     How how = Reach;
     bool asGiven = false; // whether the error names the path as it was given, as Node's does for some functions
+    bool datagram = false; // to send from, as far as is known
 };
 
 std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const std::string& data)
@@ -442,7 +461,7 @@ bool tellsOfSystem(int64_t operation, const std::string& path, const std::string
     if (path.starts_with("/sys/fs/cgroup/") && path.find("..") == path.npos)
         return true;
     std::lock_guard guard(lock);
-    return (path == "/etc/resolv.conf" || path == "/etc/hosts") && (whole[Net] || !netRules.empty());
+    return (path == "/etc/resolv.conf" || path == "/etc/hosts") && (whole[Net] || !netRules.empty() || recording());
 }
 
 JSObject* refusal(JSGlobalObject* globalObject, const Need& need)
@@ -462,11 +481,38 @@ JSObject* refusal(JSGlobalObject* globalObject, const Need& need)
     return error;
 }
 
+void record(const Need& need)
+{
+    if (need.scope == kFileSystem) {
+        record('0', "");
+        record('1', "");
+    } else if (need.all || need.scope > FileWrite && need.scope != Net)
+        record(static_cast<char>('0' + need.scope), "");
+    else if (need.scope <= FileWrite) {
+        std::string path = plainPath(need.on);
+        if (need.on.ends_with("XXXXXX")) // mkdtemp and mkstemp: another name each time
+            path.replace(path.size() - 6, 6, "*");
+        record(static_cast<char>('0' + need.scope), path);
+    } else {
+        Target target = targetOf(need.on);
+        bool any = need.how == Listen && !target.port;
+        if (auto address = addressOf(target.host); address && need.how == Reach) {
+            std::lock_guard guard(lock);
+            if (auto name = namesOf.find(*address); name != namesOf.end())
+                target.host = name->second;
+        }
+        std::string rule = ruleFor(shown(target));
+        record(need.how == LookUp ? 'l' : any && need.datagram ? 'b' : '4', rule);
+    }
+}
+
 // Tells node:diagnostics_channel, and answers the error if it may not be. It can throw, too.
 JSObject* check(JSGlobalObject* globalObject, const Need& need)
 {
     if (allowed(need.scope, need.all ? nullptr : &need.on, need.how))
         return nullptr;
+    if (recording())
+        record(need);
     VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
     if (auto* tell = state().onRefused.get()) {
@@ -513,6 +559,8 @@ JSObject* refusedDatagram(JSGlobalObject* globalObject, int call, const std::str
         if (!netRules.empty())
             return nullptr;
     }
+    if (call == Bind && !port)
+        return check(globalObject, { Net, shown({ address.empty() ? "::" : address, 0 }), false, Listen, false, true });
     if (call == Bind)
         return refusedListening(globalObject, address, port);
     return check(globalObject, { Net, call == Adopt || address.empty() ? "" : shown({ address, port }) });
@@ -557,6 +605,13 @@ JSObject* refusedOperation(JSGlobalObject* globalObject, int kind, int64_t numbe
             return check(globalObject, { Net, "" });
     }
     return nullptr;
+}
+
+void recordPermissions()
+{
+    if (const char* file = getenv("BAO_PERMISSION_RECORD"))
+        recordFile = file;
+    forgetVariable("BAO_PERMISSION_RECORD");
 }
 
 bool readPermissions(const std::vector<std::string>& options)
@@ -689,6 +744,7 @@ void beginPermissions() { begun = true; }
 // __bao_permission(7, target): the error, if a connection was refused for the address that a name led to
 // __bao_permission(8, rule): whether `--allow-net=rule` still holds
 // __bao_permission(9): what the kernel holds, by the names of the options with commas between; why it does not, after a colon
+// __bao_permission(10): the file that a program which is started has to tell, too, if `bao permissions` runs this one
 // __bao_permission(6, path): the bytes of a file, for who may use OpenSSL's stores; undefined if there is none
 JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
@@ -697,6 +753,8 @@ JSC_DEFINE_HOST_FUNCTION(permission, (JSGlobalObject* globalObject, CallFrame* c
     int what = callFrame->argument(0).asInt32();
     if (!what)
         return JSValue::encode(jsNumber(static_cast<int>(mode)));
+    if (what == 10)
+        return JSValue::encode(recording() ? jsString(vm, textOf(recordFile)) : jsUndefined());
     if (what == 4) {
         state().onRefused.set(vm, asObject(callFrame->argument(1)));
         return JSValue::encode(jsUndefined());
@@ -788,6 +846,28 @@ static bool limited()
 
 bool bao::mayConnect(const sockaddr* at, bool (*besides)(const sockaddr*))
 {
+    if (recording() && restricted()) {
+        auto to = addressOf(at);
+        if (to && !allowed(Net, nullptr) && !(besides && besides(at))) {
+            char text[INET6_ADDRSTRLEN] = { };
+            if (isFour(to->first))
+                inet_ntop(AF_INET, &to->first[12], text, sizeof text);
+            else
+                inet_ntop(AF_INET6, to->first.data(), text, sizeof text);
+            std::string name;
+            {
+                std::lock_guard guard(lock);
+                if (addressAllowed(to->first, to->second, Reach))
+                    return true;
+                if (auto known = namesOf.find(to->first); known != namesOf.end())
+                    name = known->second;
+            }
+            std::string on = shown({ name.empty() ? text : name, to->second });
+            if (!allowed(Net, &on))
+                record({ Net, on });
+        }
+        return true;
+    }
     if (!limited())
         return true;
     auto to = addressOf(at);
@@ -807,9 +887,18 @@ bool bao::mayConnect(const sockaddr* at, bool (*besides)(const sockaddr*))
 // Connections go to addresses, and rules name hosts: so what a name led to is remembered.
 void bao::nameResolved(const char* name, const addrinfo* found)
 {
-    if (!name || !limited() || addressOf(std::string(name)))
+    if (!name || addressOf(std::string(name)))
         return;
     std::string wanted = nameOf(name);
+    if (recording()) {
+        std::lock_guard guard(lock);
+        for (const addrinfo* one = found; one; one = one->ai_next)
+            if (auto at = addressOf(one->ai_addr))
+                namesOf.try_emplace(at->first, wanted);
+        return;
+    }
+    if (!limited())
+        return;
     std::lock_guard guard(lock);
     for (auto& rule : netRules) {
         bool below = rule.kind == NetRule::Below && !isLocalName(wanted) && wanted.size() > rule.name.size() && wanted.ends_with(rule.name);

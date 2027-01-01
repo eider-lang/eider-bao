@@ -3,10 +3,12 @@ import core.sys
 import std.bytes
 import bao_core.crypto as primitives
 import bao_core.build as builder
+import bao_core.check as checker
 import bao_core.datagram
 import bao_core.files
 import bao_core.install as installer
 import bao_core.jobs
+import bao_core.learn
 import bao_core.limits
 import bao_core.loop
 import bao_core.packages
@@ -113,6 +115,12 @@ export fn build() uses io, fs, clock, ffi, threads {
 
 /// The options that package.json has for this program (core/permissions.ei).
 export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.options(sys.lit(program)) }
+
+/// `bao check` (check.ei). Ends the process.
+export fn check_types() uses io, fs, net, ffi { checker.command(given()) }
+
+/// `bao permissions` (learn.ei): the arguments are those of the program to run. Ends the process.
+export fn learn_permissions(program: str, write: i32) uses io, fs, net, clock, ffi { learn.command(sys.lit(program), write == 1, given()) }
 
 /// A source map (sourcemaps.ei). The host has what the file says of it as the text of an operation.
 export fn read_map(file: str) -> i32 uses fs, ffi { sourcemaps.read(sys.lit(file), loop.text(0)) }

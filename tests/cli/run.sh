@@ -164,6 +164,27 @@ check "package.json permissions: --permission" "0000000" "$(project --permission
 echo '{ "bao": { "permissions": { "nett": true } } }' > "$tmp/granted/package.json"
 check "package.json permissions: mistake" "error: package.json: bao.permissions.nett is not a permission;1" "$(project main.ts | sed "s#$(realpath "$tmp")/granted/##" | tr '\n' ';'; (project main.ts > /dev/null); echo $?)"
 
+# `bao permissions`: what it lists is enough for the program, and only that.
+mkdir -p "$tmp/learn/src" "$tmp/learn/public"; for i in 1 2 3 4; do echo "$i" > "$tmp/learn/public/$i"; done
+echo '{ "name": "x", "type": "module", "bao": { "other": 1, "permissions": { "worker": false } } }' > "$tmp/learn/package.json"
+echo 'export const one: number = 1;' > "$tmp/learn/src/one.ts"
+cat > "$tmp/learn/main.ts" <<'END'
+import { one } from './src/one.ts'; import fs from 'node:fs'; import net from 'node:net'; import { spawnSync } from 'node:child_process';
+for (const i of [1, 2, 3, 4]) fs.readFileSync(`public/${i}`);
+fs.mkdirSync('data', { recursive: true }); fs.writeFileSync('data/out', ''); fs.writeFileSync(`${fs.mkdtempSync('data-')}/a`, '');
+const server = Bao.serve({ port: 0, fetch: () => new Response('served') });
+const text = await (await fetch(`http://localhost:${server.port}/`)).text(); await server.stop(true);
+const other = net.createServer((socket) => socket.end()).listen(0, '127.0.0.1', () => net.connect(other.address().port, '127.0.0.1').on('close', () => other.close()).resume());
+const child = process.argv[2] ? String(spawnSync(process.execPath, ['-p', 'require("fs").readFileSync("package.json").length > 9']).stdout).trim() : 'none';
+console.log(one, text, child, process.env.BAO_PERMISSION_RECORD);
+END
+learn() { (cd "$tmp/learn" && "$bao" --disable-warning=SecurityWarning "$@" 2>/dev/null); }
+check "bao permissions" '1 served none undefined;{"other":1,"permissions":{"worker":false}}' "$(learn permissions main.ts | tr '\n' ';')$(learn -p 'JSON.stringify(require("./package.json").bao)')"
+check "bao permissions --write" '1 served none undefined;{"other":1,"permissions":{"worker":false,"fs-read":["data/","public/","src/"],"fs-write":["data-*","data/"],"net":["127.0.0.1","localhost"]}}' "$(learn permissions --write main.ts | tr '\n' ';')$(learn -p 'JSON.stringify(require("./package.json").bao)')"
+rm -rf "$tmp"/learn/data*; check "bao permissions: held to them" "1 served none undefined" "$(learn main.ts)"
+check "bao permissions: one more" '1 served true undefined;["data/","package.json","public/","src/"] true' "$(learn permissions --write main.ts child | tr '\n' ';')$(learn -p 'const { permissions: p } = require("./package.json").bao; JSON.stringify(p["fs-read"].sort()) + " " + p["child-process"]')"
+check "bao permissions: enough with a child" "1 served true undefined" "$(learn main.ts child)"
+
 # --watch: each step waits for the output of the one before.
 echo 'export const step: number = 1;' > step.ts
 echo 'import { step } from "./step"; console.log(`step ${step}`); setInterval(() => {}, 1000);' > watched.ts

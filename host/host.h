@@ -187,6 +187,7 @@ std::string wrongMemoryOption(std::string_view option); // what to say of it
 // host/permission.cpp: `--permission`. Each `refused` answers the error to throw, or nothing if JavaScript may
 // do that; the hook that it calls can throw, too.
 enum Permission { FileRead, FileWrite, ChildProcess, WorkerThreads, Net, Addon, WASI, Inspector, OpenSSLStore, FFI };
+void recordPermissions(); // for `bao permissions`, if it started this program
 bool readPermissions(const std::vector<std::string>& options);
 void allowReading(const std::string& path);
 std::string confinePermissions(const std::string& program, const std::string& envFiles); // why it did not, if it has to

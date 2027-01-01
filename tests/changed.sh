@@ -54,6 +54,8 @@ while read -r file; do
     host/windows/*|core/windows/*|js/windows/*|scripts/windows/*|tests/windows*) ;; # only Windows can test them: .github/workflows/windows.yml
     core/datagram.ei|host/unix/network.cpp) suite test.sh; named 'dgram|cluster' ;;
     core/address.ei) suite test.sh; named 'dgram|dns' ;;
+    core/check.ei|core/types/*) suite samples/run.sh ;;
+    core/learn.ei) suite test.sh ;;
     core/upgrade.ei) suite installer/run.sh ;;
     core/emit.ei|core/link.ei|core/print.ei|core/shape.ei|core/names.ei|core/build.ei) suite test.sh bundle/run.sh ;;
     host/*|core/*|js/*|engine/*|codecs/*|scripts/build.sh) # all of it stands on these

@@ -51,6 +51,11 @@ mkdir -p alone/data alone/src; echo '{ "bao": { "permissions": { "fs-read": ["./
 printf 'type Name = string;\nconst read = (name: Name) => { try { return require("fs").readFileSync(require("path").join(require("path").dirname(process.execPath), name), "utf8").trim(); } catch (e: any) { return e.code; } };\nconsole.log(read("data/a"), read("b"));\nconst told = new Error("x").stack!;\nconsole.log(/src.main\\.ts:4:/.test(told) || told);\n' > alone/src/main.ts
 (cd alone && timeout 60 "$bao" build src/main.ts --compile --sourcemap --outfile app > ../log 2>&1) || cat log
 same 'bao build --compile' 'yes ERR_ACCESS_DENIED true' "$(timeout 30 alone/app 2> said | tr -d '\r' | paste -sd' ')"
+# What a program needs is found, is enough for it, and is the same text as on other systems.
+mkdir -p learn/src; echo '{ "type": "module" }' > learn/package.json; echo 'export const one: number = 1;' > learn/src/one.ts
+echo 'import { one } from "./src/one.ts"; import fs from "node:fs"; fs.mkdirSync("out", { recursive: true }); fs.writeFileSync("out/a", ""); const s = Bao.serve({ port: 0, fetch: () => new Response("x") }); console.log(one, await (await fetch(`http://localhost:${s.port}/`)).text()); await s.stop(true);' > learn/main.ts
+same 'bao permissions' '1 x {"fs-read":["out/","src/"],"fs-write":["out/"],"net":["127.0.0.1","localhost"]} 1 x' "$(cd learn && { ran permissions --write main.ts; cat said >&2; ran -p 'JSON.stringify(require("./package.json").bao.permissions)'; rm -rf out; ran main.ts; } | paste -sd' ')"
+same 'bao check' "No mistakes in types wrong.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'." "$(cd learn && { ran check | tail -1; echo 'export const wrong: string = process.pid;' > wrong.ts; ran check wrong.ts; } | paste -sd' ')"
 echo 'console.log("first"); setInterval(() => {}, 1000)' > watched.js
 timeout 30 "$bao" --watch watched.js > log 2>&1 & watcher=$!
 seen() { for _ in $(seq 100); do grep -q "$1" log && return; sleep 0.1; done; }

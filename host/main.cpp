@@ -143,6 +143,8 @@ Commands
   add [-d] <package>...   Adds packages and installs them; -d: for development only, -E: this version only
   remove <package>...     Removes packages
   update [<package>...]   Installs the newest versions that package.json allows; --latest: the newest of all
+  check [<file>...]       Looks for mistakes in types, with TypeScript's own checker
+  permissions <file>      Runs a program and says which permissions it needs; --write: puts them in package.json
   upgrade [<version>]     Replaces this bao with its newest release, or with that version
 
 Options
@@ -442,6 +444,7 @@ extern "C" int32_t bao_become(const uint8_t* directory, uint64_t directorySize, 
 int main(int argc, char** argv)
 {
     bao::prepareProcess();
+    bao::recordPermissions();
     // What `--watch` started ends with it.
     if (const char* watcher = getenv("BAO_WATCHER"); watcher && atoll(watcher) == bao::identity("ppid"))
         bao::endWithParent();
@@ -716,9 +719,8 @@ int main(int argc, char** argv)
     }
     if (!filename.empty() && !eval)
         misuse("--stdin-filename is for a program from standard input");
-    if (watch) {
-        if (command.empty())
-            misuse("--watch needs a program");
+    // bao with the same options.
+    auto itself = [&] {
         std::vector<std::string> again { "bao" };
         if (env == "-")
             again.push_back("--no-env-file");
@@ -726,6 +728,12 @@ int main(int argc, char** argv)
             for (size_t from = 0, to; (to = env.find('\0', from)) != std::string::npos; from = to + 1)
                 again.push_back(env[from] == '?' ? "--env-file-if-exists=" + env.substr(from + 1, to - from - 1) : "--env-file=" + env.substr(from, to - from));
         again.insert(again.end(), bao::nodeOptions.begin(), bao::nodeOptions.end());
+        return again;
+    };
+    if (watch) {
+        if (command.empty())
+            misuse("--watch needs a program");
+        std::vector<std::string> again = itself();
         again.push_back(command);
         again.insert(again.end(), rest.begin(), rest.end());
         give(again);
@@ -775,6 +783,27 @@ int main(int argc, char** argv)
         rest.insert(rest.begin(), known.is);
         give(rest);
         eider_install(); // ends the process
+    }
+    if (command == "permissions") {
+        bool write = !rest.empty() && rest[0] == "--write";
+        rest.erase(rest.begin(), rest.begin() + write);
+        if (rest.empty() || rest[0].starts_with("-")) {
+            fputs("usage: bao permissions [--write] <file> [arguments]\n\nRuns a program, lets it do everything, and then says which permissions it needs.\nWith --write they are put in package.json, and from then on bao holds the program to them.\n", stderr);
+            bao::finish(rest.empty() || (rest[0] != "-h" && rest[0] != "--help") ? 9 : 0);
+        }
+        if (!isFile(rest[0])) {
+            fprintf(stderr, "error: there is no file %s\n", rest[0].c_str());
+            bao::finish(1);
+        }
+        const std::string file = bao::state().result;
+        std::vector<std::string> again = itself();
+        again.insert(again.end(), rest.begin(), rest.end());
+        give(again);
+        eider_learn_permissions(file.c_str(), write); // ends the process
+    }
+    if (command == "check") {
+        give(rest);
+        eider_check_types(); // ends the process
     }
     if (command == "upgrade") {
         give(rest);

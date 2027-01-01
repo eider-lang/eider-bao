@@ -3,6 +3,7 @@
 #   run.sh [--npm] [sample...]    with build/bao; --npm installs with npm, not `bao install`
 #   run.sh --bundle [sample...]   puts each in one file with `bao build --minify` and runs that
 #   run.sh --node [sample...]     with Node, to check the samples themselves
+# Each also has to be without mistakes for `bao check`, and so has a program that names all that bao has (core/types).
 # `passing` lists the samples that must work. A sample that fails but is on the list, or works
 # but is not, is an error, so the list always says how far bao is.
 set -uo pipefail
@@ -59,10 +60,20 @@ one() { # sample: writes its result to $tmp/<sample>.result
     { echo "wrong output"; head -3 "$dir.err"; head -10 "$dir.diff" | cut -c1-200; } > "$dir.result"
   elif [ $runtime = bao ] && grep -q '"test":' package.json && ! PATH=$(dirname "$bao"):$PATH "$bao" run test --ci > "$dir.log" 2>&1; then
     { echo "its tests fail"; grep -A8 -m3 '✗\|error' "$dir.log"; } > "$dir.result"
+  elif [ -n "$checks" ] && [[ $name != library-api && $name != help-desk ]] && ! "$bao" check > "$dir.log" 2>&1; then # these two lack types of Express
+    { echo "its types are wrong"; head -5 "$dir.log"; } > "$dir.result"
   else
     echo ok > "$dir.result"
   fi
 }
+checks=; [ $runtime = bao ] && [ -z "$bundle" ] && checks=1
+if [ -n "$checks" ]; then # first, so that it is fetched once
+  mkdir "$tmp/types" && cd "$tmp/types" && "$bao" -p 'const names = (m) => JSON.stringify(Object.keys(require(m)).filter((n) => n !== "default"));
+    `const a: (keyof typeof Bao)[] = ${names("bao")}, b: (keyof typeof import("bao:test"))[] = ${names("bao:test")}; export const all = [a, b];`' > all.ts
+  result=$("$bao" check 2>&1 | tail -1; echo "${PIPESTATUS[0]}"); [ "$result" = $'No mistakes in types\n0' ] || { echo "core/types/bao.d.ts: $result"; exit 1; }
+  echo 'export const wrong: string = process.pid;' > wrong.ts
+  result=$("$bao" check wrong.ts 2>&1; echo $?); [ "$result" = $'wrong.ts(1,14): error TS2322: Type \'number\' is not assignable to type \'string\'.\n1' ] || { echo "bao check: $result"; exit 1; }
+fi
 for name in "${names[@]}"; do one "$name" & done
 wait
 

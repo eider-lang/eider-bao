@@ -1,0 +1,352 @@
+//! `bao permissions main.ts`: runs a program that may do everything, hears from the host what it did that nothing allows yet
+//! (host/permission.cpp), and makes of that what package.json needs. Programs that it starts with bao tell, too.
+
+import core.sys
+import std.bytes
+import std.child
+import std.env
+import std.fd
+import std.fs
+import std.io as stdio
+import std.path
+import std.signal
+import std.sort
+import std.time
+import json
+import bao_core.files
+import bao_core.manifest
+import bao_core.packages
+import bao_core.permissions
+import bao_core.system
+
+const RECORD: str = "BAO_PERMISSION_RECORD"
+/// More than this many files of a folder are the folder, and more than this many ports of a host all of them.
+const FEW: usize = 3
+fn all_names() -> List[str] { List["fs-read", "fs-write", "child-process", "worker", "net", "addons", "wasi", "inspector", "openssl-store", "ffi"] }
+
+fn b(s: str) -> List[u8] { s.bytes() }
+fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+fn tell(parts: List[List[u8]]) uses io { stdio.errln(say(parts)) }
+fn fail(parts: List[List[u8]]) uses io {
+    tell(parts)
+    env.exit(1)
+}
+
+fn has(all: List[List[u8]], one: List[u8]) -> bool {
+    for x in all { if bytes.eq(x, one) { return true } }
+    false
+}
+fn add(inout all: List[List[u8]], one: List[u8]) { if !has(all, one) { all.push(one) } }
+fn is_folder(p: List[u8]) -> bool { p.len() > 0 && p[p.len() - 1] == 47 }
+fn is_open(p: List[u8]) -> bool { is_folder(p) || bytes.find_byte(p, 42, 0).is_some() }
+/// The folder of a file or of a folder, with a slash at its end.
+fn above(p: List[u8]) -> List[u8] {
+    let n = if is_folder(p) { p.len() - 1 } else { p.len() }
+    match bytes.rfind_byte(bytes.slice(p, 0, n), 47) {
+        Some(i) => bytes.slice(p, 0, i + 1)
+        None => List.new()
+    }
+}
+fn covers(rule: List[u8], p: List[u8]) -> bool {
+    match bytes.find_byte(rule, 42, 0) {
+        Some(star) => bytes.starts_with(p, bytes.slice(rule, 0, star))
+        None => is_folder(rule) && bytes.starts_with(p, rule)
+    }
+}
+/// Without what another one allows.
+fn least(all: List[List[u8]]) -> List[List[u8]] {
+    let mut out: List[List[u8]] = List.new()
+    for p in sort.sort(all) {
+        let mut needed = !has(out, p)
+        for q in all { needed = needed && (bytes.eq(p, q) || !covers(q, p)) }
+        if needed { out.push(p) }
+    }
+    out
+}
+
+/// Code of the project comes and goes, so it is allowed by its folder.
+fn is_code(p: List[u8]) -> bool {
+    for end in [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] { if bytes.ends_with(p, b(end)) { return true } }
+    false
+}
+
+/// What to allow for these files. `base` is the project's folder, and `wide` are folders that hold more than a program's own.
+/// `made` are names with a star, for those that are others each time. `left` gets those folders that the program only looked at, and that would allow too much.
+fn rules(seen: List[List[u8]], base: List[u8], wide: List[List[u8]], reading: bool, made: List[List[u8]], inout left: List[List[u8]]) -> List[List[u8]] uses fs {
+    let mut all: List[List[u8]] = List.new()
+    for p in seen {
+        let mut one = p.copy()
+        if let Some(i) = bytes.find(p, b("/node_modules/"), 0) { one = bytes.slice(p, 0, i + 14) }
+        for m in made { if covers(m, p) { one = m.copy() } }
+        if !is_open(one) {
+            let folder = bytes.concat(one, b("/"))
+            let mut is = fs.is_dir(one)
+            for q in seen { is = is || bytes.starts_with(q, folder) }
+            if is { one = folder } else if reading && is_code(one) && bytes.starts_with(one, base) && !bytes.eq(above(one), base) { one = above(one) }
+        }
+        if is_folder(one) && (has(wide, one) || one.len() == 1) { add(inout left, one) } else { add(inout all, one) }
+    }
+    all = least(all)
+    while true {
+        let mut changed = false
+        for p in all {
+            let folder = above(p)
+            if bytes.eq(folder, base) || has(wide, folder) || folder.len() < 2 { continue }
+            let mut count: usize = 0
+            for q in all { if bytes.eq(above(q), folder) { count += 1 } }
+            if count > FEW {
+                all.push(folder)
+                all = least(all)
+                changed = true
+                break
+            }
+        }
+        if !changed { break }
+    }
+    all
+}
+
+/// As package.json has it: from its own folder, if that is not far.
+fn written(p: List[u8], base: List[u8]) -> List[u8] {
+    if bytes.eq(p, base) { return b(".") }
+    if bytes.starts_with(p, base) { return bytes.slice(p, base.len(), p.len()) }
+    // The packages of a workspace are in a folder above it.
+    if bytes.ends_with(p, b("/node_modules/")) && bytes.starts_with(base, above(p)) {
+        let mut out: List[u8] = List.new()
+        for c in bytes.slice(base, above(p).len(), base.len()) { if c == 47 { bytes.append(inout out, b("../")) } }
+        return bytes.concat(out, b("node_modules/"))
+    }
+    p
+}
+
+fn host_of(rule: List[u8]) -> List[u8] {
+    if bytes.starts_with(rule, b("unix:")) { return rule }
+    match bytes.rfind_byte(rule, 58) {
+        Some(i) => if rule[rule.len() - 1] == 93 { rule } else { bytes.slice(rule, 0, i) }
+        None => rule
+    }
+}
+
+fn is_here(host: List[u8]) -> bool {
+    for one in ["localhost", "[::1]", "[::]", "0.0.0.0"] { if bytes.eq(host, b(one)) { return true } }
+    bytes.starts_with(host, b("127."))
+}
+
+fn hosts(reached: List[List[u8]], looked: List[List[u8]], bound: List[List[u8]], known: bool) -> List[List[u8]] {
+    let mut out: List[List[u8]] = List.new()
+    // A server on any port is most often for the program itself, which then reaches another port each time.
+    let mut any = false
+    for rule in reached { any = any || (is_here(rule) && bytes.eq(host_of(rule), rule)) }
+    for rule in reached {
+        let host = host_of(rule)
+        let mut count: usize = 0
+        for other in reached { if bytes.eq(host_of(other), host) { count += 1 } }
+        add(inout out, if count > FEW || has(reached, host) || (any && is_here(host)) { host } else { rule })
+    }
+    for name in looked {
+        let mut there = false
+        for rule in out { there = there || bytes.eq(host_of(rule), name) }
+        if !there { out.push(name) }
+    }
+    if out.len() == 0 && !known { for one in bound { out.push(one) } }
+    sort.sort(out)
+}
+
+/// An object with one of its values another one, or one more.
+fn with(inout d: json.Doc, object: Option[u32], key: List[u8], value: u32) -> u32 {
+    let mut keys: List[List[u8]] = List.new()
+    let mut values: List[u32] = List.new()
+    let mut there = false
+    if let Some(o) = object {
+        for i in 0..json.len(d, o) {
+            let name = json.as_str(d, json.key_at(d, o, i).unwrap()).unwrap()
+            let same = bytes.eq(name, key)
+            keys.push(name)
+            values.push(if same { value } else { json.val_at(d, o, i).unwrap() })
+            there = there || same
+        }
+    }
+    if !there {
+        keys.push(key)
+        values.push(value)
+    }
+    json.new_object(inout d, keys, values)
+}
+
+fn object_in(d: json.Doc, at: Option[u32], key: str) -> Option[u32] {
+    match at {
+        Some(o) => match json.field(d, o, key) {
+            Some(v) if json.kind(d, v) == json.OBJECT => Some(v)
+            _ => None
+        }
+        None => None
+    }
+}
+
+fn text(d: json.Doc, id: u32) -> List[u8] {
+    let mut out: List[u8] = List.new()
+    manifest.pretty(d, id, 0, inout out)
+    out
+}
+
+/// The package.json that the program's permissions are in or belong in: the first one above it that has any, or the first one.
+fn place(program: List[u8]) -> Option[List[u8]] uses fs {
+    let mut nearest: Option[List[u8]] = None
+    for dir in packages.parents(program) {
+        let file = path.join(dir, b("package.json"))
+        if let Ok(Some(d)) = manifest.read_json(file) {
+            if nearest.is_none() { nearest = Some(file) }
+            if object_in(d, object_in(d, Some(d.root), "bao"), "permissions").is_some() { return Some(file) }
+        }
+    }
+    nearest
+}
+
+/// Runs it to its end. Ctrl+C is for the program, and this hears of it only so that it stays.
+fn run(arguments: List[List[u8]], list: List[u8]) -> i32 uses io, fs, net, clock {
+    for s in [signal.INT, signal.TERM, signal.HUP] { let watched = signal.watch(s) }
+    let pid = match child.start_with(arguments, child.options().with_name(b("bao")).with_env(b(RECORD), list)) {
+        Ok(c) => c.pid
+        Err(e) => {
+            fail(List[b("error: cannot run bao: "), e.message.bytes()])
+            return 1
+        }
+    }
+    while true {
+        match child.try_wait(pid) {
+            Ok(None) => {}
+            Ok(Some(e)) => { return if e.signal != 0 { 128 + system.signal_own(e.signal) } else { e.code } }
+            Err(_) => { return 1 }
+        }
+        match signal.events_fd() {
+            Ok(f) => { let ready = fd.wait_ready(f, fd.READY_READ, time.after(time.millis(20))) }
+            Err(_) => { time.sleep(time.millis(20)) }
+        }
+        for s in signal.pending().unwrap_or(List.new()) { if s != signal.INT { let told = child.kill(pid, s) } }
+    }
+    1
+}
+
+/// `arguments` are those of bao with the program and its own, as the host was given them.
+pub fn command(program: List[u8], write: bool, arguments: List[List[u8]]) uses io, fs, net, clock, ffi {
+    let real = fs.canonical(program).unwrap_or(program)
+    if bytes.find(real, b("/node_modules/"), 0).is_some() { fail(List[b("error: a program in node_modules has no permissions of a project")]) }
+    let file = place(real)
+    if write && file.is_none() { fail(List[b("error: there is no package.json above "), program, b(" to write to")]) }
+    let base = above(file.unwrap_or(real))
+    let before = match permissions.of(program, false) {
+        Ok(all) => all
+        Err(why) => {
+            fail(List[b("error: "), why])
+            return
+        }
+    }
+    let mut all = List[files.own_path(), b("--permission-audit")]
+    for option in bytes.split(before.unwrap_or(List.new()), 0) { if bytes.starts_with(option, b("--allow-")) { all.push(option) } }
+    for i in 1..arguments.len() { all.push(arguments[i]) }
+    let list = match fs.temp_file(fs.join(env.temp_dir(), b("bao-permissions-"))) {
+        Ok(f) => f.path
+        Err(e) => {
+            fail(List[b("error: "), e.message.bytes()])
+            return
+        }
+    }
+    let code = run(all, list)
+    let mut records = bytes.split(fs.read(list).unwrap_or(List.new()), 0)
+    let last = records.pop()
+    let removed = fs.remove(list)
+
+    // What there is, by the digit of the permission; l: a name that was looked up, b: a socket on any port.
+    let names = all_names()
+    let mut seen: List[List[List[u8]]] = List.new()
+    for name in names { seen.push(List.new()) }
+    let mut whole: List[bool] = List.new()
+    for name in names { whole.push(false) }
+    let mut looked: List[List[u8]] = List.new()
+    let mut bound: List[List[u8]] = List.new()
+    for r in records {
+        if r.len() == 0 { continue }
+        let on = bytes.slice(r, 1, r.len())
+        if r[0] == 108 { add(inout looked, on) } else if r[0] == 98 { add(inout bound, on) } else if bytes.is_digit(r[0]) {
+            let scope = (r[0] - 48) as usize
+            if on.len() == 0 { whole[scope] = true } else { add(inout seen[scope], on) }
+        }
+    }
+    let mut wide = List[above(fs.canonical(fs.join(env.temp_dir(), b("x"))).unwrap_or(fs.join(env.temp_dir(), b("x")))), above(fs.join(env.temp_dir(), b("x")))]
+    if let Some(home) = system.home() { wide.push(above(fs.join(home, b("x")))) }
+    for folder in wide.copy() { for dir in packages.parents(folder) { wide.push(bytes.concat(dir, b("/"))) } }
+    let mut up = above(base)
+    while up.len() > 0 {
+        wide.push(up)
+        up = above(up)
+    }
+
+    // package.json with them.
+    let mut d = match file {
+        Some(f) => manifest.read_json(f).unwrap_or(None).unwrap_or(json.new_doc())
+        None => json.parse(b(r"{}")).unwrap_or(json.new_doc())
+    }
+    let root = d.root
+    let bao = object_in(d, Some(root), "bao")
+    let old = object_in(d, bao, "permissions")
+    let mut now = old.copy()
+    let mut left: List[List[u8]] = List.new()
+    let mut made: List[List[u8]] = List.new()
+    for p in seen[1] { if bytes.ends_with(p, b("*")) { made.push(p) } }
+    let mut refused: List[str] = List.new()
+    let mut more = old.is_none()
+    for scope in [0 as usize, 1, 4, 2, 3, 5, 6, 7, 8, 9] {
+        let name = names[scope]
+        let value = match old {
+            Some(o) => json.field(d, o, name)
+            None => None
+        }
+        let mut texts: List[List[u8]] = List.new()
+        if !whole[scope] {
+            if scope < 2 {
+                for p in rules(seen[scope], base, wide, scope == 0, made, inout left) { texts.push(written(p, base)) }
+            } else if scope == 4 { texts = hosts(seen[4], looked, bound, value.is_some()) }
+        }
+        if !whole[scope] && texts.len() == 0 { continue }
+        if let Some(v) = value { if json.as_bool(d, v) == Some(false) {
+            refused.push(name)
+            continue
+        } }
+        let id = if whole[scope] { json.new_bool(inout d, true) } else {
+            let mut list = match old {
+                Some(o) => manifest.strings(d, o, name)
+                None => List.new()
+            }
+            for t in texts { add(inout list, t) }
+            manifest.put_strings(inout d, list)
+        }
+        now = Some(with(inout d, now, b(name), id))
+        more = true
+    }
+    let permissions_ = match now {
+        Some(id) => id
+        None => json.new_object(inout d, List.new(), List.new())
+    }
+    let holder = with(inout d, bao, b("permissions"), permissions_)
+    tell(List[])
+    let shown = system.native(file.unwrap_or(b("a package.json")))
+    if code != 0 && code != 130 && code != 143 { tell(List[b("The program ended with code "), "{code}".bytes(), b(", so it may need more than this.")]) }
+    if !more {
+        tell(List[b("Nothing is missing: "), shown, b(" allows all that the program did.")])
+    } else if write {
+        let top = with(inout d, Some(root), b("bao"), holder)
+        match fs.write(file.unwrap_or(List.new()), bytes.concat(text(d, top), b("\n"))) {
+            Ok(_) => { tell(List[b("The program is now held to these permissions, in "), shown, b(":\n"), text(d, permissions_)]) }
+            Err(e) => { fail(List[b("error: "), e.message.bytes()]) }
+        }
+    } else {
+        let alone = with(inout d, None, b("bao"), holder)
+        let how = if file.is_some() { b(",\nor run the command again with --write before the program:\n") } else { b(" beside it:\n") }
+        tell(List[b("The program needs these permissions. To hold it to them, put this in "), shown, how, text(d, alone)])
+    }
+    for name in refused { tell(List[b("It also used "), b(name), b(", which package.json refuses. That stays as it is.")]) }
+    for scope in [0 as usize, 1] { if whole[scope] { tell(List[b("Note: "), b(names[scope]), b(" is for all files, because the program makes symbolic links or changes open files.")]) } }
+    for folder in left { tell(List[b("Note: it also looked at "), system.native(folder), b(" itself. That is not in the list, because it would allow everything in that folder, so the program will be refused it.")]) }
+    if more { tell(List[b("Only what the program did this time is in the list. Use all of it, and run this again when something is missing.")]) }
+    env.exit(code)
+}

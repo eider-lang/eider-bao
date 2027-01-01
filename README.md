@@ -10,7 +10,7 @@
 > [open issues](https://github.com/eider-lang/eider-bao/issues) are the roadmap. Like Eider it is alpha, and it can change with each release.
 > It runs on Linux, on Macs with Apple silicon and, new, on Windows.
 
-- **TypeScript and JSX without a build step.** `bao main.ts` runs the file. Types are removed, not checked.
+- **TypeScript and JSX without a build step.** `bao main.ts` runs the file at once, and `bao check` finds mistakes in types.
 - **One program for the whole job.** It runs code, installs npm packages, runs tests, bundles, and makes executables.
 - **Packages from npm.** Express, Fastify, Koa, `ws`, Socket.IO, axios, got and undici give the same results as on Node.
 - **The web's APIs.** `fetch`, streams, `WebSocket`, `crypto.subtle` and more: 95% of the web platform tests that it runs pass.
@@ -68,6 +68,8 @@ $ bao --watch main.ts   # again when a file changes
 $ bao --env-file prod.env main.ts   # instead of .env, .env.<NODE_ENV> and .env.local, which are read by themselves
 $ bao run build         # a script of package.json, or a package's command
 $ bao test              # *.test.ts and similar files
+$ bao check             # mistakes in types
+$ bao permissions main.ts   # what the program reads, writes and reaches, as a list to hold it to
 ```
 
 ## Examples
@@ -117,7 +119,7 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 |---|---|
 | Language | TypeScript, JSX, decorators, ES modules, CommonJS, and the `paths` of `tsconfig.json` |
 | Packages | `bao install`, `add`, `remove`, `update`, `ci`; workspaces, private registries, a lock file |
-| Tools | `bao test` with snapshots, mocks and coverage; `bao build` for bundles, and for executables with `--compile` |
+| Tools | `bao test` with snapshots, mocks and coverage; `bao build` for bundles, and for executables with `--compile`; `bao check` for types; `bao permissions`, which finds what a program needs |
 | Web APIs | `fetch`, streams, `URL`, `WebSocket`, `crypto` and others |
 | `Bao` | `serve`, `file`, `write`, `spawn`, `build`, `Transpiler` |
 | Node | most `node:` modules, among them `http`, `https`, `net`, `tls`, `fs`, `stream`, `zlib`, `crypto` and `worker_threads` ([test results](tests/nodejs/RESULTS.md)) |

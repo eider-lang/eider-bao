@@ -4,7 +4,7 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
 
 ## What works
 
-- **TypeScript and JSX.** Types are removed, not checked. Enums, namespaces, parameter
+- **TypeScript and JSX.** Types are removed, not checked, when a program runs: `bao check` does that. Enums, namespaces, parameter
   properties, `using`, `export =` and decorators work: the standard ones, and those of
   `experimentalDecorators` with `emitDecoratorMetadata`, for NestJS or TypeORM.
   `jsx`, `jsxImportSource` and `paths` in `tsconfig.json` are followed. `Bao.Transpiler` gives
@@ -115,6 +115,10 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   promises and sockets, and `domain` does not follow promises. `vm` contexts have a global object and classes of
   their own, enough for happy-dom to run a page's scripts; `timeout` has no effect, and there are no
   `vm` modules.
+- **Types.** `bao check` finds mistakes in types with TypeScript's own checker: in the project that the nearest `tsconfig.json` describes, with its `references`, or in all TypeScript below the
+  folder if there is none. `bao check main.ts` checks some files, `bao check <folder>` one project, `--watch` goes on. It uses the `typescript` of the project. Without one it fetches TypeScript 7
+  and the types of Node to `~/.bao/check` the first time (38 MB, and it tests their checksums). The types of Node, `Bao` and `bao:test` are known without being in `tsconfig.json`; an editor does not
+  know those of bao yet. It ends with 1 if there are mistakes, and writes nothing in the project. A script of yours called `check` is `bao run check`.
 - **Permissions.** With `--permission` a program may only read its own file, and use what is allowed: `--allow-fs-read=<path>` and
   `--allow-fs-write=<path>` (once for each path; a folder with all in it, or `*`), `--allow-net`, `--allow-child-process` and
   `--allow-worker`. All else throws `ERR_ACCESS_DENIED`, in Node's functions and bao's. `process.permission.has()` asks,
@@ -128,6 +132,11 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   It is stricter in two ways: a link that leads out of what is allowed is refused with `EACCES`, and an allowed folder can be emptied, but not itself removed. Allow folders for writing where you can: for a
   single file, the kernel must let the program remove files anywhere in that file's folder and, if the file is not there yet, write there, too. With `--allow-child-process` the kernel holds nothing, since the programs that are started would be held to the
   same. It is not for `bao test` and other commands of bao.
+- **Permissions found for you.** `bao permissions main.ts` runs the program, lets it do everything, and at the end shows the list for `package.json` that it needs.
+  With `--write` it is put there, beside what is there already, and from then on bao holds the program to it. Programs that it starts with bao count, too. Run a server in
+  the same way, use it, and stop it with Ctrl+C. Only what the program did is in the list, so use all parts of it, and run the command again when something is refused later: it adds only what
+  is missing. The program really runs, with nothing held back, so do it only with code that you would run anyway, and read the list before you keep it. More than three files of a folder become
+  the folder, code is allowed by its folder, and packages as `node_modules/`. What is `false` in `package.json` stays so.
 - **Permissions for a part of the network.** `--allow-net` alone allows all of it, and `--allow-net=<host>` (once for each) only that: a name,
   `*.example.com`, an address, a range such as `10.0.0.0/8`, `*` for the whole internet, each with `:port` or for every port, or
   `unix:/path`. It holds for connections, redirects, datagrams, names that are looked up, and the address that a server listens at. A name

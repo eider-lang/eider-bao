@@ -122,7 +122,7 @@ class Socket extends Duplex {
     if (typeof options === 'number') options = { fd: options };
     options ??= {};
     for (const name of ['objectMode', 'readableObjectMode', 'writableObjectMode']) if (options[name]) throw check.invalidValue(`options.${name}`, options[name], 'is not supported');
-    if (options.fd !== undefined) { check.int32(options.fd, 'options.fd', 0); if (options.fd > 2 && options[Socket.WAY] === undefined) __bao_permission(3, 4, ''); }
+    if (options.fd !== undefined) { check.int32(options.fd, 'options.fd', 0); if (options.fd > 2 && options.id === undefined && options[Socket.WAY] === undefined) __bao_permission(3, 4, ''); }
     optional(options.keepAliveInitialDelay, check.number, 'options.keepAliveInitialDelay');
     super({ allowHalfOpen: options.allowHalfOpen ?? false, highWaterMark: options.highWaterMark, readableHighWaterMark: options.readableHighWaterMark, writableHighWaterMark: options.writableHighWaterMark, readable: options.readable, writable: options.writable, emitClose: true, decodeStrings: options[Socket.BYTES] ?? false });
     this.connecting = false;
