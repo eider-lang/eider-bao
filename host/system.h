@@ -30,6 +30,9 @@ bool isAbsolute(std::string_view path);
 // All of bao has `/` in paths. Programs see those of files as the system writes them, and give them in either way.
 std::string native(std::string path);
 std::string slashed(std::string path);
+extern const bool kShownOtherwise; // whether `native` changes anything
+// The same for what may be no path of a file, as in an error's stack.
+inline std::string asSeen(std::string place) { return kShownOtherwise && place.size() > 2 && place[1] == ':' && place[2] == '/' ? native(std::move(place)) : place; }
 std::string namespacedPath(const std::string& path); // as path.toNamespacedPath of Node answers it
 std::string plainPath(std::string_view path); // absolute, and the same for all names of a file but links
 std::vector<std::string> variables(); // "NAME=value"

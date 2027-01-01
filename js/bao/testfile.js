@@ -68,7 +68,7 @@ const time = (ms) => paint(2, `[${ms.toFixed(2)}ms]`);
 const explain = (error) => {
   if (!(error instanceof Error)) return `  ${paint(31, 'thrown')}: ${api.internals.format(error)}`;
   const own = String(error.stack ?? '').split('\n').filter((line) => !/@(?:bao:|node:)|^@?\[native code\]|native code\]$/.test(line) && line);
-  const place = own.map((line) => /@?((?:[A-Za-z]:)?\/[^@]*):(\d+):(\d+)$/.exec(line)).find((found) => found && !found[1].includes('/node_modules/'));
+  const place = own.map((line) => /@?((?:(?<![A-Za-z])[A-Za-z]:[/\\]|\/)[^@]*):(\d+):(\d+)$/.exec(line)).find((found) => found && !/[/\\]node_modules[/\\]/.test(found[1]));
   let out = '';
   if (place) {
     try {
@@ -81,7 +81,7 @@ const explain = (error) => {
   const colored = shown.split('\n').map((line) => (/^- |^Expected/.test(line) ? paint(32, line) : /^\+ |^Received|^Thrown/.test(line) ? paint(31, line) : line)).join('\n');
   out += `${paint(31, 'error')}: ${colored}\n`;
   for (const line of own.slice(0, 8)) {
-    const [, name, where] = /^(.*?)@?(\/.*)$/.exec(line) ?? [, '', line];
+    const [, name, where] = /^(.*?)@?((?:(?<![A-Za-z])[A-Za-z]:[/\\]|\/).*)$/.exec(line) ?? [, '', line];
     out += paint(2, `      at ${name || '<anonymous>'} (${path.relative(options.cwd, where) || where})\n`);
   }
   if (error.cause) out += `  caused by:\n${explain(error.cause)}`;

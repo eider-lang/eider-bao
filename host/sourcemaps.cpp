@@ -1,5 +1,6 @@
 // The places in errors: where a file has a source map, `stack`, `line`, `column` and `sourceURL` tell the place in the
 // file it was made from. core/sourcemaps.ei reads the maps, and only once an error asks for a place.
+// On Windows the paths get their backslashes here as well.
 
 #include "host.h"
 #include "system.h"
@@ -134,8 +135,9 @@ static String mapped(const String& stack)
                 auto name = frame.substring(start, before - start).utf8();
                 std::string file(name.data(), name.length());
                 unsigned l = *line, c = *column;
-                if (follow(file, l, c)) {
-                    out.append(frame.left(start), String::fromUTF8(file.c_str()), ':', l, ':', c);
+                bool known = enabled && follow(file, l, c);
+                if (auto seen = asSeen(file); known || seen != file) {
+                    out.append(frame.left(start), String::fromUTF8(seen.c_str()), ':', l, ':', c);
                     changed = true;
                     continue;
                 }
@@ -150,7 +152,7 @@ static String mapped(const String& stack)
 JSC_DEFINE_HOST_FUNCTION(mappedStack, (JSGlobalObject* globalObject, CallFrame* callFrame))
 {
     JSValue stack = callFrame->argument(0);
-    if (!enabled || maps().empty() || !stack.isString())
+    if ((!kShownOtherwise && (!enabled || maps().empty())) || !stack.isString())
         return JSValue::encode(stack);
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     String text = asString(stack)->value(globalObject);
@@ -210,7 +212,7 @@ private:
         bool had = !!error->getDirect(vm, names.stack); // from Error.captureStackTrace
         if (!(name ? error->materializeErrorInfoIfNeeded(vm, *name) : error->materializeErrorInfoIfNeeded(vm)))
             return false;
-        if (!enabled || maps().empty())
+        if (!kShownOtherwise && (!enabled || maps().empty()))
             return true;
         constexpr auto attributes = static_cast<unsigned>(PropertyAttribute::DontEnum);
         if (JSValue stack = error->getDirect(vm, names.stack); !had && stack && stack.isString()) {
@@ -223,8 +225,9 @@ private:
             auto text = String(asString(url)->tryGetValue()).utf8();
             std::string file(text.data(), text.length());
             unsigned l = line.asUInt32(), c = column.asUInt32();
-            if (follow(file, l, c)) {
-                error->putDirect(vm, names.sourceURL, jsString(vm, String::fromUTF8(file.c_str())), attributes);
+            bool known = enabled && follow(file, l, c);
+            if (auto seen = asSeen(file); known || seen != file) {
+                error->putDirect(vm, names.sourceURL, jsString(vm, String::fromUTF8(seen.c_str())), attributes);
                 error->putDirect(vm, names.line, jsNumber(l), attributes);
                 error->putDirect(vm, names.column, jsNumber(c), attributes);
             }

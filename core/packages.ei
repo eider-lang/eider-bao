@@ -9,6 +9,7 @@ import std.fs
 import std.path
 import json
 import bao_core.typescript
+import bao_core.system
 
 /// Who asks for a module: `require` or an import, for this program or for a browser.
 // `names` are more conditions, each ended by a NUL; with `only` there are no others but `default`.
@@ -111,7 +112,7 @@ fn main_of(d: json.Doc, dir: List[u8], want: Want) -> Option[List[u8]] uses fs {
     for name in bytes.split(sys.lit(if want.browser { "browser,module,main" } else { "main,module" }), 44) {
         match text_of(d, d.root, name) {
             Some(m) => {
-                let p = path.normalize(path.join(dir, m))
+                let p = path.normalize(path.join(dir, fs.from_native(m)))
                 if is_file(p) { return Some(p) }
                 match with_extension(p) {
                     Some(q) => { return Some(q) }
@@ -144,7 +145,7 @@ fn read_json(file: List[u8]) -> Result[Option[json.Doc], List[u8]] uses fs {
     }
     match json.parse(text) {
         Ok(d) => Ok(Some(d))
-        Err(e) => Err(say("", file, " is not valid: ", json.error_text(e)))
+        Err(e) => Err(say("", system.native(file), " is not valid: ", json.error_text(e)))
     }
 }
 
@@ -208,9 +209,9 @@ fn target_of(d: json.Doc, id: u32, star: List[u8], dir: List[u8], imports: bool,
         let full = replace_star(text, star)
         if !starts(text, "./") {
             if imports && !starts(text, "../") && !starts(text, "/") { return Ok(Package(full)) }
-            return Err(say("package.json of ", dir, " has a target outside the package: ", text))
+            return Err(say("package.json of ", system.native(dir), " has a target outside the package: ", text))
         }
-        if !stays_inside(full) { return Err(say("package.json of ", dir, " has a target outside the package: ", full)) }
+        if !stays_inside(full) { return Err(say("package.json of ", system.native(dir), " has a target outside the package: ", full)) }
         return Ok(File(path.normalize(path.join(dir, full))))
     }
     if kind == json.OBJECT {
@@ -296,7 +297,7 @@ fn exported(d: json.Doc, exports: u32, subpath: List[u8], dir: List[u8], want: W
                 None => Err(say("the package's exports name a file that does not exist: ", p, "", List.new()))
             }
         }
-        _ => Err(say("the package in ", dir, " does not export ", subpath))
+        _ => Err(say("the package in ", system.native(dir), " does not export ", subpath))
     }
 }
 
@@ -357,7 +358,7 @@ fn package(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs
         }
         return match file_at(path.join(dir, from(specifier, end + 1)), want) {
             Some(p) => Ok(p)
-            None => Err(say("the package in ", dir, " has no file for ", subpath))
+            None => Err(say("the package in ", system.native(dir), " has no file for ", subpath))
         }
     }
     Err(say("the package ", name, " is not installed", List.new()))
@@ -382,7 +383,7 @@ fn internal(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses f
                 }
                 None => {}
             }
-            Err(say("package.json of ", dir, " has no import ", specifier))
+            Err(say("package.json of ", system.native(dir), " has no import ", specifier))
         }
         None => Err(sys.lit("no package.json with imports"))
     }
@@ -440,7 +441,7 @@ fn read_config(file: List[u8]) -> Result[json.Doc, List[u8]] uses fs {
         Ok(text) => {
             match json.parse(plain_json(text)) {
                 Ok(d) => Ok(d)
-                Err(e) => Err(say("", file, " is not valid: ", json.error_text(e)))
+                Err(e) => Err(say("", system.native(file), " is not valid: ", json.error_text(e)))
             }
         }
         Err(e) => Err(e.message.bytes())
@@ -485,7 +486,7 @@ fn extended(d: json.Doc, file: List[u8]) -> List[List[u8]] uses fs {
 
 // A compiler option of tsconfig.json, or of the files it extends, as text.
 fn setting(file: List[u8], name: str, depth: u32) -> Result[Option[List[u8]], List[u8]] uses fs {
-    if depth > 16 { return Err(say("", file, " extends too many files", List.new())) }
+    if depth > 16 { return Err(say("", system.native(file), " extends too many files", List.new())) }
     let d = read_config(file)?
     if let Some(options) = json.field(d, d.root, "compilerOptions") {
         if let Some(v) = json.field(d, options, name) {
@@ -545,7 +546,7 @@ pub fn compiler_options(file: List[u8]) -> Result[Option[typescript.Options], Li
 
 // Looks `specifier` up in the `paths` of tsconfig.json, or of the files it extends.
 fn mapped(specifier: List[u8], file: List[u8], depth: u32, want: Want) -> Result[Option[List[u8]], List[u8]] uses fs {
-    if depth > 16 { return Err(say("", file, " extends too many files", List.new())) }
+    if depth > 16 { return Err(say("", system.native(file), " extends too many files", List.new())) }
     let d = read_config(file)?
     let dir = path.parent(file).unwrap()
     let mut base = dir.copy()

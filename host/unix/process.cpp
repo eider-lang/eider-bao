@@ -58,6 +58,7 @@ std::string workingDirectory()
 
 std::vector<std::string> givenArguments(int count, char** texts) { return { texts, texts + count }; }
 bool isAbsolute(std::string_view path) { return path.starts_with('/'); }
+const bool kShownOtherwise = false;
 std::string native(std::string path) { return path; }
 std::string slashed(std::string path) { return path; }
 std::string namespacedPath(const std::string& path) { return path; }

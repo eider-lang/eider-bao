@@ -473,6 +473,7 @@ int main(int argc, char** argv)
     }
     // Packages' commands ask for Node, and may give it options that mean nothing here.
     bool node = called == "node" || called.ends_with("/node");
+    called = bao::asSeen(std::move(called));
     if (arguments.size() == 2 && arguments[0] == "--write-bytecode")
         bao::finish(writeBytecode(arguments[1]));
     bool watch = false, eval = false, print = false, check = false, interactive = false, tests = false, bench = false;

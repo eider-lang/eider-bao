@@ -311,8 +311,8 @@ const dedent = (text) => {
 // Where the test file called.
 const callSite = () => {
   for (const line of new Error().stack.split('\n')) {
-    const found = /@((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(line);
-    if (found && !found[1].includes('/node_modules/')) return { file: found[1], line: Number(found[2]), column: Number(found[3]) };
+    const found = /@((?:[A-Za-z]:[/\\]|\/).*):(\d+):(\d+)$/.exec(line);
+    if (found && !/[/\\]node_modules[/\\]/.test(found[1])) return { file: process.platform === 'win32' ? found[1].replaceAll('\\', '/') : found[1], line: Number(found[2]), column: Number(found[3]) };
   }
   return null;
 };

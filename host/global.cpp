@@ -853,7 +853,7 @@ String placeOf(const SourceCode& code, const ParserError& error)
     String before = code.provider()->source().toString().left(std::max(0, error.token().m_startPosition.lineStartOffset));
     for (unsigned i = 0; i < before.length(); i++)
         line += before[i] == '\n';
-    return makeString(code.provider()->sourceURL(), ':', line, fromUTF8(columnAndText(code, error)));
+    return makeString(fromUTF8(asSeen(utf8(code.provider()->sourceURL()))), ':', line, fromUTF8(columnAndText(code, error)));
 }
 
 static EncodedJSValue commonJSFunction(JSGlobalObject* globalObject, const std::string& js, const std::string& path, const URL& url)
@@ -2129,7 +2129,9 @@ GlobalObject* createGlobalObject(VM& vm)
 static std::string syntaxErrorPlace(JSGlobalObject* globalObject, const String& file, int line)
 {
     std::string path = pathOf(file);
-    std::string place = path + ":" + std::to_string(line);
+    if (kShownOtherwise)
+        path = slashed(std::move(path));
+    std::string place = asSeen(path) + ":" + std::to_string(line);
     int kind = isAbsolute(path) ? eider_load_module(path.c_str(), 0) : Load::Unreadable;
     if (kind != Load::Module && kind != Load::Either)
         return place;
@@ -2157,11 +2159,11 @@ static std::string importLine(const std::string& path, const std::string& specif
                 continue;
             size_t line = text.rfind('\n', place) + 1;
             std::string shown = text.substr(line, text.find('\n', place) - line);
-            std::string where = path + ":" + std::to_string(1 + std::count(text.begin(), text.begin() + place, '\n')) + ":" + std::to_string(place - line + 1);
+            std::string where = asSeen(path) + ":" + std::to_string(1 + std::count(text.begin(), text.begin() + place, '\n')) + ":" + std::to_string(place - line + 1);
             return shown.size() > 200 ? where : where + "\n    " + shown + "\n    " + std::string(place - line, ' ') + "^";
         }
     }
-    return path;
+    return asSeen(path);
 }
 
 // Linking fails with an error that has no place. It has the module that failed, or one that
@@ -2201,7 +2203,7 @@ static std::string missingImport(JSGlobalObject* globalObject, ErrorInstance* er
         std::string why = type == AbstractModuleRecord::Resolution::Type::Ambiguous ? " exports it from more than one module" : " does not export it";
         if (from.starts_with("node:") && !builtinModule(from.substr(5)))
             why = " is not in bao yet";
-        return from + why + "\n" + importLine(pathOf(module->moduleKey().string()), utf8(specifier.string()), wanted);
+        return asSeen(from) + why + "\n" + importLine(pathOf(module->moduleKey().string()), utf8(specifier.string()), wanted);
     };
     for (size_t i = 0; i < modules.size(); i++) {
         auto* module = modules[i];

@@ -8,7 +8,7 @@
 > [!WARNING]
 > **Early: it runs small programs and services, but it is not ready for real work.** The
 > [open issues](https://github.com/eider-lang/eider-bao/issues) are the roadmap. Like Eider it is alpha, and it can change with each release.
-> It runs on Linux, and on Macs with Apple silicon.
+> It runs on Linux, on Macs with Apple silicon and, new, on Windows.
 
 - **TypeScript and JSX without a build step.** `bao main.ts` runs the file. Types are removed, not checked.
 - **One program for the whole job.** It runs code, installs npm packages, runs tests, bundles, and makes executables.
@@ -55,7 +55,7 @@ irm https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.ps1 | ie
 This puts `bao.exe` into `%USERPROFILE%\.bao\bin`, and says how to add that to your `PATH`.
 
 Or by hand: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-macos-aarch64.tar.gz`,
-`bao-linux-x86_64.tar.gz` and `bao-linux-aarch64.tar.gz`. Unpack one and put its `bao` where you like; it needs no other file.
+`bao-linux-x86_64.tar.gz`, `bao-linux-aarch64.tar.gz` and `bao-windows-x86_64.tar.gz`. Unpack one and put its `bao` where you like; it needs no other file.
 
 Later, `bao upgrade` replaces bao with the newest release, and `bao upgrade <version>` with a certain one, if you installed it with the
 script or by hand. It checks the download, and that the new version starts, before it replaces anything. With mise, use `mise upgrade`.

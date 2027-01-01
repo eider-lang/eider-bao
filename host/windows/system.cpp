@@ -192,6 +192,7 @@ std::string workingDirectory()
     return taken();
 }
 
+const bool kShownOtherwise = true;
 std::string native(std::string path)
 {
     std::replace(path.begin(), path.end(), '/', '\\');
