@@ -26,8 +26,10 @@ For:
 
 - **Macs with Apple silicon** (M1 or newer), with macOS 15 or newer. Intel Macs are not supported.
 - **Linux** on x86-64 or ARM (aarch64), with glibc 2.34 or newer: Debian 12, Ubuntu 22.04, Fedora 35, RHEL 9, and later ones.
+- **Windows** on x86-64: Windows 10 version 1903 or newer, or Server 2022 or newer (tested on Server 2022 and 2025). This is new, and some of Node is
+  missing there: see [Limits](#limits).
 
-With [mise](https://mise.jdx.dev):
+With [mise](https://mise.jdx.dev), on macOS and Linux:
 
 ```sh
 mise use -g github:eider-lang/eider-bao
@@ -35,7 +37,7 @@ mise use -g github:eider-lang/eider-bao
 
 mise offers a release about a day after it is published. For the latest one before that, add `--minimum-release-age 0s`.
 
-Or with the install script:
+Or with the install script, on macOS and Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.sh | sh
@@ -43,6 +45,14 @@ curl -fsSL https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.s
 
 This puts `bao` into `~/.bao/bin` and says how to add that to your `PATH`. `| sh -s -- --version 0.0.13` installs a certain version, and
 `--dir` another place. To remove bao, delete `~/.bao`, where it also keeps its cache of packages.
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/eider-lang/eider-bao/main/install.ps1 | iex
+```
+
+This puts `bao.exe` into `%USERPROFILE%\.bao\bin`, and says how to add that to your `PATH`.
 
 Or by hand: the [releases](https://github.com/eider-lang/eider-bao/releases/latest) have `bao-macos-aarch64.tar.gz`,
 `bao-linux-x86_64.tar.gz` and `bao-linux-aarch64.tar.gz`. Unpack one and put its `bao` where you like; it needs no other file.
@@ -114,8 +124,9 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 
 ## Limits
 
-- **Linux and macOS only.** On Linux it needs glibc, so Alpine and other systems with musl do not work. Intel Macs and Windows are not supported.
-- **On macOS**, the kernel does not enforce permissions; bao itself does.
+- **On Linux** it needs glibc, so Alpine and other systems with musl do not work. Intel Macs and Windows on ARM are not supported.
+- **On Windows**, `child_process.fork`, `node:cluster` and named pipes do not work yet.
+- **On macOS and Windows**, the kernel does not enforce permissions; bao itself does.
 - **Types are not checked**, only removed.
 - **Native addons** (`.node`) do not load.
 - **`bao build` has no CSS** yet.
