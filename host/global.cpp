@@ -1332,7 +1332,6 @@ JSC_DEFINE_HOST_FUNCTION(listenRaw, (JSGlobalObject* globalObject, CallFrame* ca
 }
 
 int64_t adoptDatagram(int fd);
-int64_t networkInterfaces(std::string& answer);
 
 // __bao_udp(call, socket, first, second, a, b): see core/datagram.ei. Bytes, or a number: minus the
 // system's error number if it is negative.
@@ -1351,13 +1350,11 @@ JSC_DEFINE_HOST_FUNCTION(udp, (JSGlobalObject* globalObject, CallFrame* callFram
         return { };
     }
     RETURN_IF_EXCEPTION(scope, { });
-    enum { Adopt = 14, Interfaces }; // the others are Eider's
+    constexpr int Adopt = 14; // the others are Eider's
     int call = static_cast<int>(number(0)), fd = static_cast<int>(number(1));
     int64_t n;
     if (call == Adopt)
         n = adoptDatagram(fd);
-    else if (call == Interfaces)
-        n = networkInterfaces(answer);
     else {
         state().op.first = std::move(texts[0]);
         state().op.second = std::move(texts[1]);

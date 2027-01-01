@@ -26,10 +26,9 @@ const networkInterfaces = () => {
   const all = {}, text = __bao_udp(15, 0);
   if (typeof text === 'number') return all;
   for (const line of new TextDecoder().decode(text).split('\n').slice(0, -1)) {
-    const [name, address, netmask, mac, internal, scope] = line.split(' '), six = address.includes(':');
-    // The ones at the start of the mask, over all of its bytes.
-    const bits = six ? netmask.split('::')[0].split(':').reduce((n, group) => n + (group ? Number.parseInt(group, 16).toString(2).replaceAll('0', '').length : 0), 0)
-      : netmask.split('.').reduce((n, part) => n + Number(part).toString(2).replaceAll('0', '').length, 0);
+    const [name, address, bits, mac, internal, scope] = line.split('\t'), six = address.includes(':');
+    const parts = Array.from({ length: six ? 8 : 4 }, (_, i) => { const size = six ? 16 : 8; return 2 ** size - 2 ** (size - Math.min(size, Math.max(0, bits - i * size))); });
+    const netmask = six ? parts.filter(Boolean).map((part) => part.toString(16)).join(':') + (bits > 112 ? '' : '::') : parts.join('.');
     (all[name] ??= []).push({ address, netmask, family: six ? 'IPv6' : 'IPv4', mac, internal: internal === '1', cidr: `${address}/${bits}`, ...(six && { scopeid: Number(scope) }) });
   }
   return all;

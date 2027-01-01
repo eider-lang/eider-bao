@@ -75,7 +75,6 @@ void breakConnection(int fd); // the other side hears of a reset, not of an end
 int familyOfSocket(int fd); // 4 or 6, 0 for another one, -1 if it is no socket
 int64_t adoptDatagram(int fd); // a socket from elsewhere: 4 or 6 if it is one for UDP, or minus the system's error number
 // One line for each address: name, address, netmask, MAC, 1 for one that only this machine has, scope.
-int64_t networkInterfaces(std::string& answer);
 
 // A descriptor that can be read from when another thread has said so, until it is cleared.
 int openWaker();

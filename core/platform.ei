@@ -1,8 +1,5 @@
 //! What core/linux, core/macos and core/windows answer.
 
-/// The numbers of the options of a UDP socket, for IPv4 and for IPv6
-pub type Multicast = { ttl: i32, hops: i32, loops: i32, interface: i32, join: i32, leave: i32, join_source: i32, leave_source: i32 }
-
 pub type System = {
     /// As npm's packages and process.platform name it
     name: str,
@@ -14,22 +11,10 @@ pub type System = {
     exe: str,
     /// The C library, as npm's packages name it
     libc: str,
-    ipv4: Multicast,
-    ipv6: Multicast,
-    /// The family of IPv6 addresses
-    family_ipv6: u8,
-    /// Whether an address begins with its length
-    counts_addresses: bool,
-    /// Whether the source comes before the interface in an ip_mreq_source
-    source_first: bool,
-    /// The number of bytes that a group_source_req has between its number and its addresses
-    gap: i32,
     /// Whether two UDP sockets that both want an address need REUSE_PORT for it
     shares_as_port: bool,
     /// How many operations on files and the like may run at a time; 0 for as many as there are
     most_jobs: usize,
-    /// What it says, less than 0, when it has ended the connection of a UDP socket
-    disconnected: i64,
     /// What is between the folders of PATH
     separator: u8,
     /// Whether it has /bin/sh

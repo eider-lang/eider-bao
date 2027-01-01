@@ -488,42 +488,6 @@ int waitForSockets(int poller, Happened* out, int most, int milliseconds)
     return n;
 }
 
-int64_t networkInterfaces(std::string& answer)
-{
-    ULONG size = 65536;
-    std::string room(size, '\0');
-    auto* first = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(room.data());
-    ULONG error;
-    while ((error = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, first, &size)) == ERROR_BUFFER_OVERFLOW) {
-        room.resize(size);
-        first = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(room.data());
-    }
-    if (error)
-        return error == ERROR_NO_DATA ? 0 : -EIO;
-    for (auto* one = first; one; one = one->Next) {
-        if (one->OperStatus != IfOperStatusUp)
-            continue;
-        char mac[18] = "00:00:00:00:00:00";
-        if (auto* at = one->PhysicalAddress; one->PhysicalAddressLength == 6)
-            snprintf(mac, sizeof mac, "%02x:%02x:%02x:%02x:%02x:%02x", at[0], at[1], at[2], at[3], at[4], at[5]);
-        std::string name = text(one->FriendlyName);
-        for (char& c : name)
-            c = c == ' ' ? '\1' : c; // js/node/os.js
-        for (auto* it = one->FirstUnicastAddress; it; it = it->Next) {
-            auto* at = it->Address.lpSockaddr;
-            bool six = at->sa_family == AF_INET6;
-            char shown[INET6_ADDRSTRLEN] = "", mask[INET6_ADDRSTRLEN] = "";
-            uint8_t bits[16] = { };
-            for (int i = 0; i < it->OnLinkPrefixLength && i < 128; i++)
-                bits[i / 8] |= static_cast<uint8_t>(128 >> i % 8);
-            inet_ntop(at->sa_family, six ? static_cast<void*>(&reinterpret_cast<sockaddr_in6*>(at)->sin6_addr) : &reinterpret_cast<sockaddr_in*>(at)->sin_addr, shown, sizeof shown);
-            inet_ntop(at->sa_family, bits, mask, sizeof mask);
-            answer += name + " " + shown + " " + mask + " " + mac + (one->IfType == IF_TYPE_SOFTWARE_LOOPBACK ? " 1 " : " 0 ") + std::to_string(six ? reinterpret_cast<sockaddr_in6*>(at)->sin6_scope_id : 0) + "\n";
-        }
-    }
-    return 0;
-}
-
 std::string readAll(const char* path);
 
 // ---- Files: core/windows/files.ei has the calls themselves
@@ -722,7 +686,6 @@ std::string systemAuthorities()
 
 extern "C" {
 int64_t ec_read_file(void);
-int32_t bao_errno() { return errno; }
 void bao_widen(int32_t) { }
 void bao_started(int32_t) { }
 uint32_t getuid() { return 0; }

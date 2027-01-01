@@ -14,12 +14,6 @@ namespace bao {
 
 constexpr clockid_t kClock = CLOCK_MONOTONIC; // the clock of Eider's time.mono_ns
 constexpr int kKeepIdle = TCP_KEEPIDLE;
-constexpr int kLink = AF_PACKET; // the family of a network card's own address
-inline const unsigned char* hardwareAddress(const sockaddr* a)
-{
-    auto* link = reinterpret_cast<const sockaddr_ll*>(a);
-    return link->sll_halen == 6 ? link->sll_addr : nullptr;
-}
 inline timespec changedAt(const struct stat& s) { return s.st_mtim; }
 inline auto blockOf(const struct statfs& f) { return f.f_frsize; }
 
