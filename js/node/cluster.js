@@ -3,7 +3,7 @@
 // from the same socket. The workers of Bao.serve listen on the port themselves, and the system
 // spreads the connections.
 const EventEmitter = require('events');
-const internal = globalThis.__bao_internal, { check } = internal;
+const internal = globalThis.__bao_internal, { check, system } = internal;
 const cluster = module.exports = new EventEmitter();
 const { env } = process;
 const isWorker = Object.hasOwn(env, 'NODE_UNIQUE_ID') && !!process.connected;
@@ -254,7 +254,7 @@ const setupPrimary = () => {
   };
   cluster.fork = (variables) => {
     cluster.setupPrimary();
-    port ??= new TextDecoder().decode(__bao_file(49, ''));
+    port ??= system.sharesPorts ? new TextDecoder().decode(__bao_file(49, '')) : '0';
     const id = ++ids, { exec, args, cwd, serialization, silent, windowsHide, execArgv, stdio, gid, uid } = cluster.settings;
     const child = require('child_process').fork(exec, args, { cwd, serialization, silent, windowsHide, execArgv, stdio, gid, uid, env: { ...env, ...variables, NODE_UNIQUE_ID: String(id), BAO_CLUSTER_PORT: port } });
     const worker = new Worker({ id, process: child });

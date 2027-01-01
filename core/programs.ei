@@ -83,7 +83,8 @@ fn close_all(all: List[i32]) uses io {
     for n in all { if n >= 0 { let _ = fd.close(n) } }
 }
 
-/// What `from` has: how many streams, each one ("pipe", "duplex", "ignore", "inherit" or a descriptor), 1 to detach,
+/// What `from` has: how many streams, each one ("pipe", "duplex", "ignore", "inherit" or a descriptor), `d` to detach and `v` to
+/// give a program of Windows its arguments as they are,
 /// the directory, the user and the group, or nothing for ours, the program, how many variables, the variables, and the
 /// arguments with the name that the program goes by first; an empty part ends it.
 fn start(from: Reader) -> Result[Started, ioerror.Error] uses io, fs, net, ffi {
@@ -111,7 +112,7 @@ fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Resul
         let mut end = -1
         if bytes.eq(kind, "inherit".bytes()) {
             // One that is open here stays open under its own number.
-            if i > 2 && system.here().gives_any && fd.info(i).is_ok() { o = o.with_fd(i, i) }
+            if i > 2 && fd.info(i).is_ok() { o = o.with_fd(i, i) }
             continue
         }
         if bytes.eq(kind, "pipe".bytes()) && i < 3 {
@@ -135,7 +136,6 @@ fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Resul
                 o = stream(o, i, child.Null)
                 continue
             }
-            if !system.here().gives_any { continue }
             end = fd.open("/dev/null".bytes(), fd.READ_WRITE, 0)?
             theirs.push(end)
         } else {
@@ -145,7 +145,10 @@ fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Resul
         }
         o = if i < 3 { stream(o, i, child.Fd(end)) } else { o.with_fd(i, end) }
     }
-    if from.next().len() > 0 { o = o.detached() }
+    for letter in from.next() {
+        if letter == 100 { o = o.detached() }
+        if letter == 118 && !system.here().sh { o = o.unquoted() }
+    }
     let directory = from.next()
     if directory.len() > 0 { o = o.with_cwd(directory) }
     o = as_user(o, from.next(), from.next())?
@@ -324,12 +327,6 @@ fn send(s: i32, data: List[u8], wait: bool, gift: i32) -> Result[i64, ioerror.Er
 /// nothing at all at the end.
 fn receive(s: i32) -> Result[List[u8], ioerror.Error] uses io, net {
     fd.set_nonblocking(s, true)?
-    if !system.here().gives_any {
-        return match net.try_recv(s, PIECE)? {
-            Some(b) => Ok(if b.len() == 0 { b } else { bytes.concat(List[0 as u8], b) })
-            None => Ok(List[0 as u8])
-        }
-    }
     let n = os.sock_recv_fds(s, PIECE)
     if n < 0 {
         if fd.would_block(n) { return Ok(List[0 as u8]) }

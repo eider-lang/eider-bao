@@ -26,6 +26,7 @@ try 'true true' -p 'const { execSync, spawnSync } = require("child_process"); pr
 try 'true index.js true' -p 'const at = fs.mkdtempSync(path.join(os.tmpdir(), "bao-")); fs.symlinkSync("real", at + "/before", "dir"); fs.symlinkSync(at + "/real", at + "/junction", "junction"); fs.mkdirSync(at + "/real"); fs.writeFileSync(at + "/real/index.js", ""); const all = `${fs.statSync(at + "/before").isDirectory()} ${fs.readdirSync(at + "/junction")} ${path.resolve(at, fs.readlinkSync(at + "/junction")).replace(/\\\\$/, "") === path.join(at, "real")}`; fs.rmSync(at, { recursive: true }); all'
 try 'rename new' -e 'const at = fs.mkdtempSync(path.join(os.tmpdir(), "bao-")), w = fs.watch(at, (kind, name) => { console.log(kind, name); w.close(); fs.rmSync(at, { recursive: true }); }); setTimeout(() => fs.writeFileSync(at + "/new", "1"), 200)'
 try held tests/windows/names.mjs
+try $'on 4\n{"back":{"text":"é\\n"}}\nhanded over\n1 2' tests/windows/programs.cjs
 # https, by each of the two ways in bao
 try '200 200' -e 'const https = require("https"), at = "https://registry.npmjs.org/is-number/latest"; const one = (await fetch(at)).status; https.get(at, (r) => { console.log(one, r.statusCode); r.destroy(); })'
 # package.json's scripts, and --watch

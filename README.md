@@ -128,7 +128,7 @@ Each part is described, with what is missing in it, in [docs/reference.md](docs/
 ## Limits
 
 - **On Linux** it needs glibc, so Alpine and other systems with musl do not work. Intel Macs and Windows on ARM are not supported.
-- **On Windows**, `child_process.fork`, `node:cluster` and named pipes do not work yet.
+- **On Windows**, named pipes do not work yet, and neither does `Bao.serve` in the workers of a cluster; `node:http` does.
 - **On macOS and Windows**, the kernel does not enforce permissions; bao itself does.
 - **Types are not checked** when a program runs, only removed; `bao check` checks them.
 - **Native addons** load if they use only Node-API, as most do. Those that use V8 or libuv themselves do not.

@@ -325,6 +325,7 @@ expose({
       const id = ++lastServer, host = hostname === 'localhost' ? '127.0.0.1' : String(hostname);
       const how = serveText(checked);
       let real;
+      if ((sharing || reusePort) && !unix && !system.sharesPorts) throw Object.assign(new Error('Bao.serve: programs cannot share a port on Windows; in a cluster, node:http can'), { code: 'ENOTSUP' });
       try { real = __bao_serve(id, (sharing || reusePort) && !unix ? `+${host}` : host, number, receive, how); } catch (error) {
         if (isRefusal(error)) throw error;
         throw Object.assign(new Error(`cannot listen on ${unix ?? `port ${number}`}: ${error.message}`), { code: codeOf(error.message) });

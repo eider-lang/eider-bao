@@ -8,7 +8,6 @@ pub fn system() -> platform.System {
         false, // shares_as_port
         0, // most_jobs
         58, true, // separator, sh
-        true, // gives_any
         true, // names_scopes
         110, 105 // timed_out, no_room
     )

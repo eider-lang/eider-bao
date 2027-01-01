@@ -58,18 +58,17 @@ const normalize = (file, args, options) => {
   checkName(argv0);
   if (given(windowsHide)) check.boolean(windowsHide, 'options.windowsHide');
   if (given(windowsVerbatimArguments)) check.boolean(windowsVerbatimArguments, 'options.windowsVerbatimArguments');
-  let more;
+  let verbatim = !!windowsVerbatimArguments;
   if (shell) {
     noNulls(shell, 'options.shell');
     if (args.length && !warned) {
       warned = true;
       process.emitWarning('Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.', 'DeprecationWarning', 'DEP0190');
     }
-    ({ file, args, env: more } = system.shell(args.length ? `${file} ${args.join(' ')}` : file, typeof shell === 'string' ? shell : undefined, options.env || process.env, cwd));
+    ({ file, args, verbatim = verbatim } = system.shell(args.length ? `${file} ${args.join(' ')}` : file, typeof shell === 'string' ? shell : undefined));
   }
   args.unshift(typeof argv0 === 'string' ? argv0 : file);
   let env = options.env || process.env;
-  if (more) env = { ...env, ...more };
   const envPairs = [], named = new Set(), kept = internal.permissionOptions?.(), has = /(^|\s)--(experimental-)?permission(-audit)?(\s|$)/;
   // A program that is started has the same permissions, if it does not get others.
   if (kept && !args.some((one) => has.test(one)) && !has.test(env.NODE_OPTIONS ?? '')) {
@@ -87,7 +86,7 @@ const normalize = (file, args, options) => {
     noNulls(value, `options.env['${name}']`);
     envPairs.push(`${name}=${value}`);
   }
-  return { __proto__: null, ...options, args, cwd, detached: !!detached, envPairs, file, windowsHide: !!windowsHide, windowsVerbatimArguments: !!windowsVerbatimArguments };
+  return { __proto__: null, ...options, args, cwd, detached: !!detached, envPairs, file, windowsHide: !!windowsHide, windowsVerbatimArguments: verbatim };
 };
 const listOf = (stdio, channel) => {
   if (stdio === 'ignore' || stdio === 'pipe' || stdio === 'overlapped') stdio = [stdio, stdio, stdio];
@@ -126,8 +125,8 @@ const streamsOf = (stdio, sync) => {
   });
   return { streams, ipc };
 };
-const describe = ({ file, args = [], cwd, envPairs = [], detached, uid, gid }, streams) =>
-  `${[streams.length, ...streams.map(({ kind }) => kind), detached ? '1' : '', cwd ?? '', uid ?? '', gid ?? '', file, envPairs.length, ...envPairs, ...(args.length ? args : [file])].join('\0')}\0`;
+const describe = ({ file, args = [], cwd, envPairs = [], detached, windowsVerbatimArguments, uid, gid }, streams) =>
+  `${[streams.length, ...streams.map(({ kind }) => kind), `${detached ? 'd' : ''}${windowsVerbatimArguments ? 'v' : ''}`, cwd ?? '', uid ?? '', gid ?? '', file, envPairs.length, ...envPairs, ...(args.length ? args : [file])].join('\0')}\0`;
 
 // ---- A program that runs
 const LENT = Symbol('lent'); // a stream that another program uses
