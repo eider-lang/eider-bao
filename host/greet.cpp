@@ -43,6 +43,43 @@ std::string libraryProblem(const char* otherwise)
     return reason ? reason : otherwise;
 }
 
+// The library's way to the socket. Its own takes the system's number of it, which Eider's is not on Windows.
+int socketOf(BIO* bio) { return static_cast<int>(reinterpret_cast<intptr_t>(BIO_get_data(bio))) - 1; }
+int readSocket(BIO* bio, char* out, int size)
+{
+    BIO_clear_retry_flags(bio);
+    int64_t n = bao::receiveSome(socketOf(bio), out, static_cast<size_t>(size));
+    if (n == bao::kLater)
+        BIO_set_retry_read(bio);
+    return n < 0 ? -1 : static_cast<int>(n);
+}
+int writeSocket(BIO* bio, const char* data, int size)
+{
+    BIO_clear_retry_flags(bio);
+    int64_t n = bao::sendSome(socketOf(bio), data, static_cast<size_t>(size));
+    if (n == bao::kLater)
+        BIO_set_retry_write(bio);
+    return n < 0 ? -1 : static_cast<int>(n);
+}
+long controlSocket(BIO*, int what, long, void*) { return what == BIO_CTRL_FLUSH; }
+bool useSocket(SSL* ssl, int socket)
+{
+    static BIO_METHOD* const way = [] {
+        auto* made = BIO_meth_new(BIO_TYPE_SOCKET, "Eider's socket");
+        BIO_meth_set_read(made, readSocket);
+        BIO_meth_set_write(made, writeSocket);
+        BIO_meth_set_ctrl(made, controlSocket);
+        return made;
+    }();
+    BIO* bio = BIO_new(way);
+    if (!bio)
+        return false;
+    BIO_set_data(bio, reinterpret_cast<void*>(static_cast<intptr_t>(socket) + 1));
+    BIO_set_init(bio, 1);
+    SSL_set_bio(ssl, bio, bio);
+    return true;
+}
+
 size_t addAuthorities(X509_STORE* to, std::string_view from)
 {
     auto bytes = reader(from);
@@ -192,7 +229,7 @@ Greeting* bao_greet_new(int32_t fd, const uint8_t* trust, uint64_t trustSize, co
         return g;
     bssl::UniquePtr<SSL> ssl(SSL_new(context));
     std::string host(text(name, nameSize));
-    if (!ssl || !SSL_set_fd(ssl.get(), fd)) {
+    if (!ssl || !useSocket(ssl.get(), fd)) {
         g->problem = libraryProblem("the library does not start");
         return g;
     }
