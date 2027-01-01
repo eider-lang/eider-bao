@@ -508,9 +508,6 @@ int64_t fileCall(int op, std::string& path, const std::string& data, std::string
     }
     return -ENOSYS;
 }
-int openNotifier() { errno = ENOSYS; return -1; }
-int watchFile(int, const char*) { errno = ENOSYS; return -1; }
-int unwatchFile(int, int) { errno = ENOSYS; return -1; }
 
 static std::string registry(const wchar_t* key, const wchar_t* name)
 {

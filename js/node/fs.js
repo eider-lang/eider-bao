@@ -995,7 +995,7 @@ const followAll = (root, single, recursive, ignored, tell) => {
       if (!name.length) { if (!prefix) tell(kind, Buffer.from(basename(root))); return; }
       const text = name.toString(), full = join(directory, text);
       if (!recursive && text.includes('/')) return;
-      tell(kind, prefix ? Buffer.concat([Buffer.from(prefix), name]) : name);
+      tell(kind, prefix ? Buffer.concat([Buffer.from(prefix), name]) : system.trees && text.includes('/') ? Buffer.from(system.native(text)) : name);
       if (recursive && !system.trees && mask & IS_DIRECTORY && mask & (CREATE | MOVED_TO) && !ignored(prefix + text)) enter(full, `${prefix}${text}/`, true);
       if (recursive && mask & IS_DIRECTORY && !(mask & (CREATE | MOVED_TO | ATTRIB | MODIFY))) for (const [key, leave] of ends) if (key.startsWith(`${prefix}${text}/`)) { ends.delete(key); if (!(mask & DELETE)) leave(); }
     });
