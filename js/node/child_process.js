@@ -75,7 +75,10 @@ const normalize = (file, args, options) => {
   if (kept && !args.some((one) => has.test(one)) && !has.test(env.NODE_OPTIONS ?? '')) {
     env = { ...env, NODE_OPTIONS: [env.NODE_OPTIONS, ...kept.map((one) => (/[\s"\\]/.test(one) ? `"${one.replace(/["\\]/g, '\\$&')}"` : one))].filter(Boolean).join(' ') };
   }
-  for (const name in env) { // also what it inherits
+  const names = [];
+  for (const name in env) names.push(name); // also what it inherits
+  if (system.variable) names.sort(); // of names that differ only in their letters the first counts, as with Node
+  for (const name of names) {
     const value = env[name];
     if (value === undefined) continue;
     if (system.variable) { const plain = name.toUpperCase(); if (named.has(plain)) continue; named.add(plain); }

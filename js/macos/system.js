@@ -14,6 +14,7 @@ const system = {
   shell: (command, given) => ({ file: given || '/bin/sh', args: ['-c', command] }),
   variable: undefined, // names of variables are as they are written
   home: 'HOME', temporary: () => (process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp').replace(/(?!^)\/$/, ''),
+  brokenPipe: 32,
   endOfLine: '\n', nowhere: '/dev/null', pieceSize: 65536, // how much a stream holds
   type: 'Darwin', trees: true, // watching a directory tells of all that is in it
   machines: { arm64: 'arm64' }, browser: () => 'MacIntel',

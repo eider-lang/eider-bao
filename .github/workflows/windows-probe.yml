@@ -16,7 +16,7 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN: '53067351390'
+      RUN: '53073741844'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: gh run download "$RUN" -n bao-windows -D build && BAO_NODE_TESTS="$(cygpath "$RUNNER_TEMP")/node-tests" tests/nodejs/run.sh --fetch
@@ -43,16 +43,18 @@ jobs:
           }, 5000).unref();
           setInterval(() => {}, 1e6).unref();
           J
-          for t in http2-pipe dns-setserver-when-querying child-process-stdio-big-write-end; do
+          for t in http2-pipe http2-server-shutdown-redundant worker-track-unmanaged-fds; do
             echo "::group::$t"; timeout -s KILL 9 "$bao" -r ./trace.cjs test/parallel/test-$t.js > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | head -60; echo "::endgroup::"
           done
-          for t in util-getcallsites-preparestacktrace runner-snapshot-file-tests bench-cli-lifecycle runner-entry-file; do
-            echo "::group::$t"; f=test/parallel/test-$t.js; [ -f $f ] || f=test/parallel/test-$t.mjs; timeout -s KILL 9 "$bao" $f > out-$t 2>&1 < /dev/null; echo "code $?"; cut -c1-260 out-$t | grep -v "✔" | head -70; echo "::endgroup::"
-          done
-          echo "::group::tool"; mkdir -p "$RUNNER_TEMP/p/tool/bin"; cd "$RUNNER_TEMP/p"
-          echo '{ "name": "tool", "version": "1.0.0", "bin": "bin/tool.js" }' > tool/package.json
-          printf '#!/usr/bin/env node\nconsole.log("tool", process.argv.slice(2).join("|"));\n' > tool/bin/tool.js
-          echo '{ "name": "tried", "dependencies": { "tool": "file:./tool" }, "scripts": { "tell": "tool x" } }' > package.json
-          timeout 30 "$bao" install; echo "code $?"; cmd //c "dir /a node_modules & dir /a node_modules\\.bin & type node_modules\\tool\\package.json"; cat bao.lock* package-lock.json 2>/dev/null | head -30
-          "$bao" -e 'for (const p of ["node_modules/tool", "node_modules/tool/bin/tool.js"]) { try { console.log(fs.readlinkSync(p)) } catch (e) { console.log(e.message) } try { console.log(fs.statSync(p).isDirectory(), fs.realpathSync(p)) } catch (e) { console.log(e.message) } }'
-          echo "::endgroup::"
+          echo "::group::names"; cd "$RUNNER_TEMP"
+          cat > names.cjs <<'J'
+          const fs = require('fs'), path = require('path'), cp = require('child_process'), at = path.join(require('os').tmpdir(), 'n-\u{20BB7}');
+          fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'package.json'), '{"scripts":{"u":"cd"}}'); fs.writeFileSync(path.join(at, 'c.js'), 'console.log(process.cwd(), process.argv.slice(2), process.env.X)');
+          console.log(fs.readdirSync(at));
+          const show = (name, r) => console.log(name, r.status, r.error?.message, JSON.stringify(String(r.stdout)), JSON.stringify(String(r.stderr)));
+          show('cwd', cp.spawnSync(process.execPath, ['c.js', '\u{20BB7}'], { cwd: at, env: { ...process.env, X: '\u{20BB7}' } }));
+          show('cmd', cp.spawnSync('cmd.exe', ['/c', 'cd'], { cwd: at }));
+          show('--run', cp.spawnSync(process.execPath, ['--run', 'u'], { cwd: at }));
+          show('run', cp.spawnSync(process.execPath, ['run', 'u'], { cwd: at }));
+          J
+          timeout 30 "$bao" names.cjs; echo "::endgroup::"

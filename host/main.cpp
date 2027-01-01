@@ -473,7 +473,7 @@ int main(int argc, char** argv)
             if (option.starts_with("--eval="))
                 code = option.substr(7);
             else if (at + 1 == arguments.size() || isNodeOption(arguments[at + 1]) || arguments[at + 1] == "-p" || arguments[at + 1] == "-e" || arguments[at + 1] == "-r") {
-                fprintf(stderr, "%s: %s requires an argument\n", called.c_str(), option.c_str());
+                fprintf(stderr, "%s: %s requires an argument\n", bao::native(called).c_str(), option.c_str());
                 return 9;
             }
             else
@@ -608,7 +608,7 @@ int main(int argc, char** argv)
             }
         }
         if (option.starts_with("--allow-net=") && !bao::isNetRule(option.substr(12))) {
-            fprintf(stderr, "%s: %s: not a host, address or range, with or without a port; give the option once for each\n", called.c_str(), option.c_str());
+            fprintf(stderr, "%s: %s: not a host, address or range, with or without a port; give the option once for each\n", bao::native(called).c_str(), option.c_str());
             return 9;
         }
         if ((option.starts_with("--allow-fs-") || option.starts_with("--allow-net=")) && !hasPermissionModel()) {
@@ -618,7 +618,7 @@ int main(int argc, char** argv)
     }
     for (auto& option : bao::nodeOptions)
         if (option == "--experimental-test-tag-filter=") {
-            fprintf(stderr, "%s: %s requires an argument\n", called.c_str(), option.c_str());
+            fprintf(stderr, "%s: %s requires an argument\n", bao::native(called).c_str(), option.c_str());
             return 9;
         }
     if (bench) {
