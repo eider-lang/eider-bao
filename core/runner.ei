@@ -327,6 +327,17 @@ fn look(file: List[u8]) -> List[u8] uses fs {
     }
 }
 
+/// Waits until a changed file is written to its end, as far as one can tell: editors empty it first, or write it in steps.
+fn settle(file: List[u8]) uses fs, clock {
+    let mut before = look(file)
+    for i in 0..15 {
+        time.sleep(time.millis(20))
+        let now = look(file)
+        if bytes.eq(now, before) && !bytes.ends_with(now, b(" 0")) { return }
+        before = now
+    }
+}
+
 /// Says that a file is loaded, or that one was looked for and is `missing`. What is in packages does not change by itself,
 /// and is much.
 pub fn loaded(file: List[u8], missing: bool, building: bool) uses io, fs {
@@ -395,7 +406,7 @@ pub fn watch(number: i32, building: bool, arguments: List[List[u8]]) uses io, fs
             }
             for (file, before) in seen {
                 if !bytes.eq(look(file), before) {
-                    time.sleep(time.millis(20)) // editors write in several steps
+                    settle(file)
                     changed = Some(file)
                     break
                 }
