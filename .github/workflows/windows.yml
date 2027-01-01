@@ -14,7 +14,7 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 env:
-  EIDER_VERSION: 0.12.7
+  EIDER_VERSION: 0.12.8
   MINGW: '20261215'
 jobs:
   engine: # on Linux, which is faster at it
