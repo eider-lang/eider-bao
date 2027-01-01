@@ -68,7 +68,7 @@ const time = (ms) => paint(2, `[${ms.toFixed(2)}ms]`);
 const explain = (error) => {
   if (!(error instanceof Error)) return `  ${paint(31, 'thrown')}: ${api.internals.format(error)}`;
   const own = String(error.stack ?? '').split('\n').filter((line) => !/@(?:bao:|node:)|^@?\[native code\]|native code\]$/.test(line) && line);
-  const place = own.map((line) => /@?(\/[^@]*):(\d+):(\d+)$/.exec(line)).find((found) => found && !found[1].includes('/node_modules/'));
+  const place = own.map((line) => /@?((?:[A-Za-z]:)?\/[^@]*):(\d+):(\d+)$/.exec(line)).find((found) => found && !found[1].includes('/node_modules/'));
   let out = '';
   if (place) {
     try {

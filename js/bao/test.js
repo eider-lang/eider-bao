@@ -311,7 +311,7 @@ const dedent = (text) => {
 // Where the test file called.
 const callSite = () => {
   for (const line of new Error().stack.split('\n')) {
-    const found = /@(\/.*):(\d+):(\d+)$/.exec(line);
+    const found = /@((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(line);
     if (found && !found[1].includes('/node_modules/')) return { file: found[1], line: Number(found[2]), column: Number(found[3]) };
   }
   return null;

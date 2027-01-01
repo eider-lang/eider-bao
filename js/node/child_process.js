@@ -187,7 +187,7 @@ class ChildProcess extends EventEmitter {
       this.on('newListener', (name) => { if (name === 'message') listening(); });
     }
     const wait = operation(FILE, WAIT, String(pid)), watch = this.#watch = operation.last();
-    this._handle = { pid, kill: (signal) => -__bao_kill(pid, signal), ref: () => __bao_hold(watch, true), unref: () => __bao_hold(watch, false), hasRef: () => true };
+    this._handle = { pid, kill: (signal) => -__bao_kill(pid, system.killing(signal)), ref: () => __bao_hold(watch, true), unref: () => __bao_hold(watch, false), hasRef: () => true };
     wait.then((text) => { const [code, signal] = decode(text).split(' ').map(Number); this.#ended(signal ? 0 : code, signal, 3); }, (error) => this.emit('error', error));
     return 0;
   }

@@ -14,6 +14,10 @@ const filled = (command, env) => {
 const system = {
   // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
   absolute: /^(?:[a-z]:)?[/\\]/i, native: (path) => path.replaceAll('/', '\\'),
+  // A file can only be read, or written too, by everyone; nothing tells programs from other files.
+  modeOf: (mode) => (typeof mode === 'bigint' ? mode & ~0o777n | (mode & 0o200n ? 0o666n : 0o444n) : mode & ~0o777 | (mode & 0o200 ? 0o666 : 0o444)),
+  // A process can only be ended, so that is what the other signals do, but for the one about a window's size.
+  killing: (signal) => (signal === 28 || [0, 2, 3, 15].includes(signal) ? signal : 9),
   // The program and its arguments that run a command, and variables that it needs. cmd.exe reads its command line in a way of its
   // own, so it gets the command in a variable, which it puts in place before it reads the line.
   shell(command, given, env) {

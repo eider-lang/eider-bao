@@ -58,7 +58,7 @@ const KIND = 0o170000, KINDS = { isFile: 0o100000, isDirectory: 0o040000, isSymb
 const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'], NS = Symbol('nanoseconds');
 const setOwn = (object, name, value) => { Object.defineProperty(object, name, { value, enumerable: true, writable: true, configurable: true }); return value; };
 class StatsBase {
-  static fill(stats, [dev, mode, nlink, uid, gid, rdev, blksize, ino, size, blocks]) { return Object.assign(stats, { dev, mode, nlink, uid, gid, rdev, blksize, ino, size, blocks }); }
+  static fill(stats, [dev, mode, nlink, uid, gid, rdev, blksize, ino, size, blocks]) { return Object.assign(stats, { dev, mode: system.modeOf(mode), nlink, uid, gid, rdev, blksize, ino, size, blocks }); }
 }
 for (const name of Object.keys(KINDS)) Object.defineProperty(StatsBase.prototype, name, { value() { return (Number(this.mode) & KIND) === KINDS[name]; }, writable: true, configurable: true });
 for (const name of TIMES) {

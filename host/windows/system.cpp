@@ -161,6 +161,13 @@ void prepareProcess()
     _set_fmode(0x8000); // no line ends of its own
     for (FILE* file : { stdin, stdout, stderr })
         _setmode(_fileno(file), 0x8000);
+    // The letter of a drive is a capital everywhere else, so that a file has one path only.
+    wchar_t folder[32768];
+    DWORD n = GetCurrentDirectoryW(32768, folder);
+    if (n > 1 && n < 32768 && folder[1] == L':' && folder[0] >= L'a' && folder[0] <= L'z') {
+        folder[0] -= L'a' - L'A';
+        SetCurrentDirectoryW(folder);
+    }
 }
 
 std::string workingDirectory()
@@ -247,6 +254,8 @@ void endWithParent() { }
 int becomeProgram(const std::string&, std::string, std::string) { return ENOSYS; } // no program becomes another one here
 int sendSignal(int process, int number)
 {
+    if (number == 28) // SIGWINCH ends no program, and a program can only be ended
+        return ENOSYS;
     int64_t n = ec_kill(process, number);
     return n < 0 ? static_cast<int>(-n) : 0;
 }

@@ -8,6 +8,8 @@ const OPENING = { O_CREAT: 512, O_EXCL: 2048, O_NOCTTY: 131072, O_TRUNC: 1024, O
 const system = {
   // Paths are written with / in all of bao: which ones are absolute, and how programs see them.
   absolute: /^\//, native: (path) => path,
+  modeOf: (mode) => mode, // of a file, as stat has it
+  killing: (signal) => signal, // what a child process is sent for it
   // The program and its arguments that run a command, and variables that it needs.
   shell: (command, given) => ({ file: given || '/bin/sh', args: ['-c', command] }),
   variable: undefined, // names of variables are as they are written

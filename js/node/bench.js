@@ -205,7 +205,7 @@ delete BenchContext.close; delete BenchContext.results;
 
 // Where a function of this module was called.
 const placeOf = () => {
-  for (const line of new Error().stack.split('\n')) { const found = /@?(?:file:\/\/)?(\/.*):(\d+):(\d+)$/.exec(line); if (found) return { file: found[1], line: Number(found[2]), column: Number(found[3]) }; }
+  for (const line of new Error().stack.split('\n')) { const found = /@?(?:file:\/\/(?:\/(?=[A-Za-z]:))?)?((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(line); if (found) return { file: found[1], line: Number(found[2]), column: Number(found[3]) }; }
   return { file: process.argv[1] ?? '', line: 1, column: 1 };
 };
 const readOptions = (given, isBench) => {

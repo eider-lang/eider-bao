@@ -834,6 +834,7 @@ const process = {
   sourceMapsEnabled: true, // errors always tell the place in the source
   setSourceMapsEnabled(value) { checks.boolean(value, 'val'); },
   execve(file, args = [], environment = process.env) {
+    if (process.platform === 'win32') throw checks.make(TypeError, 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM', 'The feature process.execve is unavailable on the current platform, which is being used to run Node.js');
     if (internal.worker) throw checks.make(TypeError, 'ERR_WORKER_UNSUPPORTED_OPERATION', 'Calling process.execve is not supported in workers');
     checks.string(file, 'execPath');
     checks.array(args, 'args');

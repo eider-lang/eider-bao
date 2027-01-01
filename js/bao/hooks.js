@@ -132,7 +132,7 @@ const importSource = (url, text) => { const found = require('bao:code').importAt
 const importPlace = (specifier, parent, json) => {
   const attributes = json ? { type: 'json' } : attributesIn.get(parent)?.get(specifier);
   if (parent === undefined && specifier.endsWith('/[eval].tsx')) return __bao_resolve_key(specifier);
-  if (parent === undefined && !specifier.includes(':')) specifier = pathToFileURL(specifier).href; // the program itself
+  if (parent === undefined && (system.absolute.test(specifier) || !specifier.includes(':'))) specifier = pathToFileURL(specifier).href; // the program itself
   const { url, format } = orNever(() => place(specifier, parent, conditionsNow(IMPORT), others?.resolve ?? usualPlace, attributes), { url: NEVER });
   if (format) formats.set(url, format); else formats.delete(url);
   if (url.startsWith('node:') || URL.canParse(url)) return url;

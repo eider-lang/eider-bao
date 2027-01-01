@@ -140,7 +140,7 @@ const WRAPPER = 61; // what is before a CommonJS file on its first line (kCommon
 const sourceOf = (caller) => {
   const at = {}, limit = Error.stackTraceLimit;
   try { Error.stackTraceLimit = 1; Error.captureStackTrace(at, caller); } finally { Error.stackTraceLimit = limit; }
-  const [, file, row, column] = /^(?:.*@)?(?:file:\/\/)?(\/.*):(\d+):(\d+)$/.exec(String(at.stack).split('\n')[0]) ?? [];
+  const [, file, row, column] = /^(?:.*@)?(?:file:\/\/(?:\/(?=[A-Za-z]:))?)?((?:[A-Za-z]:)?\/.*):(\d+):(\d+)$/.exec(String(at.stack).split('\n')[0]) ?? [];
   if (!file) return undefined;
   let line;
   try { line = require('fs').readFileSync(file, 'utf8').split('\n')[row - 1]; } catch { return undefined; }
