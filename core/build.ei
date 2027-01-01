@@ -28,7 +28,7 @@ const HELP: str = "usage: bao build <file>... [options]\n\nPuts each program in 
 
 // With `--json`, for Bao.build, the answer is on the standard output. There is none for files that somebody is writing: the
 // next build has it.
-fn fail_as(text: List[u8], report: bool) uses io, fs {
+fn fail_as(text: List[u8], report: bool) uses io, fs, clock {
     if report {
         if runner.outdated() { env.exit(1) }
         io.out(say(List[List[123 as u8], b("\"success\":false,\"outputs\":[],\"logs\":["), json.quote(text), List[93 as u8, 125, 10]]))

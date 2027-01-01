@@ -327,6 +327,14 @@ fn look(file: List[u8]) -> List[u8] uses fs {
     }
 }
 
+// Whether a file is empty, and that since a moment ago
+fn fresh(file: List[u8]) -> bool uses fs, clock {
+    match fs.stat(file) {
+        Ok(s) => s.size == 0 && time.wall_ns() - s.mtime_ns < 300000000
+        Err(_) => false
+    }
+}
+
 /// Waits until a changed file is written to its end, as far as one can tell: editors empty it first, or write it in steps.
 fn settle(file: List[u8]) uses fs, clock {
     let mut before = look(file)
@@ -359,7 +367,7 @@ pub fn loaded(file: List[u8], missing: bool, building: bool) uses io, fs {
 }
 
 /// Whether a file changed since this program loaded it, which `watch` sees too and starts the program again.
-pub fn outdated() -> bool uses io, fs {
+pub fn outdated() -> bool uses io, fs, clock {
     let list = match env.get(b(LIST)) {
         Some(f) => f
         None => { return false }
@@ -371,6 +379,8 @@ pub fn outdated() -> bool uses io, fs {
                 let file = bytes.slice(line, 0, split)
                 if seen.get(file).is_none() { // as `watch`, which goes by how it was at first
                     seen.insert(file, true)
+                    // One that was emptied just now gets its text in a moment.
+                    if fresh(file) { settle(file) }
                     if !bytes.eq(look(file), bytes.slice(line, split + 1, line.len())) { return true }
                 }
             }
