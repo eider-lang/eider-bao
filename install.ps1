@@ -62,14 +62,21 @@ function Install-Bao {
     $ErrorActionPreference = 'Stop'
     if ($code) { Fail "bao does not start on this system (code $code): $said" }
 
+    # A virus scanner can hold a file that is new or has just run for a while.
+    function Move-Soon($what, $to) {
+      for ($i = 0; ; $i++) {
+        try { Move-Item -LiteralPath $what $to; return } catch { if ($i -eq 50 -or -not (Test-Path -LiteralPath $what)) { throw } }
+        Start-Sleep -Milliseconds 200
+      }
+    }
     # The file of a bao that is running cannot be replaced or removed, but it can have another name until the next time.
     Get-ChildItem -LiteralPath $bin -Filter 'bao.exe.old.*' | Remove-Item -Force -ErrorAction SilentlyContinue
     $old = "$bao.old.$([guid]::NewGuid().ToString('n'))"; $had = Test-Path -LiteralPath $bao
-    if ($had) { Move-Item -LiteralPath $bao $old }
-    try { Move-Item -LiteralPath "$new\$name\bao.exe" $bao } catch { if ($had) { Move-Item -LiteralPath $old $bao }; throw }
+    if ($had) { Move-Soon $bao $old }
+    try { Move-Soon "$new\$name\bao.exe" $bao } catch { if ($had) { Move-Soon $old $bao }; throw }
     if ($had) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $doc) { Remove-Item -LiteralPath $doc -Recurse -Force }
-    Move-Item -LiteralPath "$new\$name" $doc
+    Move-Soon "$new\$name" $doc
     Write-Host "Installed bao $said as $bao"
   } finally {
     Remove-Item -LiteralPath $new -Recurse -Force -ErrorAction SilentlyContinue

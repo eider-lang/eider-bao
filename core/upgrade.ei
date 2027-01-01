@@ -106,13 +106,22 @@ fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Res
     if system.here().sh { return sources.done(fs.rename(new, own)) }
     // On Windows that file cannot be replaced or removed, but it can have another name.
     let old = say(List[own, b(OLD), bytes.from_i64(time.mono_ns())])
-    sources.done(fs.rename(own, old))?
-    let moved = sources.done(fs.rename(new, own))
-    if moved.is_err() { let back = fs.rename(old, own) }
+    soon(own, old)?
+    let moved = soon(new, own)
+    if moved.is_err() { let back = soon(old, own) }
     moved
 }
 
 const OLD: str = ".old."
+
+// A virus scanner can hold a file that is new or has just run for a while.
+fn soon(from: List[u8], to: List[u8]) -> Result[(), manifest.Failure] uses fs, clock {
+    for tries in 0..50 {
+        if fs.rename(from, to).is_ok() { return Ok(()) }
+        time.sleep_ms(200)
+    }
+    sources.done(fs.rename(from, to))
+}
 
 // Removes what earlier upgrades had to leave.
 fn clear(own: List[u8]) uses fs {
