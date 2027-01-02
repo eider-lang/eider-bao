@@ -2,7 +2,7 @@
 import { Worker, isMainThread, parentPort, workerData, threadId, threadName, MessageChannel, MessagePort, BroadcastChannel, receiveMessageOnPort, postMessageToThread, markAsUntransferable, markAsUncloneable, SHARE_ENV } from 'node:worker_threads';
 import { once } from 'node:events';
 import { open, readFile } from 'node:fs/promises';
-import { fstatSync, openSync } from 'node:fs';
+import { closeSync, fstatSync, open as openLater, openSync } from 'node:fs';
 import { inspect } from 'node:util';
 const jobs = {
   prints() { console.log('one'); process.stdout.write('two\n'); console.log('three'); console.error('wrong'); process.on('exit', () => console.log('last')); },
@@ -15,6 +15,7 @@ const jobs = {
   symbol() { throw Symbol.for('s'); },
   leaves() { process.on('exit', (code) => { console.log('exit', code, process.exitCode); process.exitCode = 0; }); throw new Error('ends with 0'); },
   opens() { parentPort.postMessage(openSync(process.execPath)); },
+  opening() { for (let i = 0; i < 200; i++) openLater(process.execPath, () => {}); parentPort.postMessage(1); setInterval(() => {}, 1000); },
   unsupported() { try { process.chdir('/'); } catch (error) { parentPort.postMessage([error.code, process.chdir.disabled, threadName]); } },
   adds() { parentPort.once('message', (module) => parentPort.postMessage(new WebAssembly.Instance(module).exports.add(20, 22))); },
 };
@@ -34,6 +35,7 @@ else {
   const d = start('deaf'); for (const to of [d.threadId, 12345, threadId]) await postMessageToThread(to, 1).catch((e) => console.log(e.code)); d.postMessage(0);
   for (const job of ['fails', 'symbol', 'leaves']) { const w = start(job), exit = new Promise((r) => { w.once('exit', r); }), error = await new Promise((r) => { w.once('error', r); }); console.log(job, typeof error === 'symbol' ? error === Symbol.for('s') : [error.name, error.message, error.code, error.list, error.run], await exit, w.threadId, w.threadName); }
   for (const trackUnmanagedFds of [true, false]) { const w = start('opens', { trackUnmanagedFds }), [[fd]] = await Promise.all([once(w, 'message'), once(w, 'exit')]); try { fstatSync(fd); console.log('still open'); } catch (error) { console.log(error.code); } }
+  { const w = start('opening'); await once(w, 'message'); await w.terminate(); await new Promise((r) => { setTimeout(r, 50); }); const fd = openSync(process.execPath); closeSync(fd); console.log('files of a stopped worker are closed', fd < 150); }
   console.log((await once(start('unsupported', { name: ' mine ' }), 'message'))[0]);
   const module = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 7, 1, 96, 2, 127, 127, 1, 127, 3, 2, 1, 0, 7, 7, 1, 3, 97, 100, 100, 0, 0, 10, 9, 1, 7, 0, 32, 0, 32, 1, 106, 11]));
   const w = start('adds'); w.postMessage(module); console.log((await once(w, 'message'))[0]);

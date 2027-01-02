@@ -17,6 +17,7 @@ exit 1 1
 leaves [ 'Error', 'ends with 0', undefined, undefined, undefined ] 0 -1 null
 EBADF
 still open
+files of a stopped worker are closed true
 [ 'ERR_WORKER_UNSUPPORTED_OPERATION', true, 'mine' ]
 42
 from a URL

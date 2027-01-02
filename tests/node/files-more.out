@@ -53,3 +53,4 @@ true
 SystemError ERR_FS_CP_EEXIST Target already exists: cp returned EEXIST (ROOT/copy already exists) ROOT/copy
 using three,two,one,4,5
 [ 'a.js', 'b.ts', 'deep' ]
+pipes 012345678

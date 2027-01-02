@@ -327,6 +327,30 @@ void bao_settle(int64_t id, bool ok, const uint8_t* p, uint64_t n)
     });
 }
 
+// Settles one of node:fs's operations that are done (host/work.cpp). False if there is none.
+bool bao_work_step()
+{
+    bao::Work work;
+    if (!bao::nextWork(work))
+        return false;
+    bool whole = work.operation == bao::kReadWhole || work.operation == 1;
+    // May keep the reader waiting, or the error is to be in the words of Eider's library: that does it, then.
+    if (whole && (work.result == 1 || (work.result < 0 && work.operation == 1))) {
+        state().ops.push_back({ .kind = bao::Op::File, .id = work.id, .number = work.operation, .first = std::move(work.path) });
+        return true;
+    }
+    auto settle = [&](bool ok, const std::string& with) { bao_settle(work.id, ok, reinterpret_cast<const uint8_t*>(with.data()), with.size()); };
+    if (work.result < 0)
+        settle(false, "errno " + std::to_string(-work.result));
+    else if (whole && work.result == 2)
+        settle(false, "too large " + work.answer);
+    else if (work.answer.empty() && !whole && work.operation != 22)
+        settle(true, std::to_string(work.result));
+    else
+        settle(true, work.answer);
+    return true;
+}
+
 void bao_request(int64_t id, int64_t server, const uint8_t* method, uint64_t methodLength, const uint8_t* target, uint64_t targetLength,
     const uint8_t* headers, uint64_t headersLength, const uint8_t* body, uint64_t bodyLength)
 {

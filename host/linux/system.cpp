@@ -125,15 +125,11 @@ int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
     struct statx s;
     if (statx(at, path ? path : "", flags | AT_NO_AUTOMOUNT, STATX_BASIC_STATS | STATX_BTIME, &s) < 0)
         return -errno;
-    answer.clear();
-    for (unsigned long long n : { static_cast<unsigned long long>(makedev(s.stx_dev_major, s.stx_dev_minor)), static_cast<unsigned long long>(s.stx_mode),
-             static_cast<unsigned long long>(s.stx_nlink), static_cast<unsigned long long>(s.stx_uid), static_cast<unsigned long long>(s.stx_gid),
-             static_cast<unsigned long long>(makedev(s.stx_rdev_major, s.stx_rdev_minor)), static_cast<unsigned long long>(s.stx_blksize),
-             static_cast<unsigned long long>(s.stx_ino), static_cast<unsigned long long>(s.stx_size), static_cast<unsigned long long>(s.stx_blocks) })
-        answer += std::to_string(n) + " ";
-    for (const statx_timestamp& t : { s.stx_atime, s.stx_mtime, s.stx_ctime, s.stx_mask & STATX_BTIME ? s.stx_btime : s.stx_ctime })
-        answer += std::to_string(static_cast<long long>(t.tv_sec)) + " " + std::to_string(t.tv_nsec) + " ";
-    answer.pop_back();
+    auto& born = s.stx_mask & STATX_BTIME ? s.stx_btime : s.stx_ctime;
+    const int64_t numbers[] = { static_cast<int64_t>(makedev(s.stx_dev_major, s.stx_dev_minor)), s.stx_mode, s.stx_nlink, s.stx_uid, s.stx_gid,
+        static_cast<int64_t>(makedev(s.stx_rdev_major, s.stx_rdev_minor)), s.stx_blksize, static_cast<int64_t>(s.stx_ino), static_cast<int64_t>(s.stx_size), static_cast<int64_t>(s.stx_blocks),
+        s.stx_atime.tv_sec, s.stx_atime.tv_nsec, s.stx_mtime.tv_sec, s.stx_mtime.tv_nsec, s.stx_ctime.tv_sec, s.stx_ctime.tv_nsec, born.tv_sec, born.tv_nsec };
+    answerNumbers(numbers, answer);
     return 0;
 }
 int syncData(int fd) { return fdatasync(fd); }

@@ -1242,6 +1242,10 @@ JSC_DEFINE_HOST_FUNCTION(operation, (JSGlobalObject* globalObject, CallFrame* ca
         return JSValue::encode(promise);
     }
     state().promises.try_emplace(id, vm, promise);
+    if (callFrame->argument(1).asInt32() == Op::File && bao::isFileNow(callFrame->argument(2).asAnyInt())) {
+        bao::startWork(id, callFrame->argument(2).asInt32(), std::move(first), std::move(second));
+        return JSValue::encode(promise);
+    }
     queue({ .kind = static_cast<Op::Kind>(callFrame->argument(1).asInt32()), .id = id, .number = callFrame->argument(2).asAnyInt(),
         .first = std::move(first), .second = std::move(second) });
     return JSValue::encode(promise);
@@ -1396,6 +1400,50 @@ JSC_DEFINE_HOST_FUNCTION(file, (JSGlobalObject* globalObject, CallFrame* callFra
         return { };
     }
     RELEASE_AND_RETURN(scope, JSValue::encode(bytesValue(globalObject, state().result)));
+}
+
+// __bao_file_now(operation, path, data, view, offset): as __bao_file, for node:fs: an answer that is a number is one here.
+// With a view, what is read from a descriptor goes there, and the answer is how much it was.
+JSC_DEFINE_HOST_FUNCTION(fileNow, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    constexpr int kReadPart = 22;
+    int op = callFrame->argument(0).asInt32();
+    bool whole = op == bao::kReadWhole;
+    if (!bao::isFileNow(op) || op == 1)
+        return file(globalObject, callFrame);
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    std::string path = bytesOf(globalObject, callFrame->argument(1));
+    RETURN_IF_EXCEPTION(scope, { });
+    std::string data = bytesOf(globalObject, callFrame->argument(2));
+    RETURN_IF_EXCEPTION(scope, { });
+    if (JSObject* error = refusedFile(globalObject, op, path, data)) {
+        throwException(globalObject, scope, error);
+        return { };
+    }
+    RETURN_IF_EXCEPTION(scope, { });
+    std::string answer;
+    int64_t n;
+    auto* view = op == kReadPart ? dynamicDowncast<JSArrayBufferView>(callFrame->argument(3)) : nullptr;
+    if (view) { // data: descriptor, length, position
+        char* at = nullptr;
+        int fd = static_cast<int>(strtol(data.c_str(), &at, 10));
+        size_t length = strtoull(at, &at, 10), offset = static_cast<size_t>(callFrame->argument(4).asAnyInt());
+        std::span<uint8_t> room { static_cast<uint8_t*>(view->vector()), view->byteLength() };
+        offset = std::min(offset, room.size());
+        n = bao::readAt(fd, room.data() + offset, std::min({ length, room.size() - offset, size_t { 1 } << 30 }), strtoll(at, nullptr, 10));
+    } else
+        n = bao::fileNow(op, path, data, answer);
+    if (whole && n == 1) { // may keep it waiting
+        scope.release();
+        return file(globalObject, callFrame);
+    }
+    if (n < 0 || (whole && n == 2)) {
+        throwException(globalObject, scope, createError(globalObject, fromUTF8(n < 0 ? "errno " + std::to_string(-n) : "too large " + answer)));
+        return { };
+    }
+    if (view || (answer.empty() && !whole && op != kReadPart))
+        return JSValue::encode(jsNumber(n));
+    RELEASE_AND_RETURN(scope, JSValue::encode(bytesValue(globalObject, answer)));
 }
 
 // __bao_crypto(head, arguments): does it now, and answers its result as bytes
@@ -2076,6 +2124,7 @@ void GlobalObject::finishCreation(VM& vm)
     add("__bao_udp"_s, udp, 6);
     add("__bao_abort"_s, abort, 1);
     add("__bao_file"_s, file, 3);
+    add("__bao_file_now"_s, fileNow, 5);
     add("__bao_url"_s, parseURL, 2);
     add("__bao_url_set"_s, setURL, 3);
     add("__bao_encode"_s, encode, 1);

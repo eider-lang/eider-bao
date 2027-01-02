@@ -615,6 +615,9 @@ static int64_t makeLink(const std::string& at, char kind, const std::string& to)
     return !error ? 0 : error == ERROR_PRIVILEGE_NOT_HELD ? -EPERM : -numberOf(error);
 }
 
+const bool kFilesHere = false;
+int64_t readAt(int, uint8_t*, size_t, int64_t) { return -ENOSYS; }
+
 // What core/windows/files.ei does not have, by the numbers of host/unix/files.cpp.
 int64_t fileCall(int op, std::string& path, const std::string& data, std::string& answer)
 {

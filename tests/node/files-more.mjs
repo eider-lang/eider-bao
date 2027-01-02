@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bao-more-')), at = (...names) => path.join(root, ...names);
 const say = (run) => { try { const value = run(); console.log(value); } catch (error) { console.log(error.name, error.code, error.message.replaceAll(root, 'ROOT')); } };
@@ -77,4 +78,13 @@ using directory = fs.opendirSync(at('src'));
 const names = [];
 for (let one = directory.readSync(); one; one = directory.readSync()) names.push(one.name);
 console.log(names.sort());
+// those that wait for a pipe do not hold up the others
+if (process.platform !== 'win32') {
+  const pipes = Array.from({ length: 9 }, (_, i) => at(`pipe${i}`));
+  execFileSync('mkfifo', pipes);
+  const reads = pipes.map((name) => fs.promises.open(name).then(async (pipe) => { const all = await pipe.readFile('utf8'); await pipe.close(); return all; }));
+  await fs.promises.stat(root);
+  await Promise.all(pipes.map((name, i) => fs.promises.writeFile(name, `${i}`)));
+  console.log('pipes', (await Promise.all(reads)).join(''));
+} else console.log('pipes 012345678');
 fs.rmSync(root, { recursive: true });

@@ -21,6 +21,7 @@ enum Call {
     Truncate, MkDir, RmDir, Unlink, FUTimes, FChmod, StatFS, FDataSync, LUTimes, MkDTemp, LChown, FChown,
     // 46 to 49, 58 and 59 are core/programs.ei
     ChDir = 50, CopyOver = 52, SocketPair, Priority, ListKinds = 56, MkSTemp,
+    ReadFile = 63,
     // 55 and 62 are host/files.cpp; 60 and 61 are core/lookup.ei
 };
 
@@ -109,6 +110,55 @@ static int copyOver(const char* from, const char* to, bool exclusive)
     return error;
 }
 
+const bool kFilesHere = true;
+int64_t readAt(int fd, uint8_t* out, size_t length, int64_t at)
+{
+    ssize_t n;
+    do n = at < 0 ? read(fd, out, length) : pread(fd, out, length, at);
+    while (n < 0 && errno == EINTR);
+    return result(n);
+}
+
+// The whole of a file. 1 if it is not a plain one, which may keep the reader waiting; 2 if it is larger than
+// `most` (if that is not 0), and the answer is its size then.
+static int64_t readFile(const char* path, int64_t most, std::string& answer)
+{
+    struct stat s;
+    if (stat(path, &s))
+        return -errno;
+    if (S_ISDIR(s.st_mode)) // the system lets it be opened
+        return -EISDIR;
+    if (!S_ISREG(s.st_mode))
+        return 1;
+    if (most && s.st_size > most) {
+        answer = std::to_string(s.st_size);
+        return 2;
+    }
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -errno;
+    // Files of /proc say that they are empty, and are read until their end.
+    size_t done = 0, room = s.st_size ? static_cast<size_t>(s.st_size) + 1 : 65536;
+    int error = 0;
+    for (bool more = true; more;) {
+        answer.resize_and_overwrite(room, [&](char* out, size_t) {
+            ssize_t n;
+            do n = read(fd, out + done, room - done);
+            while (n < 0 && errno == EINTR);
+            if (n < 0)
+                error = errno;
+            size_t got = n < 0 ? 0 : static_cast<size_t>(n);
+            more = got && (!s.st_size || done + got != static_cast<size_t>(s.st_size));
+            done += got;
+            return done;
+        });
+        if (room - done < 4096)
+            room *= 2;
+    }
+    close(fd);
+    return -error;
+}
+
 int64_t fileCall(int call, std::string& path, const std::string& data, std::string& answer)
 {
     auto described = [&](int at, const char* path, bool follow) { return describeFile(at, path, follow, answer); };
@@ -132,19 +182,19 @@ int64_t fileCall(int call, std::string& path, const std::string& data, std::stri
     switch (call) {
     case Open:
         return result(open(path.c_str(), static_cast<int>(number(0)) | O_CLOEXEC, static_cast<mode_t>(number(1))));
+    case ReadFile:
+        return readFile(path.c_str(), whole(0), answer);
     case Close:
         return result(close(fd));
     case Read: {
         size_t length = static_cast<size_t>(std::min(number(1), 1073741824.0));
         int64_t at = whole(2);
+        int64_t n = 0;
         answer.resize_and_overwrite(length, [&](char* out, size_t) -> size_t {
-            ssize_t n;
-            do n = at < 0 ? read(fd, out, length) : pread(fd, out, length, at);
-            while (n < 0 && errno == EINTR);
-            length = static_cast<size_t>(n);
+            n = readAt(fd, reinterpret_cast<uint8_t*>(out), length, at);
             return n < 0 ? 0 : static_cast<size_t>(n);
         });
-        return static_cast<ssize_t>(length) < 0 ? -errno : 0;
+        return std::min<int64_t>(n, 0);
     }
     case Write: {
         const char* where = strchr(path.c_str(), ' ');

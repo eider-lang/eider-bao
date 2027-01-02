@@ -65,6 +65,19 @@ struct Message {
 
 // What the host keeps between turns, for each thread that runs JavaScript: only that thread uses
 // it, but for the members at the end.
+// An operation of node:fs, and what came of it (host/work.cpp).
+struct Work {
+    int64_t id = 0;
+    int operation = 0;
+    int64_t result = 0;
+    std::string answer, path; // the path only of what reads a whole file
+};
+bool isFileNow(int64_t operation); // whether `fileNow` does it
+int64_t fileNow(int operation, std::string& path, const std::string& data, std::string& answer);
+void startWork(int64_t id, int operation, std::string&& path, std::string&& data);
+bool nextWork(Work&);
+void closeWork();
+
 struct State {
     JSC::VM* vm = nullptr;
     GlobalObject* global = nullptr;

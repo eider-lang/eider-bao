@@ -335,14 +335,10 @@ int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
     struct stat s;
     if (path ? fstatat(at, path, &s, follow ? 0 : AT_SYMLINK_NOFOLLOW) : fstat(at, &s))
         return -errno;
-    answer.clear();
-    for (unsigned long long n : { static_cast<unsigned long long>(s.st_dev), static_cast<unsigned long long>(s.st_mode), static_cast<unsigned long long>(s.st_nlink),
-             static_cast<unsigned long long>(s.st_uid), static_cast<unsigned long long>(s.st_gid), static_cast<unsigned long long>(s.st_rdev),
-             static_cast<unsigned long long>(s.st_blksize), static_cast<unsigned long long>(s.st_ino), static_cast<unsigned long long>(s.st_size), static_cast<unsigned long long>(s.st_blocks) })
-        answer += std::to_string(n) + " ";
-    for (const timespec& t : { s.st_atimespec, s.st_mtimespec, s.st_ctimespec, s.st_birthtimespec })
-        answer += std::to_string(static_cast<long long>(t.tv_sec)) + " " + std::to_string(t.tv_nsec) + " ";
-    answer.pop_back();
+    const int64_t numbers[] = { static_cast<int64_t>(s.st_dev), s.st_mode, s.st_nlink, s.st_uid, s.st_gid, static_cast<int64_t>(s.st_rdev),
+        s.st_blksize, static_cast<int64_t>(s.st_ino), s.st_size, s.st_blocks, s.st_atimespec.tv_sec, s.st_atimespec.tv_nsec,
+        s.st_mtimespec.tv_sec, s.st_mtimespec.tv_nsec, s.st_ctimespec.tv_sec, s.st_ctimespec.tv_nsec, s.st_birthtimespec.tv_sec, s.st_birthtimespec.tv_nsec };
+    answerNumbers(numbers, answer);
     return 0;
 }
 int syncData(int fd) { return fsync(fd); }

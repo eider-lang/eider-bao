@@ -110,6 +110,9 @@ void nameResolved(const char* name, const addrinfo* found);
 
 // Files. Below 0 is minus the system's error number.
 int64_t fileCall(int call, std::string& path, const std::string& data, std::string& answer); // for core/files.ei
+constexpr int kReadWhole = 15, kOpenFile = 20, kCloseFile = 21; // of them
+extern const bool kFilesHere; // `fileCall` does all that node:fs asks for, and nothing of it is in Eider
+int64_t readAt(int fd, uint8_t* out, size_t length, int64_t at); // `at` below 0: where the descriptor is
 int openNotifier(); // the system's messages about files, as a descriptor
 int watchFile(int notifier, const char* path);
 int unwatchFile(int notifier, int number);

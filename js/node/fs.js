@@ -39,7 +39,7 @@ const plainPath = (path, name = 'path') => {
   if (path.includes(typeof path === 'string' ? '\0' : 0)) throw check.invalidValue(name, path, 'must be a string, Uint8Array, or URL without null bytes');
   return path;
 };
-const text = (bytes) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true }), text = (bytes) => (typeof bytes === 'number' ? `${bytes}` : decoder.decode(bytes));
 const pathOf = (path, name) => { path = plainPath(path, name); return typeof path === 'string' ? path : text(path); };
 const optionsOf = (options, otherwise) => {
   if (options === undefined || options === null || typeof options === 'function') return otherwise;
@@ -55,18 +55,24 @@ const encoded = (name, encoding) => (!encoding || encoding === 'utf8' || encodin
 const aborted = (signal) => Object.assign(new Error('The operation was aborted', { cause: signal.reason }), { name: 'AbortError', code: 'ABORT_ERR' });
 
 const KIND = 0o170000, KINDS = { isFile: 0o100000, isDirectory: 0o040000, isSymbolicLink: 0o120000, isFIFO: 0o010000, isSocket: 0o140000, isCharacterDevice: 0o020000, isBlockDevice: 0o060000 };
-const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'], NS = Symbol('nanoseconds');
+const TIMES = ['atime', 'mtime', 'ctime', 'birthtime'];
+// What the system said of a file, kept with its Stats where no program sees it: their numbers cannot hold the nanoseconds.
+class Exact extends class { constructor(stats) { return stats; } } {
+  #words;
+  constructor(stats, words) { super(stats); this.#words = words; }
+  static time(stats, i) { return #words in stats ? BigInt(stats.#words[10 + 2 * i]) * 1000000000n + BigInt(stats.#words[11 + 2 * i]) : undefined; }
+}
 const setOwn = (object, name, value) => { Object.defineProperty(object, name, { value, enumerable: true, writable: true, configurable: true }); return value; };
 class StatsBase {
   static fill(stats, [dev, mode, nlink, uid, gid, rdev, blksize, ino, size, blocks]) { return Object.assign(stats, { dev, mode: system.modeOf(mode), nlink, uid, gid, rdev, blksize, ino, size, blocks }); }
 }
 for (const name of Object.keys(KINDS)) Object.defineProperty(StatsBase.prototype, name, { value() { return (Number(this.mode) & KIND) === KINDS[name]; }, writable: true, configurable: true });
-for (const name of TIMES) {
+for (const [i, name] of TIMES.entries()) {
   const lazy = (field, make) => Object.defineProperty(StatsBase.prototype, field, {
     get() { return setOwn(this, field, make(this)); }, set(value) { setOwn(this, field, value); }, enumerable: true, configurable: true,
   });
   lazy(name, (stats) => new Date(Math.round(Number(stats[`${name}Ms`]))));
-  lazy(`${name}Instant`, (stats) => new Temporal.Instant(stats[NS]?.[name] ?? stats[`${name}Ns`] ?? BigInt(Math.round(stats[`${name}Ms`])) * 1000000n));
+  lazy(`${name}Instant`, (stats) => new Temporal.Instant(Exact.time(stats, i) ?? stats[`${name}Ns`] ?? BigInt(Math.round(stats[`${name}Ms`])) * 1000000n));
 }
 const withTimes = (stats, times) => { // seconds and nanoseconds, in turn
   TIMES.forEach((name, i) => { stats[`${name}Ms`] = times[2 * i] * 1000 + times[2 * i + 1] / 1e6; });
@@ -80,19 +86,23 @@ function Stats(...values) {
 class BigIntStats extends StatsBase {}
 Object.setPrototypeOf(Stats.prototype, StatsBase.prototype);
 Object.setPrototypeOf(Stats, StatsBase);
-const statsOf = (line, big) => {
-  const words = line.split(' ');
+// What the system says is 18 whole numbers and then the same as doubles, or on Windows their text.
+const statsOf = (answer, big) => {
+  const words = process.platform === 'win32' ? text(answer).split(' ') : big ? new BigInt64Array(answer.buffer, answer.byteOffset, 18) : new Float64Array(answer.buffer, answer.byteOffset + 144, 18);
   if (!big) {
-    const values = words.map(Number), stats = withTimes(StatsBase.fill(Object.create(Stats.prototype), values), values.slice(10));
-    Object.defineProperty(stats, NS, { value: Object.fromEntries(TIMES.map((name, i) => [name, BigInt(words[10 + 2 * i]) * 1000000000n + BigInt(words[11 + 2 * i])])) });
-    return stats;
+    const stats = Object.create(Stats.prototype);
+    stats.dev = +words[0]; stats.mode = system.modeOf(+words[1]); stats.nlink = +words[2]; stats.uid = +words[3]; stats.gid = +words[4];
+    stats.rdev = +words[5]; stats.blksize = +words[6]; stats.ino = +words[7]; stats.size = +words[8]; stats.blocks = +words[9];
+    stats.atimeMs = words[10] * 1000 + words[11] / 1e6; stats.mtimeMs = words[12] * 1000 + words[13] / 1e6;
+    stats.ctimeMs = words[14] * 1000 + words[15] / 1e6; stats.birthtimeMs = words[16] * 1000 + words[17] / 1e6;
+    return new Exact(stats, words);
   }
-  const values = words.map(BigInt), stats = StatsBase.fill(new BigIntStats(), values), ns = TIMES.map((_, i) => values[10 + 2 * i] * 1000000000n + values[11 + 2 * i]);
+  const values = Array.from(words, (word, i) => (i < 10 ? BigInt.asUintN(64, BigInt(word)) : BigInt(word))), stats = StatsBase.fill(new BigIntStats(), values), ns = TIMES.map((_, i) => values[10 + 2 * i] * 1000000000n + values[11 + 2 * i]);
   TIMES.forEach((name, i) => { stats[`${name}Ms`] = ns[i] / 1000000n; });
   TIMES.forEach((name, i) => { stats[`${name}Ns`] = ns[i]; });
   return stats;
 };
-const NOTHING = Array(18).fill('0').join(' ');
+const NOTHING = process.platform === 'win32' ? fromText(Array(18).fill('0').join(' '), 'latin1') : new Uint8Array(288);
 // As core/files.ei has them.
 const ENTRY = { isFile: 1, isDirectory: 2, isSymbolicLink: 4, isFIFO: 5, isSocket: 6, isCharacterDevice: 7, isBlockDevice: 8 };
 const TYPE = Symbol('type');
@@ -119,7 +129,7 @@ const statWith = (name, op, named = '') => function* (path, options) {
   check.signal(signal, 'options.signal');
   if (signal) yield { signal };
   try {
-    const stats = statsOf(text(yield [op, name, path, named]), options?.bigint);
+    const stats = statsOf(yield [op, name, path, named], options?.bigint);
     if (signal) yield { signal };
     return stats;
   } catch (error) {
@@ -391,7 +401,8 @@ const functions = {
     if (!buffer.byteLength) throw check.invalidValue('buffer', buffer, 'is empty and cannot be written');
     if (length < 0) throw check.outOfRange('length', '>= 0', length);
     if (offset + length > buffer.byteLength) throw check.outOfRange('length', `<= ${buffer.byteLength - offset}`, length);
-    const bytes = yield [READ_FD, 'read', undefined, `${fd} ${length} ${position}`];
+    const bytes = yield [READ_FD, 'read', undefined, `${fd} ${length} ${position}`, buffer, offset];
+    if (typeof bytes === 'number') return { bytesRead: bytes, buffer }; // it is there already
     new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength).set(bytes, offset);
     return { bytesRead: bytes.length, buffer };
   },
@@ -438,7 +449,7 @@ const functions = {
     const signal = options?.signal;
     check.signal(signal, 'options.signal');
     if (signal) yield { signal };
-    const stats = statsOf(text(yield [FSTAT, 'fstat', undefined, String(fd)]), options?.bigint);
+    const stats = statsOf(yield [FSTAT, 'fstat', undefined, String(fd)], options?.bigint);
     if (signal) yield { signal };
     return stats;
   },
@@ -619,16 +630,14 @@ const now = (run) => (...args) => {
   while (!step.done) {
     if (step.value.signal) { step = steps.next(); continue; }
     if (!Array.isArray(step.value) && step.value.sync === undefined) throw check.make(TypeError, 'ERR_INVALID_RETURN_VALUE', 'Expected boolean to be returned from the "filter" function but got an instance of Promise.');
-    const [op, syscall, path, data] = Array.isArray(step.value) ? step.value : [];
+    const [op, syscall, path, data, into, at] = Array.isArray(step.value) ? step.value : [];
     let result, failed;
-    try { result = op ? __bao_file(op, path ?? '', data) : module.exports.fsyncSync(step.value.sync); } catch (error) { failed = op ? translate(error, syscall, path, destOf(op, data)) : error; }
+    try { result = op ? __bao_file_now(op, path ?? '', data, into, at) : module.exports.fsyncSync(step.value.sync); } catch (error) { failed = op ? translate(error, syscall, path, destOf(op, data)) : error; }
     step = failed ? steps.throw(failed) : steps.next(result);
   }
   return step.value;
 };
-const later = (run) => async (...args) => {
-  const steps = run(...args);
-  let step = steps.next();
+const drive = async (steps, step = steps.next()) => {
   while (!step.done) {
     const { signal, sync: fd } = step.value;
     if (signal) { step = signal.aborted ? steps.throw(aborted(signal)) : steps.next(); continue; }
@@ -647,6 +656,7 @@ const later = (run) => async (...args) => {
   }
   return step.value;
 };
+const later = (run) => async (...args) => drive(run(...args));
 // Those whose callback gets more than one value.
 const SPREAD = { __proto__: null, read: ['bytesRead', 'buffer'], write: ['bytesWritten', 'buffer'], readv: ['bytesRead', 'buffers'], writev: ['bytesWritten', 'buffers'] };
 const throwLate = (error) => { if (error) throw error; };
@@ -664,16 +674,7 @@ const withCallback = (run, name) => (...args) => {
   check.function(callback, name === 'opendir' ? 'callback' : 'cb');
   const { hooks } = globalThis.__bao_internal, spread = SPREAD[name];
   if (hooks) callback = hooks.wrap('FSREQCALLBACK', {}, callback, true);
-  const rest = function* () {
-    let step = first;
-    while (!step.done) {
-      let result, failed;
-      try { result = yield step.value; } catch (error) { failed = { error }; }
-      step = failed ? steps.throw(failed.error) : steps.next(result);
-    }
-    return step.value;
-  };
-  later(rest)().then((value) => process.nextTick(() => (spread ? callback(null, value[spread[0]], value[spread[1]]) : value === undefined ? callback(null) : callback(null, value))),
+  drive(steps, first).then((value) => process.nextTick(() => (spread ? callback(null, value[spread[0]], value[spread[1]]) : value === undefined ? callback(null) : callback(null, value))),
     (error) => process.nextTick(() => (spread ? callback(error, 0, args[1]) : callback(error))));
 };
 if (!OPENING.O_SYMLINK) delete functions.lchmod; // only macOS has modes of links

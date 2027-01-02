@@ -25,6 +25,15 @@ void processUsage(rusage&); // ru_maxrss is in units of 1024 bytes
 void quiet(int fd); // writing to a socket whose other side has gone is an error, and no signal
 
 int64_t describeFile(int at, const char* path, bool follow, std::string& answer); // see js/node/fs.js
+// Answers with the numbers that describe a file: as whole ones, and then as doubles.
+template<size_t n> void answerNumbers(const int64_t (&numbers)[n], std::string& answer)
+{
+    double same[n];
+    for (size_t i = 0; i < n; i++) // the first ten, as those of devices and files, have no sign
+        same[i] = i < 10 ? static_cast<double>(static_cast<uint64_t>(numbers[i])) : static_cast<double>(numbers[i]);
+    answer.assign(reinterpret_cast<const char*>(numbers), sizeof numbers);
+    answer.append(reinterpret_cast<const char*>(same), sizeof same);
+}
 int syncData(int fd);
 int cloneFile(int from, int to); // both share their blocks until one changes; not 0 if they cannot
 

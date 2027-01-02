@@ -96,6 +96,14 @@ private extern "c" fn bao_direct_len(which: i32) -> i64
 private extern "c" fn bao_direct_text(which: i32, inout out: List[u8])
 private extern "c" fn bao_direct_alone() -> bool
 
+// The work on files that the host does on threads of its own (host/work.cpp).
+private extern "c" fn bao_work_step() -> bool
+private extern "c" fn bao_work_left() -> i64
+private extern "c" fn bao_work_due() -> i64
+private extern "c" fn bao_work_asleep(wake: i32) -> bool
+private extern "c" fn bao_work_awake()
+private extern "c" fn bao_work_close()
+
 // Plain sockets that the loop reads and writes itself (host/streams.cpp). JavaScript talks to them directly.
 private extern "c" fn bao_stream_add(id: i64, socket: i32, greeting: List[u8]) -> bool
 private extern "c" fn bao_stream_is(id: i64) -> bool
@@ -216,6 +224,9 @@ private fn is_stream(id: i64) -> bool uses ffi { unsafe { bao_stream_is(id) } }
 private fn hold_stream(id: i64, held: bool) -> bool uses ffi { unsafe { bao_stream_hold(id, held) } }
 private fn streams_alive() -> bool uses ffi { unsafe { bao_stream_alive() } }
 private fn alone() -> bool uses ffi { unsafe { bao_direct_alone() } }
+private fn work_left() -> i64 uses ffi { unsafe { bao_work_left() } }
+private fn work_asleep(wake: i32) -> bool uses ffi { unsafe { bao_work_asleep(wake) } }
+private fn work_step() -> bool uses ffi { unsafe { bao_work_step() } }
 private fn engine_pending() -> bool uses ffi { unsafe { bao_engine_pending() } }
 
 /// The current operation's first or second text.
@@ -732,7 +743,7 @@ impl Loop {
     fn others(self) -> usize { self.lines.len() + self.listeners.len() - self.streams as usize }
 
     fn alive(self) -> bool uses ffi {
-        self.keeping > 0 || self.immediates.len() > self.lazy.len() || self.work.len() > self.idle.len() || self.later.len() > 0 || self.asked.len() > 0 || self.servers.len() > 0 || self.others() > self.loose.len() || self.streams > 0 && streams_alive() || engine_pending()
+        self.keeping > 0 || self.immediates.len() > self.lazy.len() || self.work.len() > self.idle.len() || self.later.len() > 0 || work_left() > 0 || self.asked.len() > 0 || self.servers.len() > 0 || self.others() > self.loose.len() || self.streams > 0 && streams_alive() || engine_pending()
     }
 
     // Signals do not keep the program alive.
@@ -813,6 +824,7 @@ fn live(id: i64) uses io, fs, net, clock, threads, ffi {
     let mut l = new()
     let ready = unsafe { bao_worker_begin(id) }
     if ready { go(inout l) }
+    unsafe { bao_work_close() }
     l.events.close() // first, as the next line wakes the task that watches the engine, to see this
     let code = unsafe { bao_worker_end() }
     unsafe { bao_direct_close() }
@@ -850,6 +862,13 @@ private fn go(inout l: Loop) uses io, fs, net, clock, threads, ffi {
             }
             l.collect()
             if failed() || l.immediates.len() > 0 { break }
+        }
+        if failed() { break }
+        for i in 0..EVENTS {
+            if l.immediates.len() > waiting_before || !work_step() { break }
+            busy = true
+            l.collect()
+            if failed() { break }
         }
         if failed() { break }
         if serves {
@@ -895,7 +914,12 @@ private fn go(inout l: Loop) uses io, fs, net, clock, threads, ffi {
         }
         if l.look_at > 0 && l.look_at < until { until = l.look_at }
         if direct_at < until { until = direct_at }
-        if serves {
+        let works = l.events.wake >= 0 && work_left() > 0
+        if works {
+            let again = unsafe { bao_work_due() }
+            if again < until { until = again }
+        }
+        if serves || works {
             let from = time.mono_ns()
             l.events.asleep.store(1, atomic.SeqCst)
             // One that was sent before that did not wake anyone.
@@ -906,7 +930,8 @@ private fn go(inout l: Loop) uses io, fs, net, clock, threads, ffi {
                     l.handle(e)
                 }
                 _ => {
-                    unsafe { bao_direct_wait(until) }
+                    if work_asleep(l.events.wake) { unsafe { bao_direct_wait(until) } }
+                    unsafe { bao_work_awake() }
                     l.events.asleep.store(0, atomic.SeqCst)
                     unsafe { bao_waited(time.mono_ns() - from) }
                 }

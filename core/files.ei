@@ -56,6 +56,7 @@ private const COPY: i32 = 10 // data: the new path
 private const REALPATH: i32 = 11
 private const SYMLINK: i32 = 12 // data: what it points to
 private const CHMOD: i32 = 13 // data: the mode, in decimal
+private const READ_FILE: i32 = 63 // of host/unix/files.cpp
 private const READ_WHOLE: i32 = 15 // as READ, for node:fs, which has a limit
 const HOLD: i32 = 62 // of host/files.cpp; path: 1 to hold and 0 to go on, data: a listening socket
 private const PART: i32 = 14 // data: where to start and how much to read, with a space between
@@ -71,6 +72,18 @@ fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.Erro
         let mut out = serve.zeros(size as usize)
         unsafe { bao_posix_take(inout out) }
         return Ok(out)
+    }
+    if (op == READ || op == READ_WHOLE) && sys.OS != "windows" {
+        let n = unsafe { bao_posix(READ_FILE, path, if op == READ { "0".bytes() } else { "2147483647".bytes() }) }
+        if n < 0 && op == READ_WHOLE { return Err(ioerror.new(ioerror.Other, "errno {-n}")) }
+        // For what went wrong the others get the words of Eider's library, below.
+        if n == 0 || n == 2 {
+            let size = unsafe { bao_posix_size() }
+            let mut out = serve.zeros(size as usize)
+            unsafe { bao_posix_take(inout out) }
+            if n == 2 { return Err(ioerror.new(ioerror.InvalidInput, "too large {sys.to_string(out)}")) }
+            return Ok(out)
+        }
     }
     if op == READ_WHOLE {
         let s = fs.stat(path)?

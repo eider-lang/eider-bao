@@ -18,6 +18,7 @@ symbols = [
     "bao_greet_new", "bao_greet_free", "bao_greet_shake", "bao_greet_read", "bao_greet_write", "bao_greet_ready", "bao_greet_end", "bao_greet_fact",
     "bao_direct_open", "bao_direct_close", "bao_direct_wake", "bao_direct_server", "bao_direct_add", "bao_direct_stop", "bao_direct_step",
     "bao_direct_due", "bao_direct_wait", "bao_direct_pass", "bao_direct_over", "bao_direct_kind", "bao_direct_tag", "bao_direct_len", "bao_direct_text",
+    "bao_work_step", "bao_work_left", "bao_work_due", "bao_work_asleep", "bao_work_awake", "bao_work_close",
     "bao_direct_alone", "bao_stream_add", "bao_stream_is", "bao_stream_kill", "bao_stream_gone", "bao_stream_hold", "bao_stream_alive",
 ]
 
