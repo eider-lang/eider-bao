@@ -341,6 +341,7 @@ int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
     answerNumbers(numbers, answer);
     return 0;
 }
+int64_t copyFolder(const char*, const char*, std::string&) { return -ENOSYS; } // the system makes a copy of a file in one call
 int syncData(int fd) { return fsync(fd); }
 // ---- Messages about files, made of FSEvents' in the form that Linux's inotify has, which node:fs reads. One
 // watch tells of a whole tree, with names from its root.

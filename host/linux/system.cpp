@@ -1,12 +1,15 @@
 #include "unix.h"
 
+#include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
 #include <fcntl.h>
 #include <gnu/libc-version.h>
 #include <linux/fs.h>
+#include <memory>
 #include <sched.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
@@ -131,6 +134,102 @@ int64_t describeFile(int at, const char* path, bool follow, std::string& answer)
         s.stx_atime.tv_sec, s.stx_atime.tv_nsec, s.stx_mtime.tv_sec, s.stx_mtime.tv_nsec, s.stx_ctime.tv_sec, s.stx_ctime.tv_nsec, born.tv_sec, born.tv_nsec };
     answerNumbers(numbers, answer);
     return 0;
+}
+
+// The bits that a new file of this program does not get.
+static mode_t maskOfFiles()
+{
+    static const mode_t mask = [] {
+        mode_t found = 0777;
+        if (FILE* file = fopen("/proc/self/status", "re")) {
+            char line[256];
+            while (fgets(line, sizeof line, file))
+                if (unsigned n; sscanf(line, "Umask: %o", &n) == 1)
+                    found = n;
+            fclose(file);
+        }
+        return found;
+    }();
+    return mask;
+}
+
+static int copyInto(int folder, const char* name, int in, char* room, size_t size)
+{
+    static std::atomic<bool> shares = true; // whether the file system lets two files have the same blocks
+    struct stat s;
+    if (fstat(in, &s))
+        return errno;
+    mode_t mode = s.st_mode & 0777;
+    int out = openat(folder, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
+    if (out < 0)
+        return errno;
+    int error = mode & maskOfFiles() && fchmod(out, mode) ? errno : 0;
+    bool done = false;
+    if (!error && s.st_size && shares) {
+        done = !cloneFile(in, out);
+        if (!done)
+            shares = false;
+    }
+    while (!error && !done) {
+        ssize_t n = read(in, room, size);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            error = errno;
+        for (ssize_t at = 0; at < n && !error;) {
+            ssize_t m = write(out, room + at, static_cast<size_t>(n - at));
+            if (m >= 0)
+                at += m;
+            else if (errno != EINTR)
+                error = errno;
+        }
+        done = n < static_cast<ssize_t>(size); // plain files only have less at their end
+    }
+    if (close(out) && !error && errno != EINTR)
+        error = errno;
+    return error;
+}
+
+int64_t copyFolder(const char* from, const char* to, std::string& answer)
+{
+    if (mkdir(to, 0777) && errno != EEXIST)
+        return -errno;
+    DIR* directory = opendir(from);
+    if (!directory)
+        return -errno;
+    int folder = open(to, O_RDONLY | O_DIRECTORY | O_CLOEXEC), error = folder < 0 ? errno : 0;
+    constexpr size_t size = 1 << 17;
+    auto room = std::make_unique_for_overwrite<char[]>(size);
+    while (!error) {
+        errno = 0;
+        dirent* entry = readdir(directory);
+        if (!entry) {
+            error = errno;
+            break;
+        }
+        const char* name = entry->d_name;
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            continue;
+        int type = entry->d_type;
+        struct stat s;
+        if (type == DT_UNKNOWN && !fstatat(dirfd(directory), name, &s, AT_SYMLINK_NOFOLLOW))
+            type = IFTODT(s.st_mode);
+        if (type == DT_DIR)
+            answer.append(name).push_back('\0');
+        if (type != DT_REG)
+            continue;
+        int in = openat(dirfd(directory), name, O_RDONLY | O_CLOEXEC);
+        if (in < 0) {
+            error = errno;
+            break;
+        }
+        error = copyInto(folder, name, in, room.get(), size);
+        close(in);
+    }
+    if (folder >= 0)
+        close(folder);
+    closedir(directory);
+    return -error;
 }
 int syncData(int fd) { return fdatasync(fd); }
 int openNotifier() { return inotify_init1(IN_CLOEXEC | IN_NONBLOCK); }

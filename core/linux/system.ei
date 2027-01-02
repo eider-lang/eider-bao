@@ -7,6 +7,7 @@ fn system() -> platform.System {
         "linux", "", "glibc", // release, exe, libc
         false, // shares_as_port
         0, // most_jobs
+        true, // copies_folders
         58, true, // separator, sh
         true, // names_scopes
         110, 105 // timed_out, no_room

@@ -21,7 +21,7 @@ enum Call {
     Truncate, MkDir, RmDir, Unlink, FUTimes, FChmod, StatFS, FDataSync, LUTimes, MkDTemp, LChown, FChown,
     // 46 to 49, 58 and 59 are core/programs.ei
     ChDir = 50, CopyOver = 52, SocketPair, Priority, ListKinds = 56, MkSTemp,
-    ReadFile = 63,
+    ReadFile = 63, CopyFolder,
     // 55 and 62 are host/files.cpp; 60 and 61 are core/lookup.ei
 };
 
@@ -184,6 +184,8 @@ int64_t fileCall(int call, std::string& path, const std::string& data, std::stri
         return result(open(path.c_str(), static_cast<int>(number(0)) | O_CLOEXEC, static_cast<mode_t>(number(1))));
     case ReadFile:
         return readFile(path.c_str(), whole(0), answer);
+    case CopyFolder: // data: the new folder
+        return copyFolder(path.c_str(), data.c_str(), answer);
     case Close:
         return result(close(fd));
     case Read: {

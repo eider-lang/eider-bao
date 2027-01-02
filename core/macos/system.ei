@@ -7,6 +7,7 @@ fn system() -> platform.System {
         "macos", "", "none", // release, exe, libc
         true, // shares_as_port
         256, // most_jobs: a task is a thread there, and the system allows some thousands
+        false, // copies_folders
         58, true, // separator, sh
         true, // names_scopes
         60, 55 // timed_out, no_room

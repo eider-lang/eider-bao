@@ -1097,11 +1097,15 @@ private fn write_modules(inout t: Tree, p: Project, store: sources.Store, produc
         }
     }
     // Everything is fetched before anything is changed.
-    let nodes = t.nodes
-    let packages = all(fresh, |i: usize| -> Result[(sources.Kept, List[u8]), manifest.Failure] {
-        let n = nodes[i]
-        if is_linked(n) || is_directory(n) { return Ok((sources.Loose(List.new()), List.new())) }
-        store.obtain(n.url, n.integrity)
+    // A task gets copies of what it uses, so none is given the whole tree.
+    let mut wants: List[(List[u8], List[u8])] = List.new()
+    for i in fresh {
+        let n = t.nodes[i]
+        wants.push(if is_linked(n) || is_directory(n) { (List.new(), List.new()) } else { (n.url, n.integrity) })
+    }
+    let packages = all(wants, |want: (List[u8], List[u8])| -> Result[(sources.Kept, List[u8]), manifest.Failure] {
+        if want.0.len() == 0 { return Ok((sources.Loose(List.new()), List.new())) }
+        store.obtain(want.0, want.1)
     })
     for k in 0..fresh.len() {
         let i = fresh[k]
@@ -1135,9 +1139,10 @@ private fn write_modules(inout t: Tree, p: Project, store: sources.Store, produc
         for k in order { if depth_of(fresh[k]) == depth { level.push(k) } }
         depth += 1
         left -= level.len()
-        let written = all(level, |k: usize| -> Result[(), manifest.Failure] {
-            let n = tree.nodes[fresh[k]]
-            let path = tree.path(fresh[k])
+        let mut places: List[(Node, List[u8], Result[(sources.Kept, List[u8]), manifest.Failure])] = List.new()
+        for k in level { places.push((tree.nodes[fresh[k]], tree.path(fresh[k]), packages[k])) }
+        let written = all(places, |item: (Node, List[u8], Result[(sources.Kept, List[u8]), manifest.Failure])| -> Result[(), manifest.Failure] {
+            let (n, path, kept) = item
             if is_linked(n) {
                 sources.done(fs.mkdir_all(fs.dirname(path)))?
                 let to = way(path, if n.dir.len() > 0 { n.dir } else { bytes.slice(n.url, 5, n.url.len()) })
@@ -1159,7 +1164,7 @@ private fn write_modules(inout t: Tree, p: Project, store: sources.Store, produc
                 }
                 _ => {}
             }
-            match packages[k] {
+            match kept {
                 Ok(x) => sources.place(x.0, path)
                 Err(e) => Err(e)
             }

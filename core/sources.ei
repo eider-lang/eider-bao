@@ -135,6 +135,32 @@ fn copy(from: List[u8], to: List[u8], project: bool) -> Result[(), manifest.Fail
     }
 }
 
+// A package of the cache in its place: each folder by a task of its own, as some packages have thousands of files.
+private fn copy_folders(from: List[u8], to: List[u8]) -> Result[(), manifest.Failure] uses fs, ffi, threads, io {
+    if !system.here().copies_folders { return copy(from, to, false) }
+    let inner = match files.run(files.COPY_FOLDER, from, to) {
+        Ok(names) => names
+        Err(e) => {
+            let number = bytes.parse_u64(after(e.message.bytes(), 6)).unwrap_or(5) as i64 // `errno 28`
+            return Err(ioerror.about("cannot copy", from, -number).message.bytes())
+        }
+    }
+    if inner.len() == 0 || inner[inner.len() - 1] != 0 { return Ok(()) } // no folders in it
+    let mut tasks: List[Task[Result[(), manifest.Failure]]] = List.new()
+    for name in bytes.split(inner, 0) {
+        if name.len() > 0 {
+            let (source, target) = (fs.join(from, name), fs.join(to, name))
+            tasks.push(spawn(|| -> Result[(), manifest.Failure] copy_folders(source, target)))
+        }
+    }
+    let mut all: Result[(), manifest.Failure] = Ok(())
+    for t in tasks {
+        let one = t.join()
+        if one.is_err() { all = one }
+    }
+    all
+}
+
 private fn copy_tree(from: List[u8], to: List[u8], project: bool) -> Result[bool, ioerror.Error] uses fs {
     fs.mkdir_all(to)?
     for e in fs.list_kinds(from)? {
@@ -147,11 +173,11 @@ private fn copy_tree(from: List[u8], to: List[u8], project: bool) -> Result[bool
 }
 
 /// Puts a package in its place.
-fn place(k: Kept, dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs, ffi {
+fn place(k: Kept, dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs, ffi, threads {
     match k {
         At(from) => {
             done(fs.mkdir_all(fs.dirname(dir)))?
-            copy(from, dir, false)
+            copy_folders(from, dir)
         }
         Loose(list) => write_files(list, dir)
     }

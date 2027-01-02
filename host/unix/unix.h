@@ -25,6 +25,9 @@ void processUsage(rusage&); // ru_maxrss is in units of 1024 bytes
 void quiet(int fd); // writing to a socket whose other side has gone is an error, and no signal
 
 int64_t describeFile(int at, const char* path, bool follow, std::string& answer); // see js/node/fs.js
+// Makes the folder `to` with copies of the files in `from`, none of which may be there already, and answers with the names
+// of the folders in `from`, each ended by a NUL. Links and the like stay behind. -ENOSYS where this is no faster than core/sources.ei.
+int64_t copyFolder(const char* from, const char* to, std::string& answer);
 // Answers with the numbers that describe a file: as whole ones, and then as doubles.
 template<size_t n> void answerNumbers(const int64_t (&numbers)[n], std::string& answer)
 {
