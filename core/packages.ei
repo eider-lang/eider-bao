@@ -6,6 +6,7 @@
 import core.sys
 import std.bytes
 import std.fs
+import std.ioerror
 import std.path
 import json
 import bao_core.typescript
@@ -41,7 +42,12 @@ private fn say(a: str, b: List[u8], c: str, d: List[u8]) -> List[u8] {
     out
 }
 
-private fn is_file(p: List[u8]) -> bool uses fs { fs.exists(p) && !fs.is_dir(p) }
+// Asked once, and not as fs.exists and fs.is_dir: a program's start is made of these.
+private fn is_file(p: List[u8]) -> bool uses fs {
+    sys.send_all(List[p])
+    let k = sys.kind(true)
+    k != 0 && k != 2
+}
 
 // Extensions, in the order they are tried. Where Node looks for a `.js` file it must not find a
 // `.mjs` one next to it; and packages may come with their sources, which are not to be run.
@@ -80,7 +86,7 @@ private fn typescript_source(p: List[u8]) -> Option[List[u8]] uses fs {
 }
 
 /// The file a path means: itself, with an extension added, or a directory's main file.
-fn file_at(p: List[u8], want: Want) -> Option[List[u8]] uses fs {
+fn file_at(p: List[u8], want: Want) -> Option[List[u8]] uses fs, ffi {
     let directory = ends(p, "/")
     if !directory && is_file(p) { return Some(p) }
     if !directory {
@@ -94,7 +100,8 @@ fn file_at(p: List[u8], want: Want) -> Option[List[u8]] uses fs {
         }
     }
     if !fs.is_dir(p) { return None }
-    match read_json(path.join(p, sys.lit("package.json"))) {
+    let p = if directory && p.len() > 1 { bytes.slice(p, 0, p.len() - 1) } else { p }
+    match noted(p) {
         Ok(Some(d)) => {
             match main_of(d, p, want) {
                 Some(q) => { return Some(q) }
@@ -108,7 +115,7 @@ fn file_at(p: List[u8], want: Want) -> Option[List[u8]] uses fs {
 
 // `module` is the ES module build of packages from before `exports`; Node does not know it, so it
 // counts only where there is no `main`.
-private fn main_of(d: json.Doc, dir: List[u8], want: Want) -> Option[List[u8]] uses fs {
+private fn main_of(d: json.Doc, dir: List[u8], want: Want) -> Option[List[u8]] uses fs, ffi {
     for name in bytes.split(sys.lit(if want.browser { "browser,module,main" } else { "main,module" }), 44) {
         match text_of(d, d.root, name) {
             Some(m) => {
@@ -274,7 +281,7 @@ private fn match_key(d: json.Doc, table: u32, name: List[u8], dir: List[u8], imp
 }
 
 // `subpath` is "." or starts with "./".
-private fn exported(d: json.Doc, exports: u32, subpath: List[u8], dir: List[u8], want: Want) -> Found uses fs {
+private fn exported(d: json.Doc, exports: u32, subpath: List[u8], dir: List[u8], want: Want) -> Found uses fs, ffi {
     let mut sugar = json.kind(d, exports) != json.OBJECT
     if !sugar {
         match json.key_at(d, exports, 0) {
@@ -316,7 +323,7 @@ private fn name_len(specifier: List[u8]) -> Option[usize] {
     if bad { None } else { Some(end) }
 }
 
-private fn package(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs {
+private fn package(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs, ffi {
     let end = match name_len(specifier) {
         Some(n) => n
         None => { return Err(sys.lit("not a valid package name")) }
@@ -325,7 +332,7 @@ private fn package(specifier: List[u8], referrer: List[u8], want: Want) -> Found
     let subpath = bytes.concat(sys.lit("."), from(specifier, end))
 
     // A package may import itself by name.
-    match scope_of(referrer)? {
+    match about(referrer)? {
         Some((dir, d)) => {
             let own = match text_of(d, d.root, sys.lit("name")) {
                 Some(n) => bytes.eq(n, name)
@@ -345,28 +352,45 @@ private fn package(specifier: List[u8], referrer: List[u8], want: Want) -> Found
         if ends(parent, "/node_modules") { continue }
         let dir = path.join(path.join(parent, sys.lit("node_modules")), name)
         if !fs.is_dir(dir) { continue }
-        match read_json(path.join(dir, sys.lit("package.json")))? {
-            Some(d) => {
-                match json.field(d, d.root, "exports") {
-                    Some(e) => {
-                        if !json.is_null(d, e) { return exported(d, e, subpath, dir, want) }
-                    }
-                    None => {}
-                }
-            }
-            None => {}
+        // Many of a program's packages use the same ones.
+        let note = bytes.concat(bytes.concat(sys.lit(if want.require { "led require " } else { "led import " }), want.names), bytes.concat(dir, subpath))
+        let plain = !want.browser && !want.only
+        let n = if plain { unsafe { bao_note_len(note) } } else { -1 }
+        if n >= 0 {
+            let mut known: List[u8] = List.filled(0, n as usize)
+            unsafe { bao_note_text(note, inout known) }
+            return Ok(known)
         }
-        return match file_at(path.join(dir, from(specifier, end + 1)), want) {
-            Some(p) => Ok(p)
-            None => Err(say("the package in ", system.native(dir), " has no file for ", subpath))
-        }
+        let found = inside(dir, subpath, want)?
+        if plain { unsafe { bao_note_put(note, found) } }
+        return Ok(found)
     }
     Err(say("the package ", name, " is not installed", List.new()))
 }
 
+// The file of a package's that `subpath`, which starts with a dot, means.
+private fn inside(dir: List[u8], subpath: List[u8], want: Want) -> Found uses fs, ffi {
+    match noted(dir)? {
+        Some(d) => {
+            match json.field(d, d.root, "exports") {
+                Some(e) => {
+                    if !json.is_null(d, e) { return exported(d, e, subpath, dir, want) }
+                }
+                None => {}
+            }
+        }
+        None => {}
+    }
+    // The package itself is a directory: no file with its name and an extension is looked for.
+    match file_at(if subpath.len() == 1 { bytes.concat(dir, sys.lit("/")) } else { path.join(dir, from(subpath, 2)) }, want) {
+        Some(p) => Ok(p)
+        None => Err(say("the package in ", system.native(dir), " has no file for ", subpath))
+    }
+}
+
 // `#name`, from the `imports` of the file's own package.
-private fn internal(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs {
-    match scope_of(referrer)? {
+private fn internal(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs, ffi {
+    match about(referrer)? {
         Some((dir, d)) => {
             match json.field(d, d.root, "imports") {
                 Some(table) => {
@@ -449,7 +473,7 @@ private fn read_config(file: List[u8]) -> Result[json.Doc, List[u8]] uses fs {
 }
 
 // The files that the tsconfig.json `d`, at `file`, extends. The first to say something counts.
-private fn extended(d: json.Doc, file: List[u8]) -> List[List[u8]] uses fs {
+private fn extended(d: json.Doc, file: List[u8]) -> List[List[u8]] uses fs, ffi {
     let mut names: List[List[u8]] = List.new()
     let mut out: List[List[u8]] = List.new()
     let e = match json.field(d, d.root, "extends") {
@@ -487,7 +511,7 @@ private fn extended(d: json.Doc, file: List[u8]) -> List[List[u8]] uses fs {
 }
 
 // A compiler option of tsconfig.json, or of the files it extends, as text.
-private fn setting(file: List[u8], name: str, depth: u32) -> Result[Option[List[u8]], List[u8]] uses fs {
+private fn setting(file: List[u8], name: str, depth: u32) -> Result[Option[List[u8]], List[u8]] uses fs, ffi {
     if depth > 16 { return Err(say("", system.native(file), " extends too many files", List.new())) }
     let d = read_config(file)?
     if let Some(options) = json.field(d, d.root, "compilerOptions") {
@@ -508,7 +532,7 @@ private fn setting(file: List[u8], name: str, depth: u32) -> Result[Option[List[
 }
 
 /// How to compile `file`, by its extension and tsconfig.json. None if it is JavaScript.
-fn compiler_options(file: List[u8]) -> Result[Option[typescript.Options], List[u8]] uses fs {
+fn compiler_options(file: List[u8]) -> Result[Option[typescript.Options], List[u8]] uses fs, ffi {
     let mut o = typescript.options()
     o.jsx = ends(file, ".tsx") || ends(file, ".jsx")
     o.ts = ends(file, ".ts") || ends(file, ".tsx") || ends(file, ".mts") || ends(file, ".cts")
@@ -547,7 +571,7 @@ fn compiler_options(file: List[u8]) -> Result[Option[typescript.Options], List[u
 }
 
 // Looks `specifier` up in the `paths` of tsconfig.json, or of the files it extends.
-private fn mapped(specifier: List[u8], file: List[u8], depth: u32, want: Want) -> Result[Option[List[u8]], List[u8]] uses fs {
+private fn mapped(specifier: List[u8], file: List[u8], depth: u32, want: Want) -> Result[Option[List[u8]], List[u8]] uses fs, ffi {
     if depth > 16 { return Err(say("", system.native(file), " extends too many files", List.new())) }
     let d = read_config(file)?
     let dir = path.parent(file).unwrap()
@@ -579,7 +603,7 @@ private fn mapped(specifier: List[u8], file: List[u8], depth: u32, want: Want) -
     Ok(None)
 }
 
-private fn map_path(d: json.Doc, table: u32, specifier: List[u8], base: List[u8], want: Want) -> Result[Option[List[u8]], List[u8]] uses fs {
+private fn map_path(d: json.Doc, table: u32, specifier: List[u8], base: List[u8], want: Want) -> Result[Option[List[u8]], List[u8]] uses fs, ffi {
     let mut best: Option[u32] = None
     let mut best_star = 0 as usize
     let mut exact = false
@@ -638,7 +662,7 @@ private fn config_of(referrer: List[u8]) -> Option[List[u8]] uses fs {
 }
 
 /// A specifier that is not a path, imported by the file `referrer`.
-fn resolve(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs {
+fn resolve(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs, ffi {
     if starts(specifier, "node:") { return Err(sys.lit("bao does not have this module yet")) }
     match config_of(referrer) {
         Some(file) => {
@@ -652,46 +676,85 @@ fn resolve(specifier: List[u8], referrer: List[u8], want: Want) -> Found uses fs
     if starts(specifier, "#") { internal(specifier, referrer, want) } else { package(specifier, referrer, want) }
 }
 
-/// `scope_of` with only what matters for each file of a package. It is asked for every module, and
-/// some packages have a package.json of 200 kB, so it is read once.
+/// `scope_of` with only what matters for finding and running files.
 fn about(file: List[u8]) -> Result[Option[(List[u8], json.Doc)], List[u8]] uses fs, ffi {
     for dir in parents(file) {
         if ends(dir, "/node_modules") { return Ok(None) }
-        let n = unsafe { bao_note_len(dir) }
-        if n >= 0 {
-            let mut text: List[u8] = List.filled(0, n as usize)
-            unsafe { bao_note_text(dir, inout text) }
-            return match json.parse(text) {
-                Ok(d) => Ok(Some((dir, d)))
-                Err(e) => Err(json.error_text(e))
-            }
-        }
-        let d = match read_json(path.join(dir, sys.lit("package.json")))? {
-            Some(d) => d
-            None => { continue }
-        }
-        let mut text = List[123 as u8]
-        if json.kind(d, d.root) == json.OBJECT {
-            for key in List["type", "browser", "sideEffects"] {
-                if let Some(v) = json.field(d, d.root, key) {
-                    if text.len() > 1 { text.push(44) }
-                    bytes.append(inout text, json.quote(sys.lit(key)))
-                    text.push(58)
-                    json.write_into(inout text, d, v)
-                }
-            }
-        }
-        text.push(125)
-        unsafe { bao_note_put(dir, text) }
-        return Ok(Some((dir, d)))
+        if let Some(d) = noted(dir)? { return Ok(Some((dir, d))) }
     }
     Ok(None)
 }
 
+// Of the package.json in `dir` what matters for that, or None if there is none. It is asked for every module, and
+// some packages have a package.json of 200 kB, so it is read once.
+private fn noted(dir: List[u8]) -> Result[Option[json.Doc], List[u8]] uses fs, ffi {
+    let n = unsafe { bao_note_len(dir) }
+    if n >= 0 {
+        let mut text: List[u8] = List.filled(0, n as usize)
+        unsafe { bao_note_text(dir, inout text) }
+        return match json.parse(text) {
+            Ok(d) => Ok(Some(d))
+            Err(e) => Err(json.error_text(e))
+        }
+    }
+    let d = match read_json(path.join(dir, sys.lit("package.json")))? {
+        Some(d) => d
+        None => { return Ok(None) }
+    }
+    let mut text = List[123 as u8]
+    if json.kind(d, d.root) == json.OBJECT {
+        for key in List["name", "type", "main", "module", "browser", "exports", "imports", "sideEffects"] {
+            if let Some(v) = json.field(d, d.root, key) {
+                if text.len() > 1 { text.push(44) }
+                bytes.append(inout text, json.quote(sys.lit(key)))
+                text.push(58)
+                json.write_into(inout text, d, v)
+            }
+        }
+    }
+    text.push(125)
+    unsafe { bao_note_put(dir, text) }
+    Ok(Some(d))
+}
+
+/// A file's path without symlinks. Those of its folder are followed once.
+fn real(p: List[u8]) -> Result[List[u8], ioerror.Error] uses fs, ffi {
+    // Elsewhere the answer also has the letters as the disk has them, so each file is asked for.
+    if sys.OS != "linux" { return fs.canonical(p) }
+    let slash = match bytes.rfind_byte(p, 47) {
+        Some(at) => at
+        None => { return fs.canonical(p) }
+    }
+    let name = from(p, slash + 1)
+    sys.send_all(List[p])
+    if slash == 0 || name.len() == 0 || sys.kind(false) != 1 { return fs.canonical(p) }
+    let dir = bytes.slice(p, 0, slash)
+    let note = bytes.concat(sys.lit("real "), dir)
+    let n = unsafe { bao_note_len(note) }
+    if n >= 0 {
+        let mut whole: List[u8] = List.filled(0, n as usize)
+        unsafe { bao_note_text(note, inout whole) }
+        return Ok(path.join(whole, name))
+    }
+    let whole = fs.canonical(dir)?
+    unsafe { bao_note_put(note, whole) }
+    Ok(path.join(whole, name))
+}
+
 /// What the package.json of the file's package says it is: `type`, or None.
 fn type_of(file: List[u8]) -> Result[Option[List[u8]], List[u8]] uses fs, ffi {
-    match about(file)? {
-        Some((_, d)) => Ok(text_of(d, d.root, sys.lit("type")))
-        None => Ok(None)
+    // The same for all files in a folder, so it is found once for each.
+    let note = bytes.concat(sys.lit("type "), path.parent(file).unwrap_or(List.new()))
+    let n = unsafe { bao_note_len(note) }
+    if n >= 0 {
+        let mut known: List[u8] = List.filled(0, n as usize)
+        unsafe { bao_note_text(note, inout known) }
+        return Ok(if n == 0 { None } else { Some(known) })
     }
+    let found = match about(file)? {
+        Some((_, d)) => text_of(d, d.root, sys.lit("type"))
+        None => None
+    }
+    unsafe { bao_note_put(note, found.unwrap_or(List.new())) }
+    Ok(found)
 }

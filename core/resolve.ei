@@ -20,14 +20,14 @@ fn done(code: i32, data: List[u8]) -> i32 uses ffi {
 
 /// `referrer` is the absolute path of the importing file, or "" for the entry module.
 /// The answer has no symlinks, so that a linked package is one module wherever it is used.
-fn resolve_path(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs {
-    match fs.canonical(find(specifier, referrer, want)?) {
+fn resolve_path(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs, ffi {
+    match packages.real(find(specifier, referrer, want)?) {
         Ok(p) => Ok(p)
         Err(e) => Err(e.message.bytes())
     }
 }
 
-private fn find(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs {
+private fn find(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs, ffi {
     let entry = referrer.len() == 0
     let above = bytes.starts_with(specifier, sys.lit("../")) || bytes.eq(specifier, sys.lit(".."))
     let relative = above || bytes.starts_with(specifier, sys.lit("./")) || bytes.eq(specifier, sys.lit("."))
@@ -98,7 +98,7 @@ private fn may_begin(text: List[u8], i: usize) -> bool {
 }
 
 /// A module's text and its JavaScript, which has the same lines and columns, for `bao build`.
-fn source(file: List[u8]) -> Result[(List[u8], List[u8]), List[u8]] uses fs {
+fn source(file: List[u8]) -> Result[(List[u8], List[u8]), List[u8]] uses fs, ffi {
     let text = match fs.read(file) {
         Ok(b) => b
         Err(e) => { return Err(e.message.bytes()) }
@@ -156,6 +156,24 @@ fn load_text(file: List[u8], text: List[u8], mocks: bool) -> i32 uses fs, ffi {
     }
 }
 
+// Whether a text has the words of an ES module, where they may be such; for some others the answer is true, too.
+private fn may_be_module(text: List[u8]) -> bool {
+    for word in ["import", "export", "await"] {
+        let mut from: usize = 0
+        while let Some(at) = bytes.find(text, word.bytes(), from) {
+            from = at + word.len()
+            if at > 0 && (bytes.is_ident(text[at - 1]) || text[at - 1] == 36 || text[at - 1] == 46) { continue }
+            if from >= text.len() { return false }
+            let next = text[from]
+            if bytes.is_ident(next) || next == 36 { continue }
+            if word == "await" || next == 46 || next >= 128 { return true }
+            // A statement: nothing but the end of another one is before it on its line.
+            if may_begin(text, at) { return true }
+        }
+    }
+    false
+}
+
 // The extension and the package's `type` say it. Where they do not, or where they say CommonJS
 // and the file has import or export statements, the file itself does.
 fn kind(file: List[u8], js: List[u8]) -> Result[i32, List[u8]] uses fs, ffi {
@@ -169,10 +187,12 @@ fn kind(file: List[u8], js: List[u8]) -> Result[i32, List[u8]] uses fs, ffi {
         }
         None => {}
     }
+    // Installed packages without a `type` are CommonJS. To read a large file to its end only for that takes long.
+    old = old || bytes.find(file, sys.lit("/node_modules/"), 0).is_some()
+    if old && !may_be_module(js) { return Ok(3) }
     let s = commonjs.scan_kind(js)
     if s.esm { return Ok(0) }
-    // Installed packages without a `type` are CommonJS.
-    if old || s.commonjs || bytes.find(file, sys.lit("/node_modules/"), 0).is_some() { return Ok(3) }
+    if old || s.commonjs { return Ok(3) }
     Ok(4)
 }
 

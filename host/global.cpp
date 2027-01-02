@@ -324,8 +324,21 @@ static bool findModule(const std::string& specifier, const std::string& referrer
     int flags = require + 2 * (referrer.empty() ? keepsMain : keepsLinks) + (conditions ? 12 : names.empty() ? 0 : 4);
     if (flags & 4)
         state().op.first = conditions ? *conditions : names;
-    if (!eider_resolve_module(specifier.c_str(), referrer.c_str(), flags))
+    // The engine asks several times for each import. What a file's import has led to once it leads to for good, as in Node.
+    static thread_local std::unordered_map<std::string, std::string> led;
+    std::string key;
+    if (!require && !referrer.empty()) {
+        key = std::to_string(flags) + state().op.first.substr(0, flags & 4 ? std::string::npos : 0) + '\0' + specifier + '\0' + referrer.substr(0, referrer.rfind('/') + 1);
+        if (auto found = led.find(key); found != led.end()) {
+            state().result = found->second;
+            return true;
+        }
+    }
+    if (!eider_resolve_module(specifier.c_str(), referrer.c_str(), flags)) {
+        if (!key.empty())
+            led.emplace(std::move(key), state().result);
         return true;
+    }
     if (!isNodeModule(name))
         return false;
     state().result = "node:" + name;
