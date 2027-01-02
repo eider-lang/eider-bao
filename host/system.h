@@ -35,6 +35,7 @@ extern const bool kShownOtherwise; // whether `native` changes anything
 inline std::string asSeen(std::string place) { return kShownOtherwise && place.size() > 2 && place[1] == ':' && place[2] == '/' ? native(std::move(place)) : place; }
 std::string namespacedPath(const std::string& path); // as path.toNamespacedPath of Node answers it
 std::string cleanPath(std::string_view path); // as plainPath, with the letters' case as given
+std::string pipePath(std::string_view path); // of a named pipe, the same for all its names; empty if it is none
 std::string plainPath(std::string_view path); // absolute, and the same for all names of a file but links
 std::vector<std::string> variables(); // "NAME=value"
 void forgetVariable(const char* name);

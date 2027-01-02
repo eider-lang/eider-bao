@@ -62,6 +62,7 @@ bool isAbsolute(std::string_view path) { return path.starts_with('/'); }
 const bool kShownOtherwise = false;
 std::string native(std::string path) { return path; }
 std::string slashed(std::string path) { return path; }
+std::string pipePath(std::string_view) { return ""; }
 std::string namespacedPath(const std::string& path) { return path; }
 
 // The absolute path without `.`, `..`, and slashes that are too many. Links stay: as in Node, one that is there

@@ -265,6 +265,17 @@ std::string plainPath(std::string_view path)
     return text(same);
 }
 
+std::string pipePath(std::string_view path)
+{
+    std::wstring name = wide(path);
+    std::replace(name.begin(), name.end(), L'/', L'\\');
+    if (name.size() < 9 || (!name.starts_with(L"\\\\.\\") && !name.starts_with(L"\\\\?\\")) || _wcsnicmp(name.c_str() + 4, L"pipe\\", 5) != 0)
+        return "";
+    std::wstring same(name.size(), L'\0');
+    LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, name.data(), static_cast<int>(name.size()), same.data(), static_cast<int>(same.size()), nullptr, nullptr, 0);
+    return "\\\\.\\PIPE\\" + text(same.substr(9));
+}
+
 bool isAbsolute(std::string_view path)
 {
     auto slash = [](char c) { return c == '/' || c == '\\'; };

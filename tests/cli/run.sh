@@ -117,7 +117,7 @@ const all = {
   name: () => fetch(`http://localhost:${port}/`), address: () => fetch(`http://127.0.0.1:${port}/`), port: () => fetch(`http://localhost:${port ^ 1}/`),
   redirect: () => fetch(`http://localhost:${port}/away`), own: () => fetch(`http://${hostname()}:${port}/`), 'own net': () => connect({ host: hostname(), port }), net: () => connect({ host: 'localhost', port }),
   socket: () => new Promise((ok, no) => { const socket = new WebSocket(`ws://localhost:${port}/`); socket.onopen = ok; socket.onerror = ({ error }) => no(error); }),
-  unix: () => connect({ path }), udp: () => new Promise((ok, no) => { const socket = dgram.createSocket('udp4').on('error', no); socket.send('x', port, '127.0.0.1', (error) => (error ? no(error) : ok())); }),
+  unix: () => connect({ path, port: 80 }), udp: () => new Promise((ok, no) => { const socket = dgram.createSocket('udp4').on('error', no); socket.send('x', port, '127.0.0.1', (error) => (error ? no(error) : ok())); }),
   serve: () => Bao.serve({ port: 0, fetch() {} }), has: () => permission.has('net', `localhost:${port}`) || Promise.reject({ code: 'ERR_ACCESS_DENIED' }),
 };
 const allowed = [];

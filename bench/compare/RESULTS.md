@@ -1,7 +1,7 @@
 # bao beside Node, Bun and Deno
 
-Measured on 2027-01-02 with `bench/compare/run.py`: bao 0.0.20, Node 26.15.1, Bun 1.5.0, Deno 2.9.10, each the newest stable
-version. Fedora 45 virtual machine with 8 vCPUs, which shares its computer with others. All get the same program and take turns;
+Measured on 2027-01-02 with `bench/compare/run.py`: bao, Node 26.15.1, Bun 1.5.0, Deno 2.9.10, each the newest stable
+version. Starting, work and installing are of the bao that becomes 0.0.21; serving and bundling are of 0.0.20. Fedora 45 virtual machine with 8 vCPUs, which shares its computer with others. All get the same program and take turns;
 the numbers are medians. They compare within a row, not with other machines.
 
 ## Starting
@@ -10,9 +10,9 @@ the numbers are medians. They compare within a row, not with other machines.
 
 | Start to end | bao | node | bun | deno |
 |---|---:|---:|---:|---:|
-| hello in JavaScript | 18.1 ms, 46 MB | 20.7 ms, 46 MB | 3.4 ms, 22 MB | 14.5 ms, 28 MB |
-| hello in TypeScript | 18.4 ms, 46 MB | 37.4 ms, 60 MB | 3.7 ms, 22 MB | 14.3 ms, 28 MB |
-| a program that imports express, zod and lodash | 127.4 ms, 69 MB | 103.4 ms, 80 MB | 52.9 ms, 49 MB | 82.6 ms, 65 MB |
+| hello in JavaScript | 18.7 ms, 46 MB | 21.5 ms, 46 MB | 3.6 ms, 20 MB | 14.8 ms, 28 MB |
+| hello in TypeScript | 19.7 ms, 47 MB | 41.9 ms, 60 MB | 3.6 ms, 20 MB | 15.2 ms, 28 MB |
+| a program that imports express, zod and lodash | 104.3 ms, 70 MB | 109.8 ms, 80 MB | 57.2 ms, 49 MB | 87.5 ms, 65 MB |
 
 ## Serving
 
@@ -39,17 +39,17 @@ With all CPUs bao's connections run on several of them, so it answers most and u
 
 | Work | bao | node | bun | deno |
 |---|---:|---:|---:|---:|
-| numbers (n-body) | 10.0 ms | 8.7 ms | 10.0 ms | 9.6 ms |
-| sort and group 50,000 objects | 1.9 ms | 2.4 ms | 1.8 ms | 2.2 ms |
-| regular expressions, 17 MB | 3.1 ms | 4.6 ms | 2.5 ms | 4.3 ms |
-| JSON.parse, 4 MB | 11.1 ms | 16.7 ms | 8.1 ms | 13.9 ms |
-| JSON.stringify, 4 MB | 6.4 ms | 8.1 ms | 3.7 ms | 9.4 ms |
-| SHA-256, 32 MB | 13.6 ms | 13.5 ms | 13.5 ms | 13.5 ms |
-| gzip, 4 MB | 33.1 ms | 30.8 ms | 6.6 ms | 24.7 ms |
-| gunzip, 4 MB | 6.0 ms | 3.2 ms | 0.9 ms | 3.0 ms |
-| readFileSync, 4 KB, 5,000 times | 37.5 ms | 20.4 ms | 16.5 ms | 24.7 ms |
-| readFile, 4 KB, 5,000 times | 48.3 ms | 7.9 ms | 5.3 ms | 58.7 ms |
-| start a program, 50 times | 29.3 ms | 156.9 ms | 19.2 ms | 31.5 ms |
+| numbers (n-body) | 10.0 ms | 8.9 ms | 10.6 ms | 9.8 ms |
+| sort and group 50,000 objects | 1.9 ms | 3.1 ms | 2.0 ms | 2.2 ms |
+| regular expressions, 17 MB | 3.1 ms | 4.8 ms | 2.6 ms | 4.4 ms |
+| JSON.parse, 4 MB | 12.1 ms | 17.8 ms | 9.9 ms | 13.9 ms |
+| JSON.stringify, 4 MB | 6.6 ms | 9.1 ms | 4.0 ms | 9.5 ms |
+| SHA-256, 32 MB | 14.3 ms | 14.5 ms | 14.7 ms | 13.5 ms |
+| gzip, 4 MB | 33.0 ms | 32.0 ms | 7.1 ms | 24.8 ms |
+| gunzip, 4 MB | 6.0 ms | 3.6 ms | 1.1 ms | 3.0 ms |
+| readFileSync, 4 KB, 5,000 times | 23.7 ms | 22.1 ms | 17.6 ms | 25.0 ms |
+| readFile, 4 KB, 5,000 times | 8.0 ms | 9.6 ms | 5.6 ms | 65.2 ms |
+| start a program, 50 times | 28.9 ms | 183.0 ms | 20.5 ms | 31.8 ms |
 
 ## Installing and bundling
 
@@ -57,8 +57,8 @@ The 76 packages of `tests/npm` and what they need: `node_modules` removed before
 
 | Installing | bao | npm | bun | deno |
 |---|---:|---:|---:|---:|
-| with what is cached, and a lock file | 469 ms | 4,030 ms | 31 ms | 114 ms |
-| the first time, once, from the network | 12,430 ms | 25,923 ms | 14,936 ms | 13,497 ms |
+| with what is cached, and a lock file | 106 ms | 4,797 ms | 34 ms | 115 ms |
+| the first time, once, from the network | 11,174 ms | 28,111 ms | 12,272 ms | 13,246 ms |
 
 9 runs of the whole command, and the size of the output. Each output was run and printed the same.
 
@@ -70,7 +70,7 @@ The 76 packages of `tests/npm` and what they need: `node_modules` removed before
 
 ## Where bao is behind most
 
-- `readFile`: 6 times Node's time. `readFileSync` and `gunzip` take nearly twice as long as Node's.
-- Installing what is cached: 15 times Bun's time.
-- Starting: 5 times Bun's time, and a program that imports packages starts later than with any of the others.
+- Starting: 5 times Bun's time. A program that imports packages takes nearly twice Bun's time.
+- `gzip` and `gunzip`: 5 times Bun's time. `gunzip` takes nearly twice Node's.
+- Installing what is cached: 3 times Bun's time. bao makes real copies, so a program that changes its `node_modules` changes no other's.
 - Memory of a server: about 1.6 to 3.3 times Bun's.

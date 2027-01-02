@@ -404,8 +404,12 @@ fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Tell, 
         while true {
             if !t.ready_to_read() {
                 if !half.is_cancelled() { let ready = half.wait_fd(t.fd, fd.READY_READ, time.never()) }
-                // A pipe cannot tell the other side that only one direction has ended, so what comes at once is the rest, as in Node.
-                if half.is_cancelled() && !left.is_cancelled() && !left.wait_fd(t.fd, fd.READY_READ, time.after_ms(50)).unwrap_or(false) { return Ok(List.new()) }
+                // A pipe cannot tell the other side that only one direction has ended. As in Node, what comes at once is the rest, and
+                // then the pipe is closed, whether the program has read that or not.
+                if half.is_cancelled() && !left.is_cancelled() && !left.wait_fd(t.fd, fd.READY_READ, time.after_ms(50)).unwrap_or(false) {
+                    l.more.close()
+                    return Ok(List.new())
+                }
                 if left.is_cancelled() { return Ok(List.new()) }
             }
             let got = gone.modify(|inout g: bool| -> Result[Option[List[u8]], ioerror.Error] {

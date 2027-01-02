@@ -232,7 +232,9 @@ std::optional<NetRule> netRuleOf(const std::string& text)
     NetRule rule { NetRule::Name, text, { } };
     if (text.starts_with("unix:") && isAbsolute(text.substr(5))) {
         rule.kind = NetRule::Unix;
-        rule.path = ruleOf(text.substr(5));
+        std::string path = text.substr(5), pipe = pipePath(path);
+        size_t star = pipe.find('*');
+        rule.path = pipe.empty() ? ruleOf(path) : Rule { pipe.substr(0, star), star != pipe.npos };
         return rule;
     }
     if (text.find("://") != text.npos)
@@ -303,7 +305,8 @@ bool netAllowed(const Target& target, How how)
         return false;
     if (isAbsolute(target.host)) {
         std::string path = target.host.find('\0') == target.host.npos ? target.host : "";
-        return !path.empty() && std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) { return rule.kind == NetRule::Unix && matches(rule.path, plainPath(path)); });
+        std::string pipe = pipePath(path), same = pipe.empty() ? plainPath(path) : pipe;
+        return !path.empty() && std::any_of(netRules.begin(), netRules.end(), [&](auto& rule) { return rule.kind == NetRule::Unix && matches(rule.path, same); });
     }
     if (auto address = target.host.empty() ? Address { } : addressOf(target.host))
         return addressAllowed(*address, target.port, how);
@@ -597,7 +600,7 @@ JSObject* refusedOperation(JSGlobalObject* globalObject, int kind, int64_t numbe
         std::string on = first.substr(0, end);
         if (kind == Op::Fetch || number < 0)
             on = first.substr(std::min(end + 1, first.size())), on.resize(std::min(on.find('\0'), on.size()));
-        else if (number)
+        else if (number && !isAbsolute(on)) // node:http gives a port with a path too
             on = shown({ on, static_cast<int>(number) });
         return check(globalObject, { Net, on });
     }
