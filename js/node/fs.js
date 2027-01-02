@@ -112,13 +112,14 @@ const direntOf = (path, stats) => new Dirent(basename(path), dirname(path), ENTR
 // It runs to its end at once for the synchronous form, and waits between them for the other.
 // What it yields besides: { signal } to stop there if it is aborted (not in the synchronous form),
 // { sync: fd } for fsync as the module has it, and an answer of the user's to wait for.
-const statWith = (name, op) => function* (path, options) {
+// `named`: 'given' if the error of a refusal names the path as it was given, and not the whole one.
+const statWith = (name, op, named = '') => function* (path, options) {
   path = pathOf(path);
   const signal = options?.signal;
   check.signal(signal, 'options.signal');
   if (signal) yield { signal };
   try {
-    const stats = statsOf(text(yield [op, name, path]), options?.bigint);
+    const stats = statsOf(text(yield [op, name, path, named]), options?.bigint);
     if (signal) yield { signal };
     return stats;
   } catch (error) {
@@ -187,12 +188,11 @@ function* realByHand(path, missing) {
   }
   return done;
 }
-// `native` is for realpath.native, whose errors name the whole path.
-const realpath = function* (path, options, native = '') {
+const realpath = function* (path, options, named) {
   const encoding = encodingOf(options);
   path = pathOf(path);
   let real;
-  try { real = text(yield [REALPATH, 'realpath', path, native]); } catch (error) {
+  try { real = text(yield [REALPATH, 'realpath', path, named]); } catch (error) {
     if (error.code !== 'ENOENT' || process.platform === 'win32') throw error;
     real = yield* realByHand(resolve(path), error);
   }
@@ -247,7 +247,7 @@ const functions = {
     yield* functions.writeFile(path, data, { ...options, flag: options.flag || 'a' });
   },
   stat: statOf,
-  lstat: lstatOf,
+  lstat: statWith('lstat', LSTAT, 'given'),
   *access(path, mode) { path = pathOf(path); yield [ACCESS, 'access', path, String(mode === undefined || mode === null ? 0 : check.int32(mode, 'mode', 0, 7))]; },
   *readdir(path, options) {
     options = optionsOf(options, {});
@@ -334,7 +334,7 @@ const functions = {
     options = copyOptions(options);
     yield* copyEntry(pathOf(from, 'src'), pathOf(to, 'dest'), options, true);
   },
-  *realpath(path, options) { return yield* realpath(path, options); },
+  *realpath(path, options) { return yield* realpath(path, options, 'given'); },
   *symlink(target, path, type) {
     check.oneOf(type, 'type', ['dir', 'file', 'junction', null, undefined]);
     target = pathOf(target, 'target');
@@ -701,7 +701,7 @@ callbacks.exists = (path, callback) => {
   check.function(callback, 'cb');
   try { callbacks.access(path, 0, (error) => callback(!error)); } catch { callback(false); }
 };
-const wholeRealpath = function* (path, options) { return yield* realpath(path, options, 'native'); };
+const wholeRealpath = function* (path, options) { return yield* realpath(path, options, ''); };
 callbacks.realpath.native = withCallback(wholeRealpath, 'realpath');
 sync.realpathSync.native = now(wholeRealpath);
 // They are taken away with everything in them.

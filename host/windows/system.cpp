@@ -211,9 +211,13 @@ static std::wstring fullPath(const std::wstring& path)
 }
 std::string namespacedPath(const std::string& path)
 {
-    std::wstring full = fullPath(wide(path));
+    std::wstring given = wide(path), full = fullPath(given);
     if (full.starts_with(L"\\\\?\\") || full.starts_with(L"\\\\.\\"))
         return path;
+    // Windows drops dots and spaces at the end of a name, which Node shows.
+    size_t end = given.find_last_not_of(L". ");
+    if (end != given.npos && given[end] != L'/' && given[end] != L'\\' && given[end] != L':' && !full.ends_with(given.substr(end + 1)))
+        full += given.substr(end + 1);
     return full.starts_with(L"\\\\") ? "\\\\?\\UNC\\" + text(full).substr(2) : full.empty() ? path : "\\\\?\\" + text(full);
 }
 
