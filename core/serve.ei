@@ -253,7 +253,7 @@ private fn response(q: http.Request, a: Answer, tell: sockets.Tell, settle: sock
 
 /// Listens on an address, so that `Bao.serve` can answer the real port at once: the socket times
 /// 65536 plus the port.
-fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net {
+fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net, clock {
     let a = match sockets.unix(host)? {
         Some(path) => path,
         None => net.parse(host, port)?,
@@ -270,10 +270,21 @@ fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net 
 
 /// As `net.listener`, but one that listens at all addresses of IPv6 takes those of IPv4 too, which Windows does not do by
 /// itself.
-private fn bound(s: i32, a: net.Addr) -> Result[i32, ioerror.Error] uses net {
+private fn bound(s: i32, a: net.Addr) -> Result[i32, ioerror.Error] uses net, clock {
     if a.family == net.IPV4 || a.family == net.IPV6 { net.set_option(s, net.REUSE_ADDR, 1)? }
     if a.family == net.IPV6 { net.set_option(s, net.V6_ONLY, 0)? }
-    net.bind(s, a)?
+    // The name of a named pipe is free a moment after the last connection is closed, which Windows does in the background.
+    let mut tries = if a.family == net.NAMED_PIPE { 20 } else { 0 }
+    while true {
+        match net.bind(s, a) {
+            Ok(_) => { break }
+            Err(e) => {
+                if tries == 0 || e.kind != ioerror.AddrInUse { return Err(e) }
+                tries -= 1
+                time.sleep_ms(5)
+            }
+        }
+    }
     net.listen(s, 128)?
     Ok(net.local_addr(s)?.port)
 }

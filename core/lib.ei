@@ -68,7 +68,7 @@ export fn crypto() -> i32 uses io, ffi {
 export fn transpile() -> i32 uses ffi { resolve.transpile(loop.text(0), loop.text(1)) }
 
 /// Listens on an address: the socket times 65536 plus the port, or -1 and why not.
-export fn listen(host: str, port: i32) -> i64 uses io, net, ffi {
+export fn listen(host: str, port: i32) -> i64 uses io, net, ffi, clock {
     // A host that starts with `+` shares the port with other programs that ask for the same, and one that starts with
     // `#` is a socket that is there already.
     let name = host.bytes()
