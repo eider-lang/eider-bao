@@ -73,4 +73,4 @@ The 76 packages of `tests/npm` and what they need: `node_modules` removed before
 - `readFile`: 6 times Node's time. `readFileSync` and `gunzip` take nearly twice as long as Node's.
 - Installing what is cached: 15 times Bun's time.
 - Starting: 5 times Bun's time, and a program that imports packages starts later than with any of the others.
-- Memory of a server: two to three times Bun's.
+- Memory of a server: about 1.6 to 3.3 times Bun's.
