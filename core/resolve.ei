@@ -29,8 +29,8 @@ fn resolve_path(specifier: List[u8], referrer: List[u8], want: packages.Want) ->
 
 private fn find(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs, ffi {
     let entry = referrer.len() == 0
-    let above = bytes.starts_with(specifier, sys.lit("../")) || bytes.eq(specifier, sys.lit(".."))
-    let relative = above || bytes.starts_with(specifier, sys.lit("./")) || bytes.eq(specifier, sys.lit("."))
+    let above = bytes.starts_with(specifier, "../".bytes()) || bytes.eq(specifier, "..".bytes())
+    let relative = above || bytes.starts_with(specifier, "./".bytes()) || bytes.eq(specifier, ".".bytes())
     if entry || relative || path.is_absolute(specifier) {
         let base = if entry {
             match fs.cwd() {
@@ -38,15 +38,15 @@ private fn find(specifier: List[u8], referrer: List[u8], want: packages.Want) ->
                 Err(e) => { return Err(e.message.bytes()) }
             }
         } else {
-            path.parent(referrer).unwrap_or(sys.lit("/"))
+            path.parent(referrer).unwrap_or("/".bytes())
         }
         let full = path.normalize(if path.is_absolute(specifier) { specifier } else { path.join(base, specifier) })
         // What ends like this is a directory, also where a file has its name.
-        let mut directory = bytes.eq(specifier, sys.lit(".")) || bytes.eq(specifier, sys.lit(".."))
-        for end in List["/", "/.", "/.."] { directory = directory || bytes.ends_with(specifier, sys.lit(end)) }
-        match packages.file_at(if directory && !bytes.ends_with(full, sys.lit("/")) { bytes.concat(full, sys.lit("/")) } else { full }, want) {
+        let mut directory = bytes.eq(specifier, ".".bytes()) || bytes.eq(specifier, "..".bytes())
+        for end in List["/", "/.", "/.."] { directory = directory || bytes.ends_with(specifier, end.bytes()) }
+        match packages.file_at(if directory && !bytes.ends_with(full, "/".bytes()) { bytes.concat(full, "/".bytes()) } else { full }, want) {
             Some(p) => Ok(p)
-            None => Err(sys.lit("no such file"))
+            None => Err("no such file".bytes())
         }
     } else {
         packages.resolve(specifier, referrer, want)
@@ -65,7 +65,7 @@ fn resolve(specifier: List[u8], referrer: List[u8], want: packages.Want, links: 
 // Whether JavaScript may have a `using` declaration, which the engine does not know yet. Some more
 // files than those that have one are compiled, which changes nothing in them but takes time.
 private fn may_use(text: List[u8]) -> bool {
-    let word = sys.lit("using ")
+    let word = "using ".bytes()
     let mut at: usize = 0
     while true {
         let i = match bytes.find(text, word, at) {
@@ -93,7 +93,7 @@ private fn may_begin(text: List[u8], i: usize) -> bool {
     let c = text[end - 1]
     if c == 47 { return end > 1 && text[end - 2] == 42 } // the end of a comment
     if c == 10 || c == 59 || c == 123 || c == 125 || c == 40 || c == 41 || c == 58 { return true } // ; { } ( ) :
-    if end == i || end < 5 || !bytes.eq(bytes.slice(text, end - 5, end), sys.lit("await")) { return false }
+    if end == i || end < 5 || !bytes.eq(bytes.slice(text, end - 5, end), "await".bytes()) { return false }
     end == 5 || !(bytes.is_ident(text[end - 6]) || text[end - 6] == 36 || text[end - 6] >= 128)
 }
 
@@ -177,18 +177,18 @@ private fn may_be_module(text: List[u8]) -> bool {
 // The extension and the package's `type` say it. Where they do not, or where they say CommonJS
 // and the file has import or export statements, the file itself does.
 fn kind(file: List[u8], js: List[u8]) -> Result[i32, List[u8]] uses fs, ffi {
-    if bytes.ends_with(file, sys.lit(".mjs")) || bytes.ends_with(file, sys.lit(".mts")) { return Ok(0) }
-    if bytes.ends_with(file, sys.lit(".cjs")) { return Ok(3) }
-    let mut old = bytes.ends_with(file, sys.lit(".cts"))
+    if bytes.ends_with(file, ".mjs".bytes()) || bytes.ends_with(file, ".mts".bytes()) { return Ok(0) }
+    if bytes.ends_with(file, ".cjs".bytes()) { return Ok(3) }
+    let mut old = bytes.ends_with(file, ".cts".bytes())
     match packages.type_of(file)? {
         Some(t) => {
-            if bytes.eq(t, sys.lit("module")) && !old { return Ok(0) }
-            old = old || bytes.eq(t, sys.lit("commonjs"))
+            if bytes.eq(t, "module".bytes()) && !old { return Ok(0) }
+            old = old || bytes.eq(t, "commonjs".bytes())
         }
         None => {}
     }
     // Installed packages without a `type` are CommonJS. To read a large file to its end only for that takes long.
-    old = old || bytes.find(file, sys.lit("/node_modules/"), 0).is_some()
+    old = old || bytes.find(file, "/node_modules/".bytes(), 0).is_some()
     if old && !may_be_module(js) { return Ok(3) }
     let s = commonjs.scan_kind(js)
     if s.esm { return Ok(0) }
@@ -209,7 +209,7 @@ fn names(file: List[u8], js: List[u8]) -> i32 uses fs, ffi {
         for specifier in s.from {
             match resolve_path(specifier, at, packages.want(true, false)) {
                 Ok(next) => {
-                    let mut known = bytes.ends_with(next, sys.lit(".json"))
+                    let mut known = bytes.ends_with(next, ".json".bytes())
                     for p in seen { known = known || bytes.eq(p, next) }
                     if known { continue }
                     seen.push(next)
@@ -234,10 +234,10 @@ fn names(file: List[u8], js: List[u8]) -> i32 uses fs, ffi {
 /// and a name for the text in errors, each ended by a NUL.
 fn transpile(settings: List[u8], text: List[u8]) -> i32 uses ffi {
     let parts = bytes.split(settings, 0)
-    if bytes.eq(parts[0], sys.lit("tree")) { return tree(text) }
+    if bytes.eq(parts[0], "tree".bytes()) { return tree(text) }
     let mut options = typescript.options()
-    options.ts = bytes.starts_with(parts[0], sys.lit("ts"))
-    options.jsx = bytes.ends_with(parts[0], sys.lit("x"))
+    options.ts = bytes.starts_with(parts[0], "ts".bytes())
+    options.jsx = bytes.ends_with(parts[0], "x".bytes())
     if parts[1].len() > 0 { options.source = parts[1] }
     match typescript.compile(text, options) {
         Ok(js) => done(0, js)
@@ -266,7 +266,7 @@ private fn tree(text: List[u8]) -> i32 uses ffi {
             }
             done(0, out)
         }
-        Err(e) => done(2, place(sys.lit("code"), text, typescript.Fail(e.at, e.msg)))
+        Err(e) => done(2, place("code".bytes(), text, typescript.Fail(e.at, e.msg)))
     }
 }
 
@@ -309,9 +309,9 @@ fn failure(file: List[u8], text: List[u8], where: usize, message: String) -> Lis
     out.push(58)
     bytes.append(inout out, bytes.from_u64(column))
     if end - start <= 200 {
-        bytes.append(inout out, sys.lit("\n    "))
+        bytes.append(inout out, "\n    ".bytes())
         bytes.append(inout out, bytes.slice(text, start, end))
-        bytes.append(inout out, sys.lit("\n    "))
+        bytes.append(inout out, "\n    ".bytes())
         bytes.append(inout out, mark)
         out.push(94)
     }

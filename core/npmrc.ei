@@ -12,8 +12,8 @@ type Config = { values: Map[List[u8], List[u8]] }
 /// `dir` is the project's directory.
 fn load(dir: List[u8]) -> Config uses io, fs {
     let mut c = Config(Map.new())
-    let home = system.home().unwrap_or(sys.lit("/"))
-    for file in List[fs.join(home, sys.lit(".npmrc")), fs.join(dir, sys.lit(".npmrc"))] {
+    let home = system.home().unwrap_or("/".bytes())
+    for file in List[fs.join(home, ".npmrc".bytes()), fs.join(dir, ".npmrc".bytes())] {
         for line in bytes.lines(fs.read(file).unwrap_or(List.new())) {
             let t = bytes.trim(line)
             if t.len() == 0 || t[0] == 35 || t[0] == 59 { continue }
@@ -28,8 +28,8 @@ fn load(dir: List[u8]) -> Config uses io, fs {
         }
     }
     for name in ["NPM_CONFIG_REGISTRY", "npm_config_registry"] {
-        match env.get(sys.lit(name)) {
-            Some(url) => { if url.len() > 0 { c.values.insert(sys.lit("registry"), url) } }
+        match env.get(name.bytes()) {
+            Some(url) => { if url.len() > 0 { c.values.insert("registry".bytes(), url) } }
             None => {}
         }
     }
@@ -63,10 +63,10 @@ private fn expanded(v: List[u8]) -> List[u8] uses io {
 impl Config {
     /// The address of the registry that has a package, without a `/` at its end.
     fn registry(self, name: List[u8]) -> List[u8] {
-        let mut url = self.values.get(sys.lit("registry")).unwrap_or(sys.lit("https://registry.npmjs.org"))
+        let mut url = self.values.get("registry".bytes()).unwrap_or("https://registry.npmjs.org".bytes())
         if name.len() > 0 && name[0] == 64 {
             let scope = bytes.slice(name, 0, bytes.find_byte(name, 47, 0).unwrap_or(name.len()))
-            url = self.values.get(bytes.concat(scope, sys.lit(":registry"))).unwrap_or(url)
+            url = self.values.get(bytes.concat(scope, ":registry".bytes())).unwrap_or(url)
         }
         while url.len() > 0 && url[url.len() - 1] == 47 { url = bytes.slice(url, 0, url.len() - 1) }
         url
@@ -75,7 +75,7 @@ impl Config {
     /// The Authorization header for an address: that of the longest `//host/path/` it is under, so
     /// that a token goes to no other server than the one it is for.
     fn authorization(self, url: List[u8]) -> Option[List[u8]] {
-        let start = match bytes.find(url, sys.lit("//"), 0) {
+        let start = match bytes.find(url, "//".bytes(), 0) {
             Some(i) => i
             None => { return None }
         }
@@ -89,21 +89,21 @@ impl Config {
                 None => { return None }
             }
             for end in ["/:", ":"] {
-                let place = bytes.concat(at, sys.lit(end))
-                match self.values.get(bytes.concat(place, sys.lit("_authToken"))) {
-                    Some(t) => { return Some(bytes.concat(sys.lit("Bearer "), t)) }
+                let place = bytes.concat(at, end.bytes())
+                match self.values.get(bytes.concat(place, "_authToken".bytes())) {
+                    Some(t) => { return Some(bytes.concat("Bearer ".bytes(), t)) }
                     None => {}
                 }
-                match self.values.get(bytes.concat(place, sys.lit("_auth"))) {
-                    Some(t) => { return Some(bytes.concat(sys.lit("Basic "), t)) }
+                match self.values.get(bytes.concat(place, "_auth".bytes())) {
+                    Some(t) => { return Some(bytes.concat("Basic ".bytes(), t)) }
                     None => {}
                 }
-                match (self.values.get(bytes.concat(place, sys.lit("username"))), self.values.get(bytes.concat(place, sys.lit("_password")))) {
+                match (self.values.get(bytes.concat(place, "username".bytes())), self.values.get(bytes.concat(place, "_password".bytes()))) {
                     (Some(user), Some(password)) => {
                         let mut both = user.copy()
                         both.push(58)
                         bytes.append(inout both, encoding.unbase64(password).unwrap_or(List.new()))
-                        return Some(bytes.concat(sys.lit("Basic "), encoding.base64(both).bytes()))
+                        return Some(bytes.concat("Basic ".bytes(), encoding.base64(both).bytes()))
                     }
                     _ => {}
                 }

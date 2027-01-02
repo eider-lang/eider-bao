@@ -7,7 +7,7 @@ import json
 
 type Failure = List[u8]
 
-fn b(s: str) -> List[u8] { sys.lit(s) }
+fn b(s: str) -> List[u8] { s.bytes() }
 
 fn say(parts: List[List[u8]]) -> List[u8] { bytes.join(parts, List.new()) }
 

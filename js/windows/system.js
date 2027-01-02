@@ -33,6 +33,8 @@ const system = {
   dlopen: { },
   // What the system says about itself, by the names of Linux's files: host/windows/system.cpp makes the texts.
   text: (path) => __bao_system(path),
+  // The name of a named pipe as the system writes it, if the path is one: `\\.\pipe\name`, also with other slashes.
+  pipe: (path) => (/^[/\\]{2}[.?][/\\]pipe[/\\]/i.test(path) ? `\\\\.\\pipe\\${path.slice(9)}` : undefined),
   // Unix sockets: the longest path, whether there are ones without a file, and a path from the current folder that is short.
   sockets: { longest: 107, abstract: false, fromHere: (path) => path },
 };

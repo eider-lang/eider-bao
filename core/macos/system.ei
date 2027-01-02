@@ -10,6 +10,7 @@ fn system() -> platform.System {
         false, // copies_folders
         58, true, // separator, sh
         true, // names_scopes
+        false, // named_pipes
         60, 55 // timed_out, no_room
     )
 }

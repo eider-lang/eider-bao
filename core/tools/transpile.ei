@@ -14,10 +14,10 @@ fn main() uses io, fs {
     let mut n: u64 = 0
     for file in bytes.lines(list) {
         let mut opt = typescript.options()
-        opt.jsx = bytes.ends_with(file, sys.lit("x"))
+        opt.jsx = bytes.ends_with(file, "x".bytes())
         let src = fs.read(file).unwrap()
         match typescript.compile(src, opt) {
-            Ok(js) => { fs.write(path.join(out, bytes.concat(bytes.from_u64(n), sys.lit(".js"))), js).unwrap() }
+            Ok(js) => { fs.write(path.join(out, bytes.concat(bytes.from_u64(n), ".js".bytes())), js).unwrap() }
             Err(e) => { print("{n} {e.at} {e.msg}") }
         }
         n += 1

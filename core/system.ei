@@ -20,9 +20,9 @@ fn native(path: List[u8]) -> List[u8] {
 
 /// The user's own folder
 fn home() -> Option[List[u8]] uses io {
-    let known = env.get(sys.lit("HOME"))
+    let known = env.get("HOME".bytes())
     if known.is_some() || sys.OS != "windows" { return known }
-    env.get(sys.lit("USERPROFILE")).map(|p: List[u8]| -> List[u8] fs.from_native(p))
+    env.get("USERPROFILE".bytes()).map(|p: List[u8]| -> List[u8] fs.from_native(p))
 }
 
 /// The numbers of signals in std.signal, which are Linux's, are the system's own but for these:

@@ -248,7 +248,7 @@ const stopping = () => {
   Promise.allSettled([...servers.values()].map(({ object }) => object?.stop())).then(() => setImmediate(end));
 };
 
-const removeSocket = (path) => { if (path?.startsWith('/')) try { __bao_file(UNLINK, path); } catch {} };
+const removeSocket = (path) => { if (path && system.absolute.test(path) && !system.pipe(path)) try { __bao_file(UNLINK, path); } catch {} };
 
 class Server {
   #id; #port; #hostname; #stopped; #secure; #leave; #topics = new Map();
@@ -326,6 +326,7 @@ expose({
       const id = ++lastServer, host = hostname === 'localhost' ? '127.0.0.1' : String(hostname);
       const how = serveText(checked);
       let real, common; // `common` is the socket of all workers
+      if (unix && system.pipe(unix)) throw Object.assign(new Error('Bao.serve cannot listen on a named pipe yet, but node:http can'), { code: 'ENOTSUP' });
       if (reusePort && !sharing && !unix && !system.sharesPorts) throw Object.assign(new Error('Bao.serve: programs cannot share a port on Windows, but the workers of node:cluster can'), { code: 'ENOTSUP' });
       try {
         if (sharing && !unix && !system.sharesPorts) common = sharing.socket(host, number);

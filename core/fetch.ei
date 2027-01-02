@@ -81,7 +81,7 @@ private fn run(c: pool.Client, stop: task.CancellationToken, more: chan.Channel[
             match codec.format_of(name) {
                 Some(f) => { from.decode.push(codec.decoder(f, unlimited())) }
                 None => {
-                    if bytes.eq(bytes.trim(name), sys.lit("br")) || bytes.eq(bytes.trim(name), sys.lit("BR")) { from.brotli = bytes.from_i64(files.unpack(List.new(), List.new()).0) }
+                    if bytes.eq(bytes.trim(name), "br".bytes()) || bytes.eq(bytes.trim(name), "BR".bytes()) { from.brotli = bytes.from_i64(files.unpack(List.new(), List.new()).0) }
                 }
             }
         }
@@ -191,7 +191,7 @@ impl Source {
 
     // How the decoder's number is written to give it up.
     fn given_up(self) -> List[u8] {
-        let mut out = sys.lit("-")
+        let mut out = "-".bytes()
         bytes.append(inout out, self.brotli)
         out
     }

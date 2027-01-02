@@ -122,7 +122,7 @@ private fn md5(msg: List[u8]) -> List[u8] {
     output(h, true)
 }
 
-private fn is(a: List[u8], b: str) -> bool { bytes.eq(a, sys.lit(b)) }
+private fn is(a: List[u8], b: str) -> bool { bytes.eq(a, b.bytes()) }
 
 private fn strong(name: List[u8]) -> Result[crypto.Hash, String] {
     if is(name, "sha256") { return Ok(crypto.Sha256) }

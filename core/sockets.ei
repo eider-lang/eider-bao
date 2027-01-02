@@ -5,6 +5,7 @@ import core.sys
 import std.bytes
 import std.chan
 import std.fd
+import std.fs
 import std.ioerror
 import std.net
 import std.stream
@@ -20,7 +21,9 @@ import tls.alert
 import tls.config
 import tls.server
 import tls.x509
+import bao_core.address
 import bao_core.greet
+import bao_core.system
 
 extern "c" fn bao_tune(fd: i32, how: List[u8])
 private extern "c" fn bao_held(fd: i32) -> i32
@@ -348,7 +351,10 @@ fn near(s: i32) -> List[u8] uses net { named(net.local_addr(s)) }
 // An address as text. A socket without a file has zero bytes in its name, which end a piece of what
 // JavaScript is told.
 fn shown(at: net.Addr) -> List[u8] {
-    let mut text = net.text(at)
+    let mut text = match address.path_text(at) {
+        Some(path) => path
+        None => net.text(at)
+    }
     for i in 0..text.len() {
         if text[i] == 0 { text[i] = 1 }
     }
@@ -392,10 +398,14 @@ fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Tell, 
     let gone = sync.lock(false)
     // Another program has the socket now, and it is closed here, but not shut down; or it is over.
     let left = task.root()
+    // Our side of a named pipe has ended.
+    let half = task.root()
     carry(id, greeting(t, note), l, tell, settle, || -> Result[List[u8], ioerror.Error] {
         while true {
             if !t.ready_to_read() {
-                let ready = left.wait_fd(t.fd, fd.READY_READ, time.never())
+                if !half.is_cancelled() { let ready = half.wait_fd(t.fd, fd.READY_READ, time.never()) }
+                // A pipe cannot tell the other side that only one direction has ended, so what comes at once is the rest, as in Node.
+                if half.is_cancelled() && !left.is_cancelled() && !left.wait_fd(t.fd, fd.READY_READ, time.after_ms(50)).unwrap_or(false) { return Ok(List.new()) }
                 if left.is_cancelled() { return Ok(List.new()) }
             }
             let got = gone.modify(|inout g: bool| -> Result[Option[List[u8]], ioerror.Error] {
@@ -417,14 +427,18 @@ fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Tell, 
             }
             None => {}
         }
-        quietly(net.shutdown(t.fd, net.SHUT_WRITE))
+        if net.local_addr(t.fd).map(|a: net.Addr| -> bool a.family == net.NAMED_PIPE).unwrap_or(false) { half.cancel() } else { quietly(net.shutdown(t.fd, net.SHUT_WRITE)) }
     }, || {
         gone.modify(|inout g: bool| -> () {
             g = true
             if !left.is_cancelled() { unsafe { bao_tune(t.fd, "x".bytes()) } }
             left.cancel() // who waits for it learns that so on every system
+            half.cancel()
         })
-    }, |how: List[u8]| -> () { if how.len() == 1 && how[0] == LEAVE { left.cancel() } else { unsafe { bao_tune(t.fd, how) } } })
+    }, |how: List[u8]| -> () { if how.len() == 1 && how[0] == LEAVE {
+        left.cancel()
+        half.cancel()
+    } else { unsafe { bao_tune(t.fd, how) } } })
     // Once is enough: it takes what has come, and when nothing is left that nobody read, the other side
     // gets a plain end where it should get a reset.
     let dropped = gone.modify(|inout g: bool| -> bool { g })
@@ -635,20 +649,52 @@ private fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.
     Ok((t, note))
 }
 
+private const ENOENT: i32 = 2
+private const EINVAL: i32 = 22
+
+// Windows takes `..` for the folder above, and all other devices are beside the pipes.
+private fn leaves(name: List[u8]) -> bool {
+    for i in 0..name.len() {
+        if (i == 0 || is_slash(name[i - 1])) && bytes.starts_with(bytes.slice(name, i, name.len()), "..".bytes()) { return true }
+    }
+    false
+}
+
+private fn is_slash(b: u8) -> bool { b == 47 || b == 92 }
+
 /// The address of a Unix socket if the name is one: a path, which starts with a slash or a dot, or for one without a file the byte 1
-/// and its name.
-fn unix(name: List[u8]) -> Option[net.Addr] {
-    if name.len() == 0 { return None }
-    if name[0] == 47 || name[0] == 46 { return Some(net.unix(name)) }
-    if name[0] != 1 { return None }
+/// and its name. On Windows a path may start with a drive too, and `\\.\pipe\name` is a named pipe.
+fn unix(name: List[u8]) -> Result[Option[net.Addr], ioerror.Error] {
+    if name.len() == 0 { return Ok(None) }
+    if system.here().named_pipes {
+        if name.len() > 3 && is_slash(name[0]) && is_slash(name[1]) && (name[2] == 46 || name[2] == 63) && is_slash(name[3]) {
+            let mut word: List[u8] = List.new()
+            for b in bytes.slice(name, 4, 8) { word.push(b | 32) }
+            let pipe = name.len() > 9 && is_slash(name[8]) && bytes.eq(word, "pipe".bytes())
+            let rest = if pipe { bytes.slice(name, 9, name.len()) } else { List.new() }
+            if !pipe || leaves(rest) { return Err(ioerror.from_status("pipe", -(EINVAL as i64))) }
+            return Ok(Some(net.named_pipe(rest)))
+        }
+        if name.len() > 2 && name[1] == 58 && is_slash(name[2]) { return Ok(Some(net.unix(name))) }
+    }
+    if name[0] == 47 || name[0] == 46 { return Ok(Some(net.unix(name))) }
+    if name[0] != 1 { return Ok(None) }
     let mut hidden: List[u8] = List[0]
     bytes.append(inout hidden, bytes.slice(name, 1, name.len()))
-    Some(net.unix(hidden))
+    Ok(Some(net.unix(hidden)))
+}
+
+// Windows says "network down" for a path where nothing is.
+private fn at_path(to: net.Addr, dl: time.Deadline) -> Result[transport.Transport, ioerror.Error] uses net, io, fs, clock {
+    match client.connect(to, dl) {
+        Ok(c) => Ok(c.transport())
+        Err(e) => Err(if system.here().named_pipes && to.family == net.UNIX && !fs.exists(to.path) { ioerror.from_status("connect", -(ENOENT as i64)) } else { e })
+    }
 }
 
 private fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transport, ioerror.Error] uses net, io, fs, clock {
     let dl = time.after(time.seconds(120))
-    if let Some(path) = unix(parts[0]) { return Ok(client.connect(path, dl)?.transport()) }
+    if let Some(path) = unix(parts[0])? { return at_path(path, dl) }
     let mut connector: Option[transport.Connector] = None
     if parts[1].len() > 0 {
         let protocols = if parts[4].len() > 0 { bytes.split(parts[4], 1) } else { List.new() }

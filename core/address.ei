@@ -133,9 +133,16 @@ fn text(a: net.Addr) -> List[u8] {
     out
 }
 
+/// "unix:" and the path, for an address that is one: of a Unix socket or a named pipe, or of the client of a pipe, which has none.
+fn path_text(at: net.Addr) -> Option[List[u8]] {
+    if at.family == net.IPV4 || at.family == net.IPV6 { return None }
+    if at.family != net.NAMED_PIPE || at.path.len() == 0 { return Some(bytes.concat("unix:".bytes(), at.path)) }
+    Some(bytes.concat(r"unix:\\.\pipe\".bytes(), at.path))
+}
+
 /// "address port", as Node shows them: the scope of a link-local address by name. Or "unix:" and a path.
 fn shown(a: net.Addr) -> List[u8] uses ffi {
-    if a.family == net.UNIX { return bytes.concat("unix:".bytes(), a.path) }
+    if let Some(path) = path_text(a) { return path }
     let mut out = text(a)
     if a.scope != 0 && a.ip.len() == 16 && a.ip[0] == 254 && (a.ip[1] & 192) == 128 {
         if !system.here().names_scopes { return bytes.concat(out, "%{a.scope} {a.port}".bytes()) }

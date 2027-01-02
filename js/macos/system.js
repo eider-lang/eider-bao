@@ -31,6 +31,7 @@ const system = {
   dlopen: { RTLD_GLOBAL: 8, RTLD_LOCAL: 4 },
   // What the system says about itself, by the names of Linux's files: host/macos/system.cpp makes the texts.
   text: (path) => __bao_system(path),
+  pipe: () => undefined, // the name of a named pipe, if the path is one
   // Unix sockets: the longest path, whether there are ones without a file, and a path from the current folder that is short.
   sockets: { longest: 103, abstract: false, fromHere: (path) => {
     if (__bao_encode(path).byteLength > 101) throw new Error('invalid argument');

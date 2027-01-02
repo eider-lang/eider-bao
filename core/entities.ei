@@ -9,7 +9,7 @@ fn lookup(name: List[u8]) -> Option[u32] {
     let mut key = List[44 as u8]
     bytes.append(inout key, name)
     key.push(61)
-    let all = sys.lit(NAMES)
+    let all = NAMES.bytes()
     let at = bytes.find(all, key, 0)? + key.len()
     let end = bytes.find_byte(all, 44, at)?
     let n = bytes.parse_u64(bytes.slice(all, at, end))?

@@ -28,7 +28,7 @@ type Options = {
 }
 
 fn options() -> Options {
-    Options(true, false, false, sys.lit("react"), sys.lit("React.createElement"), sys.lit("React.Fragment"), false, false, false, false, false)
+    Options(true, false, false, "react".bytes(), "React.createElement".bytes(), "React.Fragment".bytes(), false, false, false, false, false)
 }
 
 /// Where the source is wrong (a byte offset), and why.
@@ -1333,7 +1333,7 @@ impl Parser {
                 put(inout found.decorators, "...$C.at(")
                 bytes.append(inout found.decorators, bytes.from_u64(found.types.len() as u64))
                 put(inout found.decorators, ",[")
-                let flat = bytes.find(text, sys.lit("//"), 0).is_none() && bytes.find_byte(text, 96, 0).is_none()
+                let flat = bytes.find(text, "//".bytes(), 0).is_none() && bytes.find_byte(text, 96, 0).is_none()
                 bytes.append(inout found.decorators, if flat { one_line(text) } else { text })
                 put(inout found.decorators, "]),")
             }
@@ -1436,7 +1436,7 @@ impl Parser {
 
     fn new_id(inout self, prefix: str) -> List[u8] {
         self.ids += 1
-        bytes.concat(sys.lit(prefix), bytes.from_u64(self.ids))
+        bytes.concat(prefix.bytes(), bytes.from_u64(self.ids))
     }
 
     fn new_class(inout self) -> Class { Class(self.new_id("$c"), List.new(), false, false, 0, List.new(), false, List.new(), 0, List.new()) }
@@ -1524,18 +1524,18 @@ impl Parser {
             let after = self.peek()?
             let named = after.t == NAME && !self.reads(after, "extends") && !self.reads(after, "implements")
             c.name = if named { self.slice(after.s, after.e) } else { self.new_id("$default") }
-            let mut text = sys.lit(self.class_head_end(c))
+            let mut text = self.class_head_end(c).bytes()
             put(inout text, if out && !default_ { ";export let " } else { ";let " })
             bytes.append(inout text, c.name)
             put(inout text, r";({")
-            bytes.append(inout text, quote(if named { c.name } else { sys.lit("default") }))
+            bytes.append(inout text, quote(if named { c.name } else { "default".bytes() }))
             put(inout text, ":class")
             self.replace(self.s, self.e, text)
         }
         self.next()?
         self.class(inout c)?
         if !c.decorated && !c.used { return Ok(()) }
-        let mut text = sys.lit("const ")
+        let mut text = "const ".bytes()
         bytes.append(inout text, self.class_head(c))
         if !c.decorated {
             put(inout text, self.class_head_end(c))
@@ -1543,7 +1543,7 @@ impl Parser {
         }
         self.edits[head].text = text
         if c.decorated {
-            let mut tail = sys.lit(r"});")
+            let mut tail = r"});".bytes()
             if default_ {
                 put(inout tail, r"export{")
                 bytes.append(inout tail, c.name)
@@ -1579,10 +1579,10 @@ impl Parser {
         self.awaits = awaits || waits
         if !c.decorated && !c.used { return Ok(()) }
         // (()=>{const $c1=__bao_decorate([a,]);let A;({"A":class{ }});return $c1.value})()
-        let mut text = sys.lit(if waits { r"(await(async()=>{const " } else { r"(()=>{const " })
+        let mut text = if waits { r"(await(async()=>{const ".bytes() } else { r"(()=>{const ".bytes() }
         bytes.append(inout text, self.class_head(c))
         self.edits[head].text = text
-        let mut middle = sys.lit(self.class_head_end(c))
+        let mut middle = self.class_head_end(c).bytes()
         if c.name.len() > 0 {
             put(inout middle, ";let ")
             bytes.append(inout middle, c.name)
@@ -1591,7 +1591,7 @@ impl Parser {
         bytes.append(inout middle, quote(if c.name.len() > 0 { c.name } else { naming }))
         middle.push(58)
         self.edits[word].text = middle
-        let mut tail = sys.lit(r"});return ")
+        let mut tail = r"});return ".bytes()
         bytes.append(inout tail, c.id)
         put(inout tail, if waits { r".value})())" } else { r".value})()" })
         self.insert(self.pe, tail)
@@ -1637,7 +1637,7 @@ impl Parser {
                 set.push(61)
             }
             let mut start: List[u8] = List.new()
-            let mut end = sys.lit(r";static{")
+            let mut end = r";static{".bytes()
             if self.opt.old_decorators {
                 if c.name.len() > 0 {
                     put(inout start, r"static{")
@@ -1693,7 +1693,7 @@ impl Parser {
             self.edits[f.at].text = text
             if !f.plain && !f.computed { self.edits[f.name].text = List[93 as u8] }
             if c.properties > 0 {
-                self.edits[f.value].text = sys.lit(r"}")
+                self.edits[f.value].text = r"}".bytes()
                 put(inout calls, "this.")
                 bytes.append(inout calls, id)
                 put(inout calls, "();")
@@ -1720,11 +1720,11 @@ impl Parser {
         if decorated { head = self.decorators(List.new())? }
         let old = decorated && self.opt.old_decorators
         if old {
-            let mut text = sys.lit(r";static{")
+            let mut text = r";static{".bytes()
             bytes.append(inout text, c.id)
             put(inout text, ".add(()=>[")
             self.edits[head].text = text
-            self.insert(self.pe, sys.lit(r"])}"))
+            self.insert(self.pe, r"])}".bytes())
         }
         let mut standard = decorated && !old
         let own = self.edits.len()
@@ -1767,7 +1767,7 @@ impl Parser {
                 } else if standard {
                     self.erase(s, e)
                 } else if !ambient {
-                    self.replace(s, e, sys.lit("get"))
+                    self.replace(s, e, "get".bytes())
                 }
             } else {
                 break
@@ -1810,7 +1810,7 @@ impl Parser {
         let function = self.is("(") || self.is("<")
         if !function && !accessor { kind = "field" }
         if old && private { return self.fail("With `experimentalDecorators`, private names cannot have decorators") }
-        let word = sys.lit(if is_static { "static " } else { "" })
+        let word = if is_static { "static ".bytes() } else { "".bytes() }
         let k = c.count
         let slot = if accessor { self.new_id("#$a") } else { List.new() }
         if standard {
@@ -1848,10 +1848,10 @@ impl Parser {
                 bytes.append(inout tail, name)
             }
             if computed {
-                self.replace(key_s, key_s + 1, sys.lit("],"))
+                self.replace(key_s, key_s + 1, "],".bytes())
                 self.replace(key_e - 1, key_e, tail)
             } else {
-                let mut whole = sys.lit("],")
+                let mut whole = "],".bytes()
                 bytes.append(inout whole, if plain_name { quote(name) } else { name })
                 bytes.append(inout whole, tail)
                 self.replace(key_s, key_e, whole)
@@ -1894,11 +1894,11 @@ impl Parser {
             let has_old = self.signature.decorators.len() > 0
             if constructor { c.properties = self.properties }
             if constructor && self.opt.old_decorators {
-                c.more = self.old_details(c, sys.lit("constructor"), waits, c.decorated || has_old)
+                c.more = self.old_details(c, "constructor".bytes(), waits, c.decorated || has_old)
                 if has_old { c.used = true }
             } else if old || has_old {
                 c.used = true
-                let details = self.old_details(c, sys.lit(kind), waits, true)
+                let details = self.old_details(c, kind.bytes(), waits, true)
                 self.old_member(c, is_static, false, key_s, key_e, first_key_edit, details)
             } else if standard {
                 if !is_static { c.starts = true }
@@ -1974,14 +1974,14 @@ impl Parser {
 
     // `(){return this.#$a1}`, and `($v){this.#$a1=$v}`
     fn reader(self, slot: List[u8]) -> List[u8] {
-        let mut text = sys.lit(r"(){return this.")
+        let mut text = r"(){return this.".bytes()
         bytes.append(inout text, slot)
         put(inout text, r"}")
         text
     }
 
     fn writer(self, slot: List[u8]) -> List[u8] {
-        let mut text = sys.lit(r"($v){this.")
+        let mut text = r"($v){this.".bytes()
         bytes.append(inout text, slot)
         put(inout text, r"=$v}")
         text
@@ -2015,7 +2015,7 @@ impl Parser {
 
     // After a member: which one it is, and what more there is to do than its own decorators.
     fn old_member(inout self, c: Class, is_static: bool, is_field: bool, s: usize, e: usize, edits: usize, more: List[u8]) {
-        let mut text = sys.lit(r";static{")
+        let mut text = r";static{".bytes()
         bytes.append(inout text, c.id)
         put(inout text, if is_static { ".member(true," } else { ".member(false," })
         let c0 = self.at(s)
@@ -2039,7 +2039,7 @@ impl Parser {
         let mut text: List[u8] = List.new()
         let mut at: usize = 0
         while true {
-            match bytes.find(g.decorators, sys.lit("$C.at("), at) {
+            match bytes.find(g.decorators, "$C.at(".bytes(), at) {
                 Some(i) => {
                     bytes.append(inout text, bytes.slice(g.decorators, at, i))
                     bytes.append(inout text, c.id)
@@ -2057,9 +2057,9 @@ impl Parser {
             bytes.append(inout types, self.type_value(c, g.types[i], g.rest && i + 1 == g.types.len()))
             types.push(44)
         }
-        let is = |name: str| -> bool { bytes.eq(kind, sys.lit(name)) }
+        let is = |name: str| -> bool { bytes.eq(kind, name.bytes()) }
         if !is("constructor") {
-            let own = if is("getter") { self.type_value(c, g.result, false) } else if is("setter") && g.types.len() > 0 { self.type_value(c, g.types[0], false) } else { sys.lit("Function") }
+            let own = if is("getter") { self.type_value(c, g.result, false) } else if is("setter") && g.types.len() > 0 { self.type_value(c, g.types[0], false) } else { "Function".bytes() }
             bytes.append(inout text, self.meta(c, "design:type", own))
         }
         let mut list = List[91 as u8]
@@ -2067,7 +2067,7 @@ impl Parser {
         list.push(93)
         bytes.append(inout text, self.meta(c, "design:paramtypes", list))
         if is("method") {
-            let result = if g.result.is_some() { self.type_value(c, g.result, false) } else { sys.lit(if waits { "Promise" } else { "void 0" }) }
+            let result = if g.result.is_some() { self.type_value(c, g.result, false) } else { if waits { "Promise".bytes() } else { "void 0".bytes() } }
             bytes.append(inout text, self.meta(c, "design:returntype", result))
         }
         text
@@ -2099,40 +2099,40 @@ impl Parser {
                 self.e = m.e
                 self.pe = m.pe
                 self.nl = m.nl
-                let mut value = sys.lit("Object")
+                let mut value = "Object".bytes()
                 match self.union_value(c, rest) {
-                    Ok(v) => { value = if v.len() == 0 { sys.lit("void 0") } else { v } }
+                    Ok(v) => { value = if v.len() == 0 { "void 0".bytes() } else { v } }
                     Err(_) => {}
                 }
                 self.reset(now)
                 value
             }
-            None => sys.lit("Object")
+            None => "Object".bytes()
         }
     }
 
     // Empty for never, and `void 0` for null, undefined and void.
     fn union_value(inout self, c: Class, element: bool) -> Result[List[u8], Fail] {
-        if self.word("asserts") { return Ok(sys.lit("void 0")) }
+        if self.word("asserts") { return Ok("void 0".bytes()) }
         if self.t == NAME {
             let after = self.peek()?
-            if self.reads(after, "is") && !after.nl { return Ok(sys.lit("Boolean")) }
+            if self.reads(after, "is") && !after.nl { return Ok("Boolean".bytes()) }
         }
         if self.is("|") || self.is("&") { self.next()? }
         let mut out: List[u8] = List.new()
         while true {
             let mut one = self.operand_value(c, element)?
-            if !self.opt.strict_nulls && (out.len() > 0 || self.is("|")) && bytes.eq(one, sys.lit("void 0")) { one = List.new() }
-            if out.len() == 0 { out = one } else if one.len() > 0 && !bytes.eq(one, out) { out = sys.lit("Object") }
+            if !self.opt.strict_nulls && (out.len() > 0 || self.is("|")) && bytes.eq(one, "void 0".bytes()) { one = List.new() }
+            if out.len() == 0 { out = one } else if one.len() > 0 && !bytes.eq(one, out) { out = "Object".bytes() }
             if self.is("|") || self.is("&") { self.next()? } else { break }
         }
-        if self.word("extends") && !self.nl { return Ok(sys.lit("Object")) }
+        if self.word("extends") && !self.nl { return Ok("Object".bytes()) }
         Ok(out)
     }
 
     fn operand_value(inout self, c: Class, element: bool) -> Result[List[u8], Fail] {
         let start = self.s
-        let mut value = sys.lit("Object")
+        let mut value = "Object".bytes()
         if self.word("readonly") {
             let after = self.peek()?
             if self.starts_type(after) || after.t == NAME { self.next()? }
@@ -2143,17 +2143,17 @@ impl Parser {
             self.expect(")", "Expected )")?
         } else if self.is("(") || self.is("<") || self.word("new") {
             self.operand_type()?
-            return Ok(sys.lit("Function"))
+            return Ok("Function".bytes())
         } else if self.t == STR || self.t == TEMPLATE {
-            value = sys.lit("String")
+            value = "String".bytes()
             if self.t == STR { self.next()? } else { self.template_type()? }
         } else if self.t == NUM || self.is("-") {
             if self.is("-") { self.next()? }
-            value = sys.lit(if self.at(self.e - 1) == 110 { "BigInt" } else { "Number" })
+            value = if self.at(self.e - 1) == 110 { "BigInt".bytes() } else { "Number".bytes() }
             self.next()?
         } else if self.is("[") {
             self.skip_group()?
-            value = sys.lit("Array")
+            value = "Array".bytes()
         } else if self.t == NAME && !self.word("keyof") && !self.word("typeof") && !self.word("infer") && !self.word("import") && !self.word("unique") {
             let s = self.s
             let mut root = self.slice(self.s, self.e)
@@ -2166,7 +2166,7 @@ impl Parser {
                 self.next()?
             }
             if self.is("<") && !self.nl {
-                if element && bytes.eq(root, sys.lit("Array")) {
+                if element && bytes.eq(root, "Array".bytes()) {
                     self.next()?
                     return self.union_value(c, false)
                 }
@@ -2183,22 +2183,22 @@ impl Parser {
             self.next()?
             if self.is("]") {
                 self.next()?
-                value = sys.lit("Array")
+                value = "Array".bytes()
                 arrays += 1
             } else {
                 while !self.is("]") && self.t != END { self.next()? }
                 self.next()?
-                value = sys.lit("Object")
+                value = "Object".bytes()
                 arrays = 2
             }
         }
-        Ok(if element { if arrays == 1 { before } else if arrays == 0 { sys.lit("Object") } else { value } } else { value })
+        Ok(if element { if arrays == 1 { before } else if arrays == 0 { "Object".bytes() } else { value } } else { value })
     }
 
     fn word_value(inout self, c: Class, name: List[u8]) -> List[u8] {
         for (word, value) in [("string", "String"), ("number", "Number"), ("boolean", "Boolean"), ("true", "Boolean"), ("false", "Boolean"), ("bigint", "BigInt"), ("symbol", "Symbol"),
             ("void", "void 0"), ("null", "void 0"), ("undefined", "void 0"), ("never", ""), ("any", "Object"), ("unknown", "Object"), ("object", "Object"), ("this", "Object")] {
-            if bytes.eq(name, sys.lit(word)) { return sys.lit(value) }
+            if bytes.eq(name, word.bytes()) { return value.bytes() }
         }
         match self.aliases.get(name) {
             Some(v) => v
@@ -2207,7 +2207,7 @@ impl Parser {
     }
 
     fn name_value(inout self, c: Class, root: List[u8], path: List[u8]) -> List[u8] {
-        for t in self.type_names { if bytes.eq(t, root) { return sys.lit("Object") } }
+        for t in self.type_names { if bytes.eq(t, root) { return "Object".bytes() } }
         let mut imported = false
         for i in self.imports {
             for x in i.specifiers { imported = imported || bytes.eq(x.local, root) }
@@ -2262,8 +2262,8 @@ impl Parser {
                 any = true
                 if env.len() == 0 {
                     self.envs += 1
-                    env = bytes.concat(sys.lit("$using"), bytes.from_i64(self.envs as i64))
-                    let mut text = sys.lit("const ")
+                    env = bytes.concat("$using".bytes(), bytes.from_i64(self.envs as i64))
+                    let mut text = "const ".bytes()
                     bytes.append(inout text, env)
                     put(inout text, r"=__bao_using();try{")
                     self.insert(self.s, text)
@@ -2279,8 +2279,8 @@ impl Parser {
             if self.statement()? { any = true }
         }
         if env.len() > 0 {
-            let mut text = sys.lit("\n}}catch($e){{")
-            if self.t != END { text = sys.lit(r"}catch($e){") }
+            let mut text = "\n}}catch($e){{".bytes()
+            if self.t != END { text = r"}catch($e){".bytes() }
             bytes.append(inout text, env)
             put(inout text, r".fail($e)}finally{")
             if waits { put(inout text, "await ") }
@@ -2311,7 +2311,7 @@ impl Parser {
             self.erase(self.s, self.e)
             self.next()?
         }
-        self.replace(self.s, self.e, sys.lit("const"))
+        self.replace(self.s, self.e, "const".bytes())
         self.next()?
         while true {
             let name = self.new_name()?
@@ -2321,7 +2321,7 @@ impl Parser {
             put(inout text, ".add(")
             self.insert(self.s, text)
             self.assignment()?
-            self.insert(self.pe, sys.lit(if waits { ",true)" } else { ",false)" }))
+            self.insert(self.pe, if waits { ",true)".bytes() } else { ",false)".bytes() })
             if !self.is(",") { break }
             self.next()?
         }
@@ -2626,7 +2626,7 @@ impl Parser {
 
     // `})(X||(X={}));`, or with a parent P `})(X=P.X||(P.X={}));`
     fn close_object(self, name: List[u8], parent: List[u8]) -> List[u8] {
-        let mut out = sys.lit(r"})(")
+        let mut out = r"})(".bytes()
         bytes.append(inout out, name)
         if parent.len() == 0 {
             put(inout out, "||(")
@@ -2975,7 +2975,7 @@ impl Parser {
                 comma = self.s
                 self.next()?
             }
-            found.push(Specifier(s, self.pe, local, false, sys.lit("default")))
+            found.push(Specifier(s, self.pe, local, false, "default".bytes()))
         }
         if !self.is("*") { comma = 0 }
         if self.is("*") {
@@ -3034,7 +3034,7 @@ impl Parser {
         }
         self.declare(s, s + local.len(), false)
         // It may name a type, which is no value: so no error if it is missing.
-        self.replace(start, start + 6, sys.lit("var"))
+        self.replace(start, start + 6, "var".bytes())
         Ok(true)
     }
 
@@ -3200,7 +3200,7 @@ impl Parser {
         let mut tag: List[u8] = List.new()
         let fragment = self.is(">")
         if fragment {
-            let name = if self.opt.classic { self.opt.fragment } else { sys.lit("$Fragment") }
+            let name = if self.opt.classic { self.opt.fragment } else { "$Fragment".bytes() }
             put(inout b.out, "(")
             bytes.append(inout b.out, name)
         } else {
@@ -3210,7 +3210,7 @@ impl Parser {
             let c = tag[0]
             let dotted = bytes.find_byte(tag, 46, 0)
             let intrinsic = dotted.is_none() && ((c >= 97 && c <= 122) || bytes.find_byte(tag, 45, 0).is_some() || bytes.find_byte(tag, 58, 0).is_some())
-            if intrinsic && !bytes.eq(tag, sys.lit("this")) {
+            if intrinsic && !bytes.eq(tag, "this".bytes()) {
                 bytes.append(inout b.out, quote(tag))
             } else {
                 self.refs.push((s, s + dotted.unwrap_or(tag.len())))
@@ -3239,7 +3239,7 @@ impl Parser {
             let name = self.jsx_name()?
             let mut from = s
             let mut to = self.pe
-            let mut value = sys.lit("true")
+            let mut value = "true".bytes()
             if self.is("=") {
                 let (at, nl) = self.skip_space(self.e)?
                 let c = self.at(at)
@@ -3270,7 +3270,7 @@ impl Parser {
                     return Err(Fail(at, r"Expected a string, { or an element"))
                 }
             }
-            if !self.opt.classic && bytes.eq(name, sys.lit("key")) {
+            if !self.opt.classic && bytes.eq(name, "key".bytes()) {
                 key = value
                 continue
             }
@@ -3375,7 +3375,7 @@ impl Parser {
             bytes.append(inout b.out, key)
         }
         b.out.push(41)
-        let function = if self.opt.classic { self.opt.factory } else if children > 1 || spread { sys.lit("$jsxs") } else { sys.lit("$jsx") }
+        let function = if self.opt.classic { self.opt.factory } else if children > 1 || spread { "$jsxs".bytes() } else { "$jsx".bytes() }
         Ok(bytes.concat(function, b.out))
     }
 
@@ -3412,7 +3412,7 @@ impl Parser {
             self.opt.source = v
             self.opt.classic = false
         }
-        if let Some(v) = pragma(head, "@jsxRuntime ") { self.opt.classic = bytes.eq(v, sys.lit("classic")) }
+        if let Some(v) = pragma(head, "@jsxRuntime ") { self.opt.classic = bytes.eq(v, "classic".bytes()) }
         if let Some(v) = pragma(head, "@jsx ") {
             self.opt.factory = v
             self.opt.classic = true
@@ -3480,7 +3480,7 @@ impl Parser {
         bytes.append(inout out, more)
         if self.jsx_used && !self.opt.classic {
             put(inout out, "\n;import{{jsx as $jsx,jsxs as $jsxs,Fragment as $Fragment}}from")
-            bytes.append(inout out, quote(bytes.concat(self.opt.source, sys.lit("/jsx-runtime"))))
+            bytes.append(inout out, quote(bytes.concat(self.opt.source, "/jsx-runtime".bytes())))
             out.push(59)
         }
         Ok(out)
@@ -3498,7 +3498,7 @@ impl Parser {
                 self.erase_statement(r.s, r.e)
                 continue
             }
-            let mut text = sys.lit(if r.exported { "export const " } else { "const " })
+            let mut text = if r.exported { "export const ".bytes() } else { "const ".bytes() }
             bytes.append(inout text, r.local)
             put(inout text, if self.is_module { "=$require" } else { "=require" })
             self.replace(r.s, r.word + 7, text)
@@ -3510,7 +3510,7 @@ impl Parser {
         }
         match self.module_exports {
             Some((s, equals, e)) => {
-                self.replace(s, equals, sys.lit(if self.is_module { "const $exports=" } else { "module.exports=" }))
+                self.replace(s, equals, if self.is_module { "const $exports=".bytes() } else { "module.exports=".bytes() })
                 if self.is_module {
                     put(inout more, "\n;")
                     put(inout more, r"export{$exports as default,$exports as 'module.exports'};")
@@ -3534,7 +3534,7 @@ impl Parser {
 }
 
 private fn pragma(head: List[u8], name: str) -> Option[List[u8]] {
-    let at = bytes.find(head, sys.lit(name), 0)? + name.len()
+    let at = bytes.find(head, name.bytes(), 0)? + name.len()
     let mut s = at
     while s < head.len() && head[s] == 32 { s += 1 }
     let mut e = s
@@ -3663,7 +3663,7 @@ fn hoist(js: List[u8], esm: bool) -> Result[Option[List[u8]], Fail] {
             let any = p.statement()?
             continue
         }
-        let (mut from, mut names) = (start, sys.lit(""))
+        let (mut from, mut names) = (start, "".bytes())
         if kind == 3 { // const x = vi.hoisted(...)
             let m = p.mark()
             p.next()?
@@ -3678,12 +3678,12 @@ fn hoist(js: List[u8], esm: bool) -> Result[Option[List[u8]], Fail] {
         let any = p.statement()?
         if kind == 2 && uses_module(p, p.slice(from, p.pe), bound) { continue }
         n += 1
-        let name = bytes.concat(sys.lit("$mock"), bytes.from_i64(n))
-        let mut head = sys.lit(if esm { "async function " } else { "function " })
+        let name = bytes.concat("$mock".bytes(), bytes.from_i64(n))
+        let mut head = if esm { "async function ".bytes() } else { "function ".bytes() }
         bytes.append(inout head, name)
         put(inout head, if kind == 3 { r"(){let $value=" } else { r"(){return " })
         if from > start { p.edits.push(Edit(start, from, true, head)) } else { p.insert(start, head) }
-        p.insert(p.pe, sys.lit(if kind == 3 { r";return $value}" } else { r"}" }))
+        p.insert(p.pe, if kind == 3 { r";return $value}".bytes() } else { r"}".bytes() })
         if kind == 3 {
             put(inout calls, "const ")
             bytes.append(inout calls, names)
@@ -3829,7 +3829,7 @@ impl Parser {
         if self.word("from") { self.next()? }
         if self.t != STR { return self.fail("Expected the name of a module") }
         let from = self.slice(self.s, self.e)
-        let mut call = sys.lit("await import(")
+        let mut call = "await import(".bytes()
         bytes.append(inout call, from)
         self.next()?
         if self.word("with") {
@@ -3865,6 +3865,6 @@ impl Parser {
             out.push(59)
         }
         let m = bytes.slice(from, 1, from.len() - 1)
-        Ok((out, bytes.eq(m, sys.lit("vitest")) || bytes.eq(m, sys.lit("@jest/globals")) || bytes.eq(m, sys.lit("bao:test"))))
+        Ok((out, bytes.eq(m, "vitest".bytes()) || bytes.eq(m, "@jest/globals".bytes()) || bytes.eq(m, "bao:test".bytes())))
     }
 }

@@ -28,7 +28,7 @@ private type Reader = {
     waits: bool, // has an await outside of brackets, which the body of `async () => a && await b` has too
 }
 
-private fn is(a: List[u8], b: str) -> bool { a.len() == b.len() && bytes.eq(a, sys.lit(b)) }
+private fn is(a: List[u8], b: str) -> bool { a.len() == b.len() && bytes.eq(a, b.bytes()) }
 private fn word_byte(b: u8) -> bool { bytes.is_ident(b) || b == 36 || b >= 128 }
 
 // Words after which an expression starts. By length, as this is asked of every word.
@@ -58,7 +58,7 @@ impl Reader {
             } else if c == 47 && self.byte(i + 1) == 47 {
                 i = bytes.find_byte(self.src, 10, i).unwrap_or(n)
             } else if c == 47 && self.byte(i + 1) == 42 {
-                i = bytes.find(self.src, sys.lit("*/"), i + 2).unwrap_or(n) + 2
+                i = bytes.find(self.src, "*/".bytes(), i + 2).unwrap_or(n) + 2
             } else {
                 return i
             }
@@ -75,7 +75,7 @@ impl Reader {
     // The place after the text `t` if it is the next token at `i`.
     fn eat(self, i: usize, t: str) -> Option[usize] {
         let i = self.skip(i)
-        let want = sys.lit(t)
+        let want = t.bytes()
         if i + want.len() > self.src.len() { return None }
         for k in 0..want.len() {
             if self.src[i + k] != want[k] { return None }
@@ -245,7 +245,7 @@ impl Reader {
                         if let Some(e) = self.eat(d, ")") {
                             if let Some(f) = self.eat(e, ".forEach") {
                                 let end = if f + 400 < self.src.len() { f + 400 } else { self.src.len() }
-                                if bytes.find(bytes.slice(self.src, f, end), sys.lit("exports"), 0).is_none() { return }
+                                if bytes.find(bytes.slice(self.src, f, end), "exports".bytes(), 0).is_none() { return }
                                 for (v, x) in self.required {
                                     if bytes.eq(v, variable) { self.out.from.push(x) }
                                 }

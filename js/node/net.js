@@ -39,6 +39,8 @@ const systemError = (message, syscall, fields) => {
 // because of the directory is given by way of that directory.
 const { longest: LONGEST, abstract, fromHere } = system.sockets;
 const socketPath = (path) => {
+  const pipe = system.pipe(path);
+  if (pipe) return pipe;
   if (path[0] === '\0') { if (!abstract || Buffer.byteLength(path) > 108) throw new Error('invalid argument'); return `\x01${path.slice(1)}`; } // one without a file
   if (path.startsWith('/')) { if (Buffer.byteLength(path) > LONGEST) throw new Error('invalid argument'); return path; }
   const full = require('path').resolve(path);
@@ -790,7 +792,8 @@ const bind = (options, open) => {
   };
   if (path) {
     attempt(String(path));
-    if (readableAll || writableAll) require('fs').chmodSync(socketPath(String(path)), 0o755 | (readableAll ? 0o444 : 0) | (writableAll ? 0o222 : 0));
+    // Who else may connect to a named pipe cannot be said: it is for the same user and administrators.
+    if ((readableAll || writableAll) && !system.pipe(String(path))) require('fs').chmodSync(socketPath(String(path)), 0o755 | (readableAll ? 0o444 : 0) | (writableAll ? 0o222 : 0));
     return { host: path, address: path };
   }
   const at = (name) => ({ host: name, address: { address: name, family: name.includes(':') ? 'IPv6' : 'IPv4', port: attempt(name) } });

@@ -177,7 +177,7 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   the folder, code is allowed by its folder, and packages as `node_modules/`. What is `false` in `package.json` stays so.
 - **Permissions for a part of the network.** `--allow-net` alone allows all of it, and `--allow-net=<host>` (once for each) only that: a name,
   `*.example.com`, an address, a range such as `10.0.0.0/8`, `*` for the whole internet, each with `:port` or for every port, or
-  `unix:/path`. It holds for connections, redirects, datagrams, names that are looked up, and the address that a server listens at. A name
+  `unix:/path`, or `unix:\\.\pipe\name` for a named pipe of Windows. It holds for connections, redirects, datagrams, names that are looked up, and the address that a server listens at. A name
   may lead to a private address only if it is allowed by itself: `*` and `*.example.com` do not reach the machine, its
   local network, or a cloud's metadata at `169.254.169.254`, whatever a name resolves to. An allowed name allows its addresses, so another site that has the
   same address and port can be reached, too. `dns.resolve()` also needs the DNS server's address. The error names the option that would allow

@@ -26,6 +26,7 @@ const system = {
   dlopen: { RTLD_GLOBAL: 256, RTLD_LOCAL: 0, RTLD_DEEPBIND: 8 },
   // What the system says about itself, by the names of Linux's files.
   text: (path) => { try { return internal.toText(__bao_file(1, path)); } catch { return ''; } },
+  pipe: () => undefined, // the name of a named pipe, if the path is one
   // Unix sockets: the longest path, whether there are ones without a file, and a path from the current folder that is short.
   sockets: { longest: 107, abstract: true, fromHere: (path) => `/proc/self/cwd/${path}` },
 };

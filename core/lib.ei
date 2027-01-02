@@ -27,18 +27,18 @@ export fn start_tasks() uses threads { spawn(|| -> () {}).join() }
 /// 4 more if the host has names of conditions as the text of an operation, and 8 more if only those hold.
 export fn resolve_module(specifier: str, referrer: str, require: i32) -> i32 uses fs, ffi {
     let names = if require / 4 % 2 == 1 { loop.text(0) } else { List.new() }
-    resolve.resolve(sys.lit(specifier), sys.lit(referrer), packages.Want(require % 2 == 1, false, names, require / 8 % 2 == 1), require / 2 % 2 == 1)
+    resolve.resolve(specifier.bytes(), referrer.bytes(), packages.Want(require % 2 == 1, false, names, require / 8 % 2 == 1), require / 2 % 2 == 1)
 }
 
 export fn load_module(file: str, mocks: i32) -> i32 uses io, fs, net, ffi {
-    resolve.load(sys.lit(file), mocks == 1)
+    resolve.load(file.bytes(), mocks == 1)
 }
 
 /// The same for a text that the host has as the text of an operation.
-export fn load_text(file: str) -> i32 uses fs, ffi { resolve.load_text(sys.lit(file), loop.text(0), false) }
+export fn load_text(file: str) -> i32 uses fs, ffi { resolve.load_text(file.bytes(), loop.text(0), false) }
 
 /// What a CommonJS module exports. The host has its JavaScript as the text of an operation.
-export fn module_names(file: str) -> i32 uses fs, ffi { resolve.names(sys.lit(file), loop.text(0)) }
+export fn module_names(file: str) -> i32 uses fs, ffi { resolve.names(file.bytes(), loop.text(0)) }
 
 /// A file operation that JavaScript waits for: 0 and its result, or 1 and why it failed.
 /// The host has the path and the data as the texts of an operation.
@@ -71,7 +71,7 @@ export fn transpile() -> i32 uses ffi { resolve.transpile(loop.text(0), loop.tex
 export fn listen(host: str, port: i32) -> i64 uses io, net, ffi {
     // A host that starts with `+` shares the port with other programs that ask for the same, and one that starts with
     // `#` is a socket that is there already.
-    let name = sys.lit(host)
+    let name = host.bytes()
     let rest = if name.len() > 0 { bytes.slice(name, 1, name.len()) } else { name }
     let r = if rest.len() < name.len() && name[0] == 43 {
         programs.shared_port(rest, port, true)
@@ -114,16 +114,16 @@ export fn build() uses io, fs, clock, ffi, threads, net {
 }
 
 /// The options that package.json has for this program (core/permissions.ei).
-export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.options(sys.lit(program)) }
+export fn program_permissions(program: str) -> i32 uses fs, ffi { permissions.options(program.bytes()) }
 
 /// `bao check` (check.ei). Ends the process.
 export fn check_types() uses io, fs, net, ffi { checker.command(given()) }
 
 /// `bao permissions` (learn.ei): the arguments are those of the program to run. Ends the process.
-export fn learn_permissions(program: str, write: i32) uses io, fs, net, clock, ffi { learn.command(sys.lit(program), write == 1, given()) }
+export fn learn_permissions(program: str, write: i32) uses io, fs, net, clock, ffi { learn.command(program.bytes(), write == 1, given()) }
 
 /// A source map (sourcemaps.ei). The host has what the file says of it as the text of an operation.
-export fn read_map(file: str) -> i32 uses fs, ffi { sourcemaps.read(sys.lit(file), loop.text(0)) }
+export fn read_map(file: str) -> i32 uses fs, ffi { sourcemaps.read(file.bytes(), loop.text(0)) }
 
 /// The memory that a container leaves this program, or 0 (core/limits.ei).
 export fn memory_limit() -> i64 uses fs { limits.memory() }
@@ -136,14 +136,14 @@ private fn given() -> List[List[u8]] uses ffi {
 }
 
 /// `bao run <name>` (runner.ei), as for `install`; comes back if there is no such script or command.
-export fn run_script(name: str) uses io, fs, net, ffi { runner.script(sys.lit(name), given()) }
+export fn run_script(name: str) uses io, fs, net, ffi { runner.script(name.bytes(), given()) }
 export fn list_scripts() uses io, fs { runner.list() }
 /// `--run <name>`
-export fn run_as_node(name: str) uses io, fs, net, ffi { runner.as_node(sys.lit(name), given()) }
+export fn run_as_node(name: str) uses io, fs, net, ffi { runner.as_node(name.bytes(), given()) }
 /// `--watch`: the arguments are those of the program to start again and again.
 export fn watch(number: i32, building: i32) uses io, fs, net, clock, ffi { runner.watch(number, building == 1, given()) }
 /// Tells the process that watches, if there is one, of a file that is loaded.
-export fn loaded(file: str) uses io, fs { runner.loaded(sys.lit(file), false, false) }
+export fn loaded(file: str) uses io, fs { runner.loaded(file.bytes(), false, false) }
 
 /// Runs a worker on the thread that calls this.
 export fn run_worker(id: i64) uses io, fs, net, clock, threads, ffi { loop.live(id) }

@@ -254,7 +254,7 @@ private fn response(q: http.Request, a: Answer, tell: sockets.Tell, settle: sock
 /// Listens on an address, so that `Bao.serve` can answer the real port at once: the socket times
 /// 65536 plus the port.
 fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net {
-    let a = match sockets.unix(host) {
+    let a = match sockets.unix(host)? {
         Some(path) => path,
         None => net.parse(host, port)?,
     }
@@ -271,7 +271,7 @@ fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net 
 /// As `net.listener`, but one that listens at all addresses of IPv6 takes those of IPv4 too, which Windows does not do by
 /// itself.
 private fn bound(s: i32, a: net.Addr) -> Result[i32, ioerror.Error] uses net {
-    if a.family != net.UNIX { net.set_option(s, net.REUSE_ADDR, 1)? }
+    if a.family == net.IPV4 || a.family == net.IPV6 { net.set_option(s, net.REUSE_ADDR, 1)? }
     if a.family == net.IPV6 { net.set_option(s, net.V6_ONLY, 0)? }
     net.bind(s, a)?
     net.listen(s, 128)?
