@@ -148,7 +148,7 @@ int end(Stream& s)
 
 bool add(int64_t id, int fd, std::string&& greeting)
 {
-    if (!streams)
+    if (!streams || isNamedPipe(fd)) // for a pipe, core/sockets.ei knows how one side ends
         return false;
     neverBlock(fd);
     if (!watchSocket(streams->poller, fd, kStream | (static_cast<uint64_t>(id) & (kStream - 1)), true))

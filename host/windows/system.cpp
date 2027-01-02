@@ -472,6 +472,13 @@ int64_t sendSome(int socket, const void* data, size_t size)
 void endSending(int socket) { ec_sock_shutdown(socket, 1); }
 void breakConnection(int fd) { ec_sock_setopt(fd, 15, 1); } // closing it resets it; an end that was told before would come first
 
+bool isNamedPipe(int fd)
+{
+    if (ec_sock_name(fd, 0) < 0)
+        return false;
+    std::string at = taken();
+    return !at.empty() && at[0] == 3; // as std/net numbers them
+}
 int familyOfSocket(int fd)
 {
     if (ec_sock_name(fd, 0) < 0)

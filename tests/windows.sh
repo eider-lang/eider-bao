@@ -35,7 +35,6 @@ try 'all of it' -e 'const { spawn } = require("child_process"), net = require("n
 # Named pipes, with a permission for some; `..` would lead to other devices
 [ -z "${OS:-}" ] || try 'hello over http ERR_ACCESS_DENIED' --permission '--allow-net=unix:\\.\pipe\bao-try*' -e 'const http = require("http"), net = require("net"), at = "//./pipe/bao-try"; const code = (path) => new Promise((done) => net.connect(path).on("error", (e) => done(e.code))); const s = http.createServer((q, r) => r.end("hello")).listen(at, () => http.get({ socketPath: at }, async (r) => { console.log(String((await r.toArray()).join("")), "over http", await code("//./pipe/other")); process.exit(); }))'
 [ -z "${OS:-}" ] || try EINVAL -e 'require("net").connect("//./pipe/a/../../C:/x").on("error", (e) => console.log(e.code))'
-for k in quiet both half; do echo "ending: $k"; timeout 15 "$bao" tests/windows/ending.cjs $k; done # TEMPORARY
 # https, by each of the two ways in bao
 try '200 200' -e 'const https = require("https"), at = "https://registry.npmjs.org/is-number/latest"; const one = (await fetch(at)).status; https.get(at, (r) => { console.log(one, r.statusCode); r.destroy(); })'
 # package.json's scripts, and --watch

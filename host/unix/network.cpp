@@ -32,6 +32,7 @@ int64_t sendSome(int socket, const void* data, size_t size)
     return n >= 0 ? n : errno == EAGAIN || errno == EWOULDBLOCK ? kLater : kFailed;
 }
 
+bool isNamedPipe(int) { return false; }
 void endSending(int socket) { shutdown(socket, SHUT_WR); }
 
 bool waitForWaker(int waker, double milliseconds)

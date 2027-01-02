@@ -84,6 +84,7 @@ std::string errorText(int number); // what the system says of an error, in the w
 int64_t receiveSome(int socket, void* out, size_t most);
 int64_t sendSome(int socket, const void* data, size_t size);
 void endSending(int socket);
+bool isNamedPipe(int fd); // of Windows: it cannot end one direction alone
 void breakConnection(int fd); // the other side hears of a reset, not of an end
 int familyOfSocket(int fd); // 4 or 6, 0 for another one, -1 if it is no socket
 int64_t adoptDatagram(int fd); // a socket from elsewhere: 4 or 6 if it is one for UDP, or minus the system's error number
