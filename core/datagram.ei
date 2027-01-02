@@ -10,48 +10,48 @@ import bao_core.sockets // bao_tune
 import bao_core.system
 
 // js/node/dgram.js has the same list. 14 is the host's (adoptDatagram).
-const OPEN: i32 = 1
-const BIND: i32 = 2
-const CONNECT: i32 = 3
-const DISCONNECT: i32 = 4
-const SEND: i32 = 5
-const RECEIVE: i32 = 6
-const NAME: i32 = 7
-const OPTION: i32 = 8
-const MEMBERSHIP: i32 = 9
-const SOURCE_MEMBERSHIP: i32 = 10
-const MULTICAST_INTERFACE: i32 = 11
-const SHUTDOWN: i32 = 12
-const CLOSE: i32 = 13
-const INTERFACES: i32 = 15 // for js/node/os.js
+private const OPEN: i32 = 1
+private const BIND: i32 = 2
+private const CONNECT: i32 = 3
+private const DISCONNECT: i32 = 4
+private const SEND: i32 = 5
+private const RECEIVE: i32 = 6
+private const NAME: i32 = 7
+private const OPTION: i32 = 8
+private const MEMBERSHIP: i32 = 9
+private const SOURCE_MEMBERSHIP: i32 = 10
+private const MULTICAST_INTERFACE: i32 = 11
+private const SHUTDOWN: i32 = 12
+private const CLOSE: i32 = 13
+private const INTERFACES: i32 = 15 // for js/node/os.js
 
 // How to bind
-const REUSE_ADDRESS: i64 = 1
-const ONLY_IPV6: i64 = 2
-const REUSE_PORT: i64 = 4
+private const REUSE_ADDRESS: i64 = 1
+private const ONLY_IPV6: i64 = 2
+private const REUSE_PORT: i64 = 4
 
-const BROADCAST: i64 = 1
-const TTL: i64 = 2
-const MULTICAST_TTL: i64 = 3
-const MULTICAST_LOOP: i64 = 4
-const RECEIVE_BUFFER: i64 = 5
+private const BROADCAST: i64 = 1
+private const TTL: i64 = 2
+private const MULTICAST_TTL: i64 = 3
+private const MULTICAST_LOOP: i64 = 4
+private const RECEIVE_BUFFER: i64 = 5
 
-const EBADF: i64 = -9
-const EINVAL: i64 = -22
-const MOST: i64 = 65536
+private const EBADF: i64 = -9
+private const EINVAL: i64 = -22
+private const MOST: i64 = 65536
 
 /// How it ended, and what there is to tell.
-pub type Answer = { number: i64, data: List[u8] }
+type Answer = { number: i64, data: List[u8] }
 
-fn number(n: i64) -> Answer { Answer(n, List.new()) }
+private fn number(n: i64) -> Answer { Answer(n, List.new()) }
 
-fn family_of(s: i32) -> i32 uses net, ffi {
+private fn family_of(s: i32) -> i32 uses net, ffi {
     if os.sock_name(s, false) < 0 { return 0 }
     let raw = sys.take()
     net.decode(raw, 0, raw.len()).family
 }
 
-fn set_option(s: i32, which: i64, value: i64) -> i64 uses net, ffi {
+private fn set_option(s: i32, which: i64, value: i64) -> i64 uses net, ffi {
     if value > 2147483647 || value < -2147483648 || (which == TTL && (value < 1 || value > 255)) || (which == MULTICAST_TTL && (value < 0 || value > 255)) { return EINVAL }
     if which == BROADCAST { return os.sock_setopt(s, net.BROADCAST, value) }
     if which >= RECEIVE_BUFFER {
@@ -62,10 +62,10 @@ fn set_option(s: i32, which: i64, value: i64) -> i64 uses net, ffi {
     os.sock_setopt(s, if which == TTL { net.TTL } else if which == MULTICAST_TTL { net.MULTICAST_TTL } else { net.MULTICAST_LOOP }, value)
 }
 
-const NO_INTERFACE: u32 = 16777215 // the system says what is wrong with it; from 2^24 on, Windows takes it for an address
+private const NO_INTERFACE: u32 = 16777215 // the system says what is wrong with it; from 2^24 on, Windows takes it for an address
 
 // The number of the interface that has this address, as Node names one for IPv4; for IPv6 it is the scope.
-fn interface_of(family: i32, text: List[u8]) -> Option[u32] uses net, ffi {
+private fn interface_of(family: i32, text: List[u8]) -> Option[u32] uses net, ffi {
     let at = address.parse(family, text, 0)?
     if family == net.IPV6 { return Some(at.scope) }
     if at.ip[0] == 0 && at.ip[1] == 0 && at.ip[2] == 0 && at.ip[3] == 0 { return Some(0) }
@@ -75,7 +75,7 @@ fn interface_of(family: i32, text: List[u8]) -> Option[u32] uses net, ffi {
     Some(NO_INTERFACE)
 }
 
-fn membership(s: i32, group: List[u8], source: List[u8], interface: List[u8], join: bool) -> Option[i64] uses net, ffi {
+private fn membership(s: i32, group: List[u8], source: List[u8], interface: List[u8], join: bool) -> Option[i64] uses net, ffi {
     let family = family_of(s)
     let to = net.encode(address.parse(family, group, 0)?)
     let on = if interface.len() > 0 { interface_of(family, interface)? } else { 0 }
@@ -85,7 +85,7 @@ fn membership(s: i32, group: List[u8], source: List[u8], interface: List[u8], jo
 
 // For each address a line of: interface, address, bits of the network, hardware address, 1 for loopback, and scope, with
 // tabs between them
-fn interfaces() -> Answer uses net {
+private fn interfaces() -> Answer uses net {
     let all = match net.interfaces() {
         Ok(all) => all
         Err(_) => { return number(0) }
@@ -110,7 +110,7 @@ fn interfaces() -> Answer uses net {
     Answer(0, out)
 }
 
-fn bind(s: i32, a: net.Addr, how: i64) -> i64 uses net, ffi {
+private fn bind(s: i32, a: net.Addr, how: i64) -> i64 uses net, ffi {
     if (how & REUSE_ADDRESS) != 0 { let done = os.sock_setopt(s, if system.here().shares_as_port { net.REUSE_PORT } else { net.REUSE_ADDR }, 1) }
     if (how & REUSE_PORT) != 0 {
         let n = os.sock_setopt(s, net.REUSE_PORT, 1)
@@ -124,7 +124,7 @@ fn bind(s: i32, a: net.Addr, how: i64) -> i64 uses net, ffi {
     os.sock_bind(s)
 }
 
-pub fn run(call: i32, s: i32, first: List[u8], second: List[u8], a: i64, b: i64) -> Answer uses io, net, ffi {
+fn run(call: i32, s: i32, first: List[u8], second: List[u8], a: i64, b: i64) -> Answer uses io, net, ffi {
     if call == OPEN { return number(os.sock_open(if a == 6 { net.IPV6 } else { net.IPV4 }, net.DATAGRAM, true)) }
     if call == RECEIVE { // "address port", NUL, what came
         let n = os.sock_recvfrom(s, MOST)

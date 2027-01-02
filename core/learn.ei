@@ -19,42 +19,42 @@ import bao_core.packages
 import bao_core.permissions
 import bao_core.system
 
-const RECORD: str = "BAO_PERMISSION_RECORD"
+private const RECORD: str = "BAO_PERMISSION_RECORD"
 /// More than this many files of a folder are the folder, and more than this many ports of a host all of them.
-const FEW: usize = 3
-fn all_names() -> List[str] { List["fs-read", "fs-write", "child-process", "worker", "net", "addons", "wasi", "inspector", "openssl-store", "ffi"] }
+private const FEW: usize = 3
+private fn all_names() -> List[str] { List["fs-read", "fs-write", "child-process", "worker", "net", "addons", "wasi", "inspector", "openssl-store", "ffi"] }
 
-fn b(s: str) -> List[u8] { s.bytes() }
-fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
-fn tell(parts: List[List[u8]]) uses io { stdio.errln(say(parts)) }
-fn fail(parts: List[List[u8]]) uses io {
+private fn b(s: str) -> List[u8] { s.bytes() }
+private fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+private fn tell(parts: List[List[u8]]) uses io { stdio.errln(say(parts)) }
+private fn fail(parts: List[List[u8]]) uses io {
     tell(parts)
     env.exit(1)
 }
 
-fn has(all: List[List[u8]], one: List[u8]) -> bool {
+private fn has(all: List[List[u8]], one: List[u8]) -> bool {
     for x in all { if bytes.eq(x, one) { return true } }
     false
 }
-fn add(inout all: List[List[u8]], one: List[u8]) { if !has(all, one) { all.push(one) } }
-fn is_folder(p: List[u8]) -> bool { p.len() > 0 && p[p.len() - 1] == 47 }
-fn is_open(p: List[u8]) -> bool { is_folder(p) || bytes.find_byte(p, 42, 0).is_some() }
+private fn add(inout all: List[List[u8]], one: List[u8]) { if !has(all, one) { all.push(one) } }
+private fn is_folder(p: List[u8]) -> bool { p.len() > 0 && p[p.len() - 1] == 47 }
+private fn is_open(p: List[u8]) -> bool { is_folder(p) || bytes.find_byte(p, 42, 0).is_some() }
 /// The folder of a file or of a folder, with a slash at its end.
-fn above(p: List[u8]) -> List[u8] {
+private fn above(p: List[u8]) -> List[u8] {
     let n = if is_folder(p) { p.len() - 1 } else { p.len() }
     match bytes.rfind_byte(bytes.slice(p, 0, n), 47) {
         Some(i) => bytes.slice(p, 0, i + 1)
         None => List.new()
     }
 }
-fn covers(rule: List[u8], p: List[u8]) -> bool {
+private fn covers(rule: List[u8], p: List[u8]) -> bool {
     match bytes.find_byte(rule, 42, 0) {
         Some(star) => bytes.starts_with(p, bytes.slice(rule, 0, star))
         None => is_folder(rule) && bytes.starts_with(p, rule)
     }
 }
 /// Without what another one allows.
-fn least(all: List[List[u8]]) -> List[List[u8]] {
+private fn least(all: List[List[u8]]) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     for p in sort.sort(all) {
         let mut needed = !has(out, p)
@@ -65,14 +65,14 @@ fn least(all: List[List[u8]]) -> List[List[u8]] {
 }
 
 /// Code of the project comes and goes, so it is allowed by its folder.
-fn is_code(p: List[u8]) -> bool {
+private fn is_code(p: List[u8]) -> bool {
     for end in [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] { if bytes.ends_with(p, b(end)) { return true } }
     false
 }
 
 /// What to allow for these files. `base` is the project's folder, and `wide` are folders that hold more than a program's own.
 /// `made` are names with a star, for those that are others each time. `left` gets those folders that the program only looked at, and that would allow too much.
-fn rules(seen: List[List[u8]], base: List[u8], wide: List[List[u8]], reading: bool, made: List[List[u8]], inout left: List[List[u8]]) -> List[List[u8]] uses fs {
+private fn rules(seen: List[List[u8]], base: List[u8], wide: List[List[u8]], reading: bool, made: List[List[u8]], inout left: List[List[u8]]) -> List[List[u8]] uses fs {
     let mut all: List[List[u8]] = List.new()
     for p in seen {
         let mut one = p.copy()
@@ -107,7 +107,7 @@ fn rules(seen: List[List[u8]], base: List[u8], wide: List[List[u8]], reading: bo
 }
 
 /// As package.json has it: from its own folder, if that is not far.
-fn written(p: List[u8], base: List[u8]) -> List[u8] {
+private fn written(p: List[u8], base: List[u8]) -> List[u8] {
     if bytes.eq(p, base) { return b(".") }
     if bytes.starts_with(p, base) { return bytes.slice(p, base.len(), p.len()) }
     // The packages of a workspace are in a folder above it.
@@ -119,7 +119,7 @@ fn written(p: List[u8], base: List[u8]) -> List[u8] {
     p
 }
 
-fn host_of(rule: List[u8]) -> List[u8] {
+private fn host_of(rule: List[u8]) -> List[u8] {
     if bytes.starts_with(rule, b("unix:")) { return rule }
     match bytes.rfind_byte(rule, 58) {
         Some(i) => if rule[rule.len() - 1] == 93 { rule } else { bytes.slice(rule, 0, i) }
@@ -127,12 +127,12 @@ fn host_of(rule: List[u8]) -> List[u8] {
     }
 }
 
-fn is_here(host: List[u8]) -> bool {
+private fn is_here(host: List[u8]) -> bool {
     for one in ["localhost", "[::1]", "[::]", "0.0.0.0"] { if bytes.eq(host, b(one)) { return true } }
     bytes.starts_with(host, b("127."))
 }
 
-fn hosts(reached: List[List[u8]], looked: List[List[u8]], bound: List[List[u8]], known: bool) -> List[List[u8]] {
+private fn hosts(reached: List[List[u8]], looked: List[List[u8]], bound: List[List[u8]], known: bool) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     // A server on any port is most often for the program itself, which then reaches another port each time.
     let mut any = false
@@ -153,7 +153,7 @@ fn hosts(reached: List[List[u8]], looked: List[List[u8]], bound: List[List[u8]],
 }
 
 /// An object with one of its values another one, or one more.
-fn with(inout d: json.Doc, object: Option[u32], key: List[u8], value: u32) -> u32 {
+private fn with(inout d: json.Doc, object: Option[u32], key: List[u8], value: u32) -> u32 {
     let mut keys: List[List[u8]] = List.new()
     let mut values: List[u32] = List.new()
     let mut there = false
@@ -173,7 +173,7 @@ fn with(inout d: json.Doc, object: Option[u32], key: List[u8], value: u32) -> u3
     json.new_object(inout d, keys, values)
 }
 
-fn object_in(d: json.Doc, at: Option[u32], key: str) -> Option[u32] {
+private fn object_in(d: json.Doc, at: Option[u32], key: str) -> Option[u32] {
     match at {
         Some(o) => match json.field(d, o, key) {
             Some(v) if json.kind(d, v) == json.OBJECT => Some(v)
@@ -183,14 +183,14 @@ fn object_in(d: json.Doc, at: Option[u32], key: str) -> Option[u32] {
     }
 }
 
-fn text(d: json.Doc, id: u32) -> List[u8] {
+private fn text(d: json.Doc, id: u32) -> List[u8] {
     let mut out: List[u8] = List.new()
     manifest.pretty(d, id, 0, inout out)
     out
 }
 
 /// The package.json that the program's permissions are in or belong in: the first one above it that has any, or the first one.
-fn place(program: List[u8]) -> Option[List[u8]] uses fs {
+private fn place(program: List[u8]) -> Option[List[u8]] uses fs {
     let mut nearest: Option[List[u8]] = None
     for dir in packages.parents(program) {
         let file = path.join(dir, b("package.json"))
@@ -203,7 +203,7 @@ fn place(program: List[u8]) -> Option[List[u8]] uses fs {
 }
 
 /// Runs it to its end. Ctrl+C is for the program, and this hears of it only so that it stays.
-fn run(arguments: List[List[u8]], list: List[u8]) -> i32 uses io, fs, net, clock {
+private fn run(arguments: List[List[u8]], list: List[u8]) -> i32 uses io, fs, net, clock {
     for s in [signal.INT, signal.TERM, signal.HUP] { let watched = signal.watch(s) }
     let pid = match child.start_with(arguments, child.options().with_name(b("bao")).with_env(b(RECORD), list)) {
         Ok(c) => c.pid
@@ -228,7 +228,7 @@ fn run(arguments: List[List[u8]], list: List[u8]) -> i32 uses io, fs, net, clock
 }
 
 /// `arguments` are those of bao with the program and its own, as the host was given them.
-pub fn command(program: List[u8], write: bool, arguments: List[List[u8]]) uses io, fs, net, clock, ffi {
+fn command(program: List[u8], write: bool, arguments: List[List[u8]]) uses io, fs, net, clock, ffi {
     let real = fs.canonical(program).unwrap_or(program)
     if bytes.find(real, b("/node_modules/"), 0).is_some() { fail(List[b("error: a program in node_modules has no permissions of a project")]) }
     let file = place(real)

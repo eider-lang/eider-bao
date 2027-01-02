@@ -1,7 +1,7 @@
 //! macOS, as core/system.ei tells it. The values are in the order of core/platform.ei.
 import bao_core.platform
 
-pub fn system() -> platform.System {
+fn system() -> platform.System {
     platform.System(
         "darwin", "macOS", // name, title
         "macos", "", "none", // release, exe, libc
@@ -13,4 +13,4 @@ pub fn system() -> platform.System {
     )
 }
 
-pub fn signals() -> List[(i32, i32)] { List[(10, 30), (12, 31), (17, 20), (18, 19), (19, 17), (20, 18)] }
+fn signals() -> List[(i32, i32)] { List[(10, 30), (12, 31), (17, 20), (18, 19), (19, 17), (20, 18)] }

@@ -7,10 +7,10 @@ import std.env
 import std.fs
 import bao_core.system
 
-pub type Config = { values: Map[List[u8], List[u8]] }
+type Config = { values: Map[List[u8], List[u8]] }
 
 /// `dir` is the project's directory.
-pub fn load(dir: List[u8]) -> Config uses io, fs {
+fn load(dir: List[u8]) -> Config uses io, fs {
     let mut c = Config(Map.new())
     let home = system.home().unwrap_or(sys.lit("/"))
     for file in List[fs.join(home, sys.lit(".npmrc")), fs.join(dir, sys.lit(".npmrc"))] {
@@ -37,7 +37,7 @@ pub fn load(dir: List[u8]) -> Config uses io, fs {
 }
 
 // `${NAME}` is a variable of the environment. One that is not set stays as it is written.
-fn expanded(v: List[u8]) -> List[u8] uses io {
+private fn expanded(v: List[u8]) -> List[u8] uses io {
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
     while i < v.len() {

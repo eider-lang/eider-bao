@@ -11,7 +11,7 @@ import bao_core.packages
 import bao_core.resolve
 
 /// For the host: answers 1 if there are none, 2 and why if they are wrong.
-pub fn options(program: List[u8]) -> i32 uses fs, ffi {
+fn options(program: List[u8]) -> i32 uses fs, ffi {
     match of(program, false) {
         Ok(Some(all)) => resolve.done(0, all)
         Ok(None) => resolve.done(1, List.new())
@@ -22,7 +22,7 @@ pub fn options(program: List[u8]) -> i32 uses fs, ffi {
 /// The options for a program, each ended by a NUL: `--permission` and one `--allow-...` for each thing. They come from the first
 /// package.json above it that has any, so one for a part of the project without them changes nothing. Paths are as
 /// seen from there, or stay as they are `written`. There are none for a program of a package in node_modules.
-pub fn of(program: List[u8], written: bool) -> Result[Option[List[u8]], List[u8]] uses fs {
+fn of(program: List[u8], written: bool) -> Result[Option[List[u8]], List[u8]] uses fs {
     let file = match fs.canonical(program) {
         Ok(f) => f
         Err(_) => { return Ok(None) }
@@ -48,7 +48,7 @@ pub fn of(program: List[u8], written: bool) -> Result[Option[List[u8]], List[u8]
     Ok(None)
 }
 
-fn read(d: json.Doc, wanted: u32, dir: List[u8]) -> Result[List[u8], List[u8]] {
+private fn read(d: json.Doc, wanted: u32, dir: List[u8]) -> Result[List[u8], List[u8]] {
     let mut out = "--permission".bytes()
     out.push(0)
     if json.kind(d, wanted) != json.OBJECT { return Err(" must be an object".bytes()) }
@@ -97,7 +97,7 @@ fn read(d: json.Doc, wanted: u32, dir: List[u8]) -> Result[List[u8], List[u8]] {
     Ok(out)
 }
 
-fn option(inout out: List[u8], name: List[u8], value: List[u8]) {
+private fn option(inout out: List[u8], name: List[u8], value: List[u8]) {
     bytes.append(inout out, "--allow-".bytes())
     bytes.append(inout out, name)
     bytes.append(inout out, value)

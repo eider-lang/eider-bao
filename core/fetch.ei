@@ -16,11 +16,11 @@ import compression.codec
 import bao_core.files
 import bao_core.greet
 
-const MAX_BODY: usize = 1073741824
+private const MAX_BODY: usize = 1073741824
 
 /// `trust` is as for `greet.connector`. Each has connections of its own: one that was made without
 /// checking the server is never used where it has to be checked.
-pub fn client(trust: List[u8]) -> pool.Client uses ffi, io, clock {
+fn client(trust: List[u8]) -> pool.Client uses ffi, io, clock {
     let mut limits = http.limits()
     limits.max_body = MAX_BODY
     limits.max_head = 262144
@@ -31,10 +31,10 @@ pub fn client(trust: List[u8]) -> pool.Client uses ffi, io, clock {
         .with_connector(|name: List[u8], protocols: List[List[u8]]| -> transport.Connector { greet.connector(trust, name, protocols) })
 }
 
-pub fn trusted(head: List[u8]) -> List[u8] { bytes.split(head, 0)[3] }
+fn trusted(head: List[u8]) -> List[u8] { bytes.split(head, 0)[3] }
 
 /// A request in progress, or a response whose body is not over.
-pub type Going = { stop: task.CancellationToken, more: chan.Channel[i64], task: Task[()] }
+type Going = { stop: task.CancellationToken, more: chan.Channel[i64], task: Task[()] }
 
 impl Going {
     /// Gives it up. A response's head that is still awaited is waited for, but nobody is told.
@@ -45,14 +45,14 @@ impl Going {
 }
 
 /// The most that is read before JavaScript has asked for it.
-const AHEAD: usize = 65536
+private const AHEAD: usize = 65536
 
 /// Sends a request. `head` is the method, the URL, the most redirects to follow, whom to trust (as for `client`), and the headers as
 /// name, value, name, value, each ended by a NUL. `answer(id, ...)` gets the length of the
 /// answer's head in four bytes, the head (the status, the final URL, whether the body goes on
 /// after this and the version of HTTP, then headers in the same form) and what there is of the body. Then `more` gets the
 /// id of an operation for each further piece; an empty one ends the body. `over` is called last.
-pub fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> (), over: fn() -> ()) -> Going uses net, io, clock, threads, ffi {
+fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> (), over: fn() -> ()) -> Going uses net, io, clock, threads, ffi {
     let stop = task.root()
     let more: chan.Channel[i64] = chan.bounded(4)
     let t = spawn(|| -> () {
@@ -62,7 +62,7 @@ pub fn start(c: pool.Client, id: i64, head: List[u8], body: List[u8], answer: fn
     Going(stop, more, t)
 }
 
-fn run(c: pool.Client, stop: task.CancellationToken, more: chan.Channel[i64], id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> ()) uses net, io, clock, threads, ffi {
+private fn run(c: pool.Client, stop: task.CancellationToken, more: chan.Channel[i64], id: i64, head: List[u8], body: List[u8], answer: fn(i64, Result[List[u8], String]) -> ()) uses net, io, clock, threads, ffi {
     let parts = bytes.split(head, 0)
     let mut call = pool.call("GET", parts[1])
     call.method = parts[0]
@@ -153,7 +153,7 @@ fn run(c: pool.Client, stop: task.CancellationToken, more: chan.Channel[i64], id
 }
 
 // `brotli` is the number of the host's decoder, if there is one; `more` says that it has more without input.
-type Source = { body: pool.Incoming, decode: List[codec.Decoder], brotli: List[u8], more: bool, ended: bool, failed: List[String] }
+private type Source = { body: pool.Incoming, decode: List[codec.Decoder], brotli: List[u8], more: bool, ended: bool, failed: List[String] }
 
 impl Source {
     /// The next piece, decompressed; None if there is none by `dl`, or at the end.
@@ -198,7 +198,7 @@ impl Source {
 }
 
 // A body is streamed, so neither its size matters nor how much it grows: no more is unpacked than is read.
-fn unlimited() -> compression.Limits {
+private fn unlimited() -> compression.Limits {
     let mut l = compression.limits()
     l.max_output = 0
     l.max_ratio = 0
@@ -206,7 +206,7 @@ fn unlimited() -> compression.Limits {
 }
 
 /// Headers from name, value, name, value, starting at `first`.
-pub fn pairs(parts: List[List[u8]], first: usize) -> List[http.Header] {
+fn pairs(parts: List[List[u8]], first: usize) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     let mut i = first
     while i + 1 < parts.len() {
@@ -216,7 +216,7 @@ pub fn pairs(parts: List[List[u8]], first: usize) -> List[http.Header] {
     out
 }
 
-pub fn joined(headers: List[http.Header]) -> List[u8] {
+fn joined(headers: List[http.Header]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for h in headers {
         bytes.append(inout out, h.name)

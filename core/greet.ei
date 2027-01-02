@@ -9,36 +9,36 @@ import std.time
 import http.transport
 import bao_core.serve
 
-extern "c" fn bao_greet_new(socket: i32, trust: List[u8], name: List[u8], protocols: List[u8]) -> i64
-extern "c" fn bao_greet_free(g: i64)
-extern "c" fn bao_greet_shake(g: i64) -> i64
-extern "c" fn bao_greet_read(g: i64, inout out: List[u8]) -> i64
-extern "c" fn bao_greet_write(g: i64, from: i64, data: List[u8]) -> i64
-extern "c" fn bao_greet_ready(g: i64) -> bool
-extern "c" fn bao_greet_end(g: i64)
-extern "c" fn bao_greet_fact(g: i64, which: i32, inout out: List[u8]) -> i64
+private extern "c" fn bao_greet_new(socket: i32, trust: List[u8], name: List[u8], protocols: List[u8]) -> i64
+private extern "c" fn bao_greet_free(g: i64)
+private extern "c" fn bao_greet_shake(g: i64) -> i64
+private extern "c" fn bao_greet_read(g: i64, inout out: List[u8]) -> i64
+private extern "c" fn bao_greet_write(g: i64, from: i64, data: List[u8]) -> i64
+private extern "c" fn bao_greet_ready(g: i64) -> bool
+private extern "c" fn bao_greet_end(g: i64)
+private extern "c" fn bao_greet_fact(g: i64, which: i32, inout out: List[u8]) -> i64
 
 // What the host answers if it is not a number of bytes.
-const OVER: i64 = 0
-const FAILED: i64 = -1
-const READABLE: i64 = -2
-const WRITABLE: i64 = -3
+private const OVER: i64 = 0
+private const FAILED: i64 = -1
+private const READABLE: i64 = -2
+private const WRITABLE: i64 = -3
 // The facts.
-const PROTOCOL: i32 = 0
-const CIPHER: i32 = 1
-const PROBLEM: i32 = 2
+private const PROTOCOL: i32 = 0
+private const CIPHER: i32 = 1
+private const PROBLEM: i32 = 2
 
-fn fact(g: i64, which: i32) -> List[u8] uses ffi {
+private fn fact(g: i64, which: i32) -> List[u8] uses ffi {
     let mut out = serve.zeros(512)
     let n = unsafe { bao_greet_fact(g, which, inout out) }
     out.slice(0, n as usize)
 }
 
-fn problem(g: i64) -> String uses ffi { String.from_bytes(bytes.concat("tls: ".bytes(), fact(g, PROBLEM))).unwrap_or(String.from("tls: failed")) }
+private fn problem(g: i64) -> String uses ffi { String.from_bytes(bytes.concat("tls: ".bytes(), fact(g, PROBLEM))).unwrap_or(String.from("tls: failed")) }
 
 // Lets the host forget the connection when the last of the functions that use it is gone. In a Mutex, whose
 // copies share it: a copy of its own would be dropped too.
-type Owner = { end: fn() }
+private type Owner = { end: fn() }
 
 impl Drop for Owner {
     fn drop(inout self) {
@@ -48,7 +48,7 @@ impl Drop for Owner {
 }
 
 /// Greets the server `name` on a connected socket. `trust` is what trustText in js/http.js makes, or nothing.
-pub fn connector(trust: List[u8], name: List[u8], protocols: List[List[u8]]) -> transport.Connector uses ffi, io, clock {
+fn connector(trust: List[u8], name: List[u8], protocols: List[List[u8]]) -> transport.Connector uses ffi, io, clock {
     |s: i32, dl: time.Deadline| -> Result[transport.Secure, ioerror.Error] {
         fd.set_nonblocking(s, true)?
         let g = unsafe { bao_greet_new(s, trust, name, bytes.join(protocols, List[1 as u8])) }

@@ -11,23 +11,23 @@ import bao_core.packages
 import bao_core.syntax
 import bao_core.typescript
 
-extern "c" fn bao_result(data: List[u8])
+private extern "c" fn bao_result(data: List[u8])
 
-pub fn done(code: i32, data: List[u8]) -> i32 uses ffi {
+fn done(code: i32, data: List[u8]) -> i32 uses ffi {
     unsafe { bao_result(data) }
     code
 }
 
 /// `referrer` is the absolute path of the importing file, or "" for the entry module.
 /// The answer has no symlinks, so that a linked package is one module wherever it is used.
-pub fn resolve_path(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs {
+fn resolve_path(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs {
     match fs.canonical(find(specifier, referrer, want)?) {
         Ok(p) => Ok(p)
         Err(e) => Err(e.message.bytes())
     }
 }
 
-fn find(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs {
+private fn find(specifier: List[u8], referrer: List[u8], want: packages.Want) -> packages.Found uses fs {
     let entry = referrer.len() == 0
     let above = bytes.starts_with(specifier, sys.lit("../")) || bytes.eq(specifier, sys.lit(".."))
     let relative = above || bytes.starts_with(specifier, sys.lit("./")) || bytes.eq(specifier, sys.lit("."))
@@ -54,7 +54,7 @@ fn find(specifier: List[u8], referrer: List[u8], want: packages.Want) -> package
 }
 
 /// `links` keeps the symlinks in the answer (`--preserve-symlinks`).
-pub fn resolve(specifier: List[u8], referrer: List[u8], want: packages.Want, links: bool) -> i32 uses fs, ffi {
+fn resolve(specifier: List[u8], referrer: List[u8], want: packages.Want, links: bool) -> i32 uses fs, ffi {
     let found = if links { find(specifier, referrer, want) } else { resolve_path(specifier, referrer, want) }
     match found {
         Ok(p) => done(0, p)
@@ -64,7 +64,7 @@ pub fn resolve(specifier: List[u8], referrer: List[u8], want: packages.Want, lin
 
 // Whether JavaScript may have a `using` declaration, which the engine does not know yet. Some more
 // files than those that have one are compiled, which changes nothing in them but takes time.
-fn may_use(text: List[u8]) -> bool {
+private fn may_use(text: List[u8]) -> bool {
     let word = sys.lit("using ")
     let mut at: usize = 0
     while true {
@@ -86,7 +86,7 @@ fn may_use(text: List[u8]) -> bool {
 }
 
 // Whether a declaration can begin at `i`: on its line only the end of something is before it, or `await`.
-fn may_begin(text: List[u8], i: usize) -> bool {
+private fn may_begin(text: List[u8], i: usize) -> bool {
     let mut end = i
     while end > 0 && text[end - 1] != 10 && bytes.is_space(text[end - 1]) { end -= 1 }
     if end == 0 { return true }
@@ -98,7 +98,7 @@ fn may_begin(text: List[u8], i: usize) -> bool {
 }
 
 /// A module's text and its JavaScript, which has the same lines and columns, for `bao build`.
-pub fn source(file: List[u8]) -> Result[(List[u8], List[u8]), List[u8]] uses fs {
+fn source(file: List[u8]) -> Result[(List[u8], List[u8]), List[u8]] uses fs {
     let text = match fs.read(file) {
         Ok(b) => b
         Err(e) => { return Err(e.message.bytes()) }
@@ -116,7 +116,7 @@ pub fn source(file: List[u8]) -> Result[(List[u8], List[u8]), List[u8]] uses fs 
 /// A module's JavaScript: 0 if it is an ES module, 3 if it is CommonJS, 4 if it could be both (it
 /// is what `import` or `require` makes of it). Answers 1 if it cannot
 /// be read, 2 if it is not valid. `mocks` is for a test file, whose mocks come before its imports.
-pub fn load(file: List[u8], mocks: bool) -> i32 uses io, fs, net, ffi {
+fn load(file: List[u8], mocks: bool) -> i32 uses io, fs, net, ffi {
     if native.is_eider(file) {
         return match native.library(file, false) {
             Ok(l) => done(0, native.code(l, json.quote(l.file)))
@@ -131,7 +131,7 @@ pub fn load(file: List[u8], mocks: bool) -> i32 uses io, fs, net, ffi {
 }
 
 /// The same for a text that is not, or not quite, what is in the file.
-pub fn load_text(file: List[u8], text: List[u8], mocks: bool) -> i32 uses fs, ffi {
+fn load_text(file: List[u8], text: List[u8], mocks: bool) -> i32 uses fs, ffi {
     let js = match packages.compiler_options(file) {
         Ok(Some(options)) => {
             match typescript.compile(text, options) {
@@ -158,7 +158,7 @@ pub fn load_text(file: List[u8], text: List[u8], mocks: bool) -> i32 uses fs, ff
 
 // The extension and the package's `type` say it. Where they do not, or where they say CommonJS
 // and the file has import or export statements, the file itself does.
-pub fn kind(file: List[u8], js: List[u8]) -> Result[i32, List[u8]] uses fs, ffi {
+fn kind(file: List[u8], js: List[u8]) -> Result[i32, List[u8]] uses fs, ffi {
     if bytes.ends_with(file, sys.lit(".mjs")) || bytes.ends_with(file, sys.lit(".mts")) { return Ok(0) }
     if bytes.ends_with(file, sys.lit(".cjs")) { return Ok(3) }
     let mut old = bytes.ends_with(file, sys.lit(".cts"))
@@ -178,7 +178,7 @@ pub fn kind(file: List[u8], js: List[u8]) -> Result[i32, List[u8]] uses fs, ffi 
 
 /// The names that the CommonJS module `file`, whose JavaScript is `js`, exports, each ended by a
 /// NUL. A name that starts with byte 1 is a module of the host's, whose names it exports too.
-pub fn names(file: List[u8], js: List[u8]) -> i32 uses fs, ffi {
+fn names(file: List[u8], js: List[u8]) -> i32 uses fs, ffi {
     let mut out: List[List[u8]] = List.new()
     let mut seen: List[List[u8]] = List[file]
     let mut todo: List[(List[u8], List[u8])] = List[(file, js)]
@@ -212,7 +212,7 @@ pub fn names(file: List[u8], js: List[u8]) -> i32 uses fs, ffi {
 
 /// `Bao.Transpiler`: `settings` is the kind of file ("tsx"), the module that JSX imports from,
 /// and a name for the text in errors, each ended by a NUL.
-pub fn transpile(settings: List[u8], text: List[u8]) -> i32 uses ffi {
+fn transpile(settings: List[u8], text: List[u8]) -> i32 uses ffi {
     let parts = bytes.split(settings, 0)
     if bytes.eq(parts[0], sys.lit("tree")) { return tree(text) }
     let mut options = typescript.options()
@@ -227,7 +227,7 @@ pub fn transpile(settings: List[u8], text: List[u8]) -> i32 uses ffi {
 
 // The tree of a script in numbers, for js/bao/code.js: the root, how many there are in `kids`,
 // these, and then eight for each node.
-fn tree(text: List[u8]) -> i32 uses ffi {
+private fn tree(text: List[u8]) -> i32 uses ffi {
     match syntax.parse(text, true) {
         Ok(t) => {
             let mut out: List[u8] = List.new()
@@ -250,7 +250,7 @@ fn tree(text: List[u8]) -> i32 uses ffi {
     }
 }
 
-fn number(inout out: List[u8], n: i32) {
+private fn number(inout out: List[u8], n: i32) {
     if out.len() > 0 { out.push(32) }
     if n < 0 { out.push(45) }
     let size = if n < 0 { 0 - n } else { n }
@@ -259,9 +259,9 @@ fn number(inout out: List[u8], n: i32) {
 
 // The error, then file:line:column and the source line with a mark, as host/global.cpp
 // writes it for the errors the engine finds.
-pub fn place(file: List[u8], text: List[u8], e: typescript.Fail) -> List[u8] { failure(file, text, e.at, String.from(e.msg)) }
+fn place(file: List[u8], text: List[u8], e: typescript.Fail) -> List[u8] { failure(file, text, e.at, String.from(e.msg)) }
 
-pub fn failure(file: List[u8], text: List[u8], where: usize, message: String) -> List[u8] {
+fn failure(file: List[u8], text: List[u8], where: usize, message: String) -> List[u8] {
     let at = if where < text.len() { where } else { text.len() }
     let mut line: u64 = 1
     let mut start: usize = 0

@@ -5,7 +5,7 @@
 import core.sys
 import std.bytes
 
-pub type Scan = {
+type Scan = {
     esm: bool, // has import or export statements, import.meta or a top-level await
     commonjs: bool, // uses require, module, exports, __filename or __dirname
     names: List[List[u8]],
@@ -13,7 +13,7 @@ pub type Scan = {
     from: List[List[u8]],
 }
 
-type Reader = {
+private type Reader = {
     src: List[u8],
     at: usize,
     // For each open bracket: which one, and whether a `/` after its end starts a regular
@@ -28,11 +28,11 @@ type Reader = {
     waits: bool, // has an await outside of brackets, which the body of `async () => a && await b` has too
 }
 
-fn is(a: List[u8], b: str) -> bool { a.len() == b.len() && bytes.eq(a, sys.lit(b)) }
-fn word_byte(b: u8) -> bool { bytes.is_ident(b) || b == 36 || b >= 128 }
+private fn is(a: List[u8], b: str) -> bool { a.len() == b.len() && bytes.eq(a, sys.lit(b)) }
+private fn word_byte(b: u8) -> bool { bytes.is_ident(b) || b == 36 || b >= 128 }
 
 // Words after which an expression starts. By length, as this is asked of every word.
-fn before_value(w: List[u8]) -> bool {
+private fn before_value(w: List[u8]) -> bool {
     match w.len() {
         2 => is(w, "in") || is(w, "of") || is(w, "do")
         3 => is(w, "new")
@@ -414,12 +414,12 @@ impl Reader {
     }
 }
 
-pub fn scan(src: List[u8]) -> Scan { read(src, false) }
+fn scan(src: List[u8]) -> Scan { read(src, false) }
 
 /// The same, but of an ES module only that it is one, which its first import says.
-pub fn scan_kind(src: List[u8]) -> Scan { read(src, true) }
+fn scan_kind(src: List[u8]) -> Scan { read(src, true) }
 
-fn read(src: List[u8], brief: bool) -> Scan {
+private fn read(src: List[u8], brief: bool) -> Scan {
     let mut r = Reader(src, 0, List.new(), 0, true, List.new(), Scan(false, false, List.new(), List.new()), List.new(), brief, false)
     r.run()
     let mut out = r.out

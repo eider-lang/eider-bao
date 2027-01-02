@@ -20,17 +20,17 @@ import bao_core.system
 import bao_core.tar
 
 /// What a range in package.json stands for.
-pub type Source = | Registry | Workspace | Directory(List[u8]) | Link(List[u8]) | Archive(List[u8]) | Url(List[u8]) | Git(List[u8], List[u8])
+type Source = | Registry | Workspace | Directory(List[u8]) | Link(List[u8]) | Archive(List[u8]) | Url(List[u8]) | Git(List[u8], List[u8])
 
-fn b(s: str) -> List[u8] { s.bytes() }
+private fn b(s: str) -> List[u8] { s.bytes() }
 
-fn starts(s: List[u8], prefix: str) -> bool { bytes.starts_with(s, prefix.bytes()) }
+private fn starts(s: List[u8], prefix: str) -> bool { bytes.starts_with(s, prefix.bytes()) }
 
-fn after(s: List[u8], n: usize) -> List[u8] { bytes.slice(s, n, s.len()) }
+private fn after(s: List[u8], n: usize) -> List[u8] { bytes.slice(s, n, s.len()) }
 
-fn is_archive(p: List[u8]) -> bool { bytes.ends_with(p, b(".tgz")) || bytes.ends_with(p, b(".tar.gz")) || bytes.ends_with(p, b(".tar")) }
+private fn is_archive(p: List[u8]) -> bool { bytes.ends_with(p, b(".tgz")) || bytes.ends_with(p, b(".tar.gz")) || bytes.ends_with(p, b(".tar")) }
 
-pub fn of(range: List[u8]) -> Source {
+fn of(range: List[u8]) -> Source {
     if starts(range, "workspace:") { return Workspace }
     if starts(range, "npm:") { return Registry }
     if starts(range, "link:") { return Link(after(range, 5)) }
@@ -58,21 +58,21 @@ pub fn of(range: List[u8]) -> Source {
 }
 
 /// An unpacked package: a directory of the cache, or its files if there is no cache.
-pub type Kept = | At(List[u8]) | Loose(List[tar.File])
+type Kept = | At(List[u8]) | Loose(List[tar.File])
 
 /// `large`: who unpacks a large archive holds its place, so that only one at a time is in memory.
-pub type Store = { client: pool.Client, config: npmrc.Config, cache: List[u8], large: chan.Channel[bool] }
+type Store = { client: pool.Client, config: npmrc.Config, cache: List[u8], large: chan.Channel[bool] }
 
-const LARGE: usize = 2000000 // bytes, compressed
+private const LARGE: usize = 2000000 // bytes, compressed
 
-pub fn store(client: pool.Client) -> Store uses io, fs {
+fn store(client: pool.Client) -> Store uses io, fs {
     let cache = env.get(b("BAO_CACHE")).unwrap_or(fs.join(system.home().unwrap_or(b("/tmp")), b(".bao/cache")))
     let made = fs.mkdir_all(cache)
     Store(client, npmrc.load(b(".")), cache, chan.bounded(1))
 }
 
 /// The SHA-512 in an `integrity`, which may list several checksums.
-fn checksum(integrity: List[u8]) -> Option[List[u8]] {
+private fn checksum(integrity: List[u8]) -> Option[List[u8]] {
     for part in bytes.split(integrity, 32) {
         if starts(part, "sha512-") {
             match encoding.unbase64(after(part, 7)) {
@@ -84,21 +84,21 @@ fn checksum(integrity: List[u8]) -> Option[List[u8]] {
     None
 }
 
-fn sha512(data: List[u8]) -> Result[List[u8], manifest.Failure] {
+private fn sha512(data: List[u8]) -> Result[List[u8], manifest.Failure] {
     match crypto.digest(crypto.Sha512, data) {
         Ok(sum) => Ok(sum)
         Err(_) => Err(b("cannot compute a checksum"))
     }
 }
 
-pub fn done(r: Result[bool, ioerror.Error]) -> Result[(), manifest.Failure] {
+fn done(r: Result[bool, ioerror.Error]) -> Result[(), manifest.Failure] {
     match r {
         Ok(_) => Ok(())
         Err(e) => Err(e.message.bytes())
     }
 }
 
-pub fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.Failure] uses fs {
+fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.Failure] uses fs {
     let mut made: Map[List[u8], bool] = Map.new()
     for f in list {
         let to = fs.join(dir, f.path)
@@ -113,7 +113,7 @@ pub fn write_files(list: List[tar.File], dir: List[u8]) -> Result[(), manifest.F
 }
 
 // The same from the archive itself, one file in memory at a time.
-fn write_entries(data: List[u8], list: List[tar.Entry], dir: List[u8]) -> Result[(), manifest.Failure] uses fs {
+private fn write_entries(data: List[u8], list: List[tar.Entry], dir: List[u8]) -> Result[(), manifest.Failure] uses fs {
     let mut made: Map[List[u8], bool] = Map.new()
     for e in list {
         let to = fs.join(dir, e.path)
@@ -128,14 +128,14 @@ fn write_entries(data: List[u8], list: List[tar.Entry], dir: List[u8]) -> Result
 }
 
 /// A copy of a directory, without its node_modules and .git if `project`. Links and what is neither a file nor a directory stay behind.
-pub fn copy(from: List[u8], to: List[u8], project: bool) -> Result[(), manifest.Failure] uses fs {
+fn copy(from: List[u8], to: List[u8], project: bool) -> Result[(), manifest.Failure] uses fs {
     match copy_tree(from, to, project) {
         Ok(_) => Ok(())
         Err(e) => Err(manifest.say(List[b("cannot copy "), from, b(": "), e.message.bytes()]))
     }
 }
 
-fn copy_tree(from: List[u8], to: List[u8], project: bool) -> Result[bool, ioerror.Error] uses fs {
+private fn copy_tree(from: List[u8], to: List[u8], project: bool) -> Result[bool, ioerror.Error] uses fs {
     fs.mkdir_all(to)?
     for e in fs.list_kinds(from)? {
         if project && (e.name == b("node_modules") || e.name == b(".git")) { continue }
@@ -147,7 +147,7 @@ fn copy_tree(from: List[u8], to: List[u8], project: bool) -> Result[bool, ioerro
 }
 
 /// Puts a package in its place.
-pub fn place(k: Kept, dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs, ffi {
+fn place(k: Kept, dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs, ffi {
     match k {
         At(from) => {
             done(fs.mkdir_all(fs.dirname(dir)))?
@@ -158,7 +158,7 @@ pub fn place(k: Kept, dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs
 }
 
 /// package.json of a package that is not in place yet.
-pub fn manifest_of(k: Kept) -> Result[json.Doc, manifest.Failure] uses fs {
+fn manifest_of(k: Kept) -> Result[json.Doc, manifest.Failure] uses fs {
     let text = match k {
         At(dir) => {
             match fs.read(fs.join(dir, b("package.json"))) {
@@ -326,7 +326,7 @@ impl Store {
     }
 }
 
-pub fn unzipped(data: List[u8]) -> Result[List[u8], manifest.Failure] {
+fn unzipped(data: List[u8]) -> Result[List[u8], manifest.Failure] {
     let mut limits = compression.limits()
     limits.max_output = 1073741824
     // In pieces, as the decoder keeps what it has made of one until it is through with it.
@@ -342,7 +342,7 @@ pub fn unzipped(data: List[u8]) -> Result[List[u8], manifest.Failure] {
     if good && decoder.finish().is_ok() { Ok(out) } else { Err(b("the archive cannot be decompressed")) }
 }
 
-pub fn opened(data: List[u8]) -> Result[List[tar.File], manifest.Failure] {
+fn opened(data: List[u8]) -> Result[List[tar.File], manifest.Failure] {
     match tar.files(data) {
         Ok(f) => Ok(f)
         Err(e) => Err(e.bytes())
@@ -350,7 +350,7 @@ pub fn opened(data: List[u8]) -> Result[List[tar.File], manifest.Failure] {
 }
 
 // Only the protocols that cannot run a command, and no questions on the terminal.
-fn git(arguments: List[List[u8]]) -> Result[List[u8], manifest.Failure] uses net, io, fs {
+private fn git(arguments: List[List[u8]]) -> Result[List[u8], manifest.Failure] uses net, io, fs {
     let mut argv = List[b("git")]
     for a in arguments { argv.push(a) }
     let how = proc.spec().with_env(b("GIT_TERMINAL_PROMPT"), b("0")).with_env(b("GIT_ALLOW_PROTOCOL"), b("https:http:ssh:git:file")).with_stdin(List.new())

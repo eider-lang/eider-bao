@@ -20,22 +20,22 @@ import bao_core.system
 /// Has this process become another program, if the system can: the directory to be in (or nothing), the program and its
 /// arguments, and NAME=value for what is to change. Answers only when it did not: the system's error number, or -1 where
 /// there is no such thing.
-extern "c" fn bao_become(directory: List[u8], arguments: List[u8], changes: List[u8]) -> i32
+private extern "c" fn bao_become(directory: List[u8], arguments: List[u8], changes: List[u8]) -> i32
 
-fn b(s: str) -> List[u8] { s.bytes() }
-fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+private fn b(s: str) -> List[u8] { s.bytes() }
+private fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
 
-fn fail(parts: List[List[u8]]) uses io { stop(1, parts) }
-fn stop(code: i32, parts: List[List[u8]]) uses io {
+private fn fail(parts: List[List[u8]]) uses io { stop(1, parts) }
+private fn stop(code: i32, parts: List[List[u8]]) uses io {
     stdio.errln(say(parts))
     env.exit(code)
 }
 
-type Step = { name: List[u8], command: List[u8] }
-type Scripts = { directory: List[u8], bins: List[u8], package: List[u8], version: List[u8], steps: List[Step] }
+private type Step = { name: List[u8], command: List[u8] }
+private type Scripts = { directory: List[u8], bins: List[u8], package: List[u8], version: List[u8], steps: List[Step] }
 
 /// None if there is no such script; ends the process when package.json cannot be read.
-fn found(name: List[u8]) -> Option[Scripts] uses io, fs {
+private fn found(name: List[u8]) -> Option[Scripts] uses io, fs {
     match scripts.find(name) {
         Ok(Some(all)) => {
             let parts = bytes.split(all, 0)
@@ -58,7 +58,7 @@ fn found(name: List[u8]) -> Option[Scripts] uses io, fs {
 // ---- What a script finds around it
 
 /// The program's variables that are to change
-type Changes = { all: List[child.Var] }
+private type Changes = { all: List[child.Var] }
 
 impl Changes {
     fn set(inout self, name: str, value: List[u8]) { self.all.push(child.Var(b(name), value)) }
@@ -70,9 +70,9 @@ impl Changes {
     fn usual(inout self, name: str, value: List[u8]) uses io { if env.get(b(name)).is_none() { self.set(name, value) } }
 }
 
-fn separator() -> List[u8] { List[system.here().separator] }
+private fn separator() -> List[u8] { List[system.here().separator] }
 
-fn on_path(name: str, search: List[u8]) -> bool uses fs {
+private fn on_path(name: str, search: List[u8]) -> bool uses fs {
     let names = if system.here().sh { List[b(name)] } else { List[say(List[b(name), b(".exe")]), say(List[b(name), b(".cmd")])] }
     for dir in bytes.split(search, system.here().separator) {
         for one in names {
@@ -88,7 +88,7 @@ fn on_path(name: str, search: List[u8]) -> bool uses fs {
 
 /// Packages' commands start with `#!/usr/bin/env node`. Where there is no Node, bao stands in for it, under that name in a
 /// directory of the user's own.
-fn stand_in(own: List[u8]) -> Option[List[u8]] uses io, fs {
+private fn stand_in(own: List[u8]) -> Option[List[u8]] uses io, fs {
     let home = system.home()?
     let dir = fs.join(home, b(".bao/node"))
     let made = fs.mkdir_all(dir)
@@ -110,7 +110,7 @@ fn stand_in(own: List[u8]) -> Option[List[u8]] uses io, fs {
 }
 
 /// `search` and, where there is no Node, what stands in for it
-fn with_node(search: List[u8]) -> List[u8] uses io, fs, ffi {
+private fn with_node(search: List[u8]) -> List[u8] uses io, fs, ffi {
     if on_path("node", search) { return search }
     match stand_in(files.own_path()) {
         Some(dir) => say(List[search, separator(), system.native(dir)])
@@ -119,7 +119,7 @@ fn with_node(search: List[u8]) -> List[u8] uses io, fs, ffi {
 }
 
 /// An argument as the shell takes it. cmd.exe does not know \" and would take what comes after it as its own.
-fn quoted(text: List[u8]) -> List[u8] {
+private fn quoted(text: List[u8]) -> List[u8] {
     let sh = system.here().sh
     let mut out = if sh { b("'") } else { b("\"") }
     for c in text {
@@ -129,7 +129,7 @@ fn quoted(text: List[u8]) -> List[u8] {
     out
 }
 
-fn with_arguments(command: List[u8], arguments: List[List[u8]]) -> List[u8] {
+private fn with_arguments(command: List[u8], arguments: List[List[u8]]) -> List[u8] {
     let mut out = command.copy()
     for a in arguments {
         out.push(32)
@@ -142,7 +142,7 @@ fn with_arguments(command: List[u8], arguments: List[List[u8]]) -> List[u8] {
 
 /// The command with its `%NAME%` replaced, which cmd.exe does not do in what comes from a variable. As there, a name that
 /// no variable has stays as it is.
-fn filled(command: List[u8], changes: Changes) -> List[u8] uses io {
+private fn filled(command: List[u8], changes: Changes) -> List[u8] uses io {
     let mut out: List[u8] = List.new()
     let mut at: usize = 0
     while true {
@@ -174,14 +174,14 @@ fn filled(command: List[u8], changes: Changes) -> List[u8] uses io {
 
 /// The program and its arguments that run a command with arguments of its own. cmd.exe reads its command line in a way of its own, so it gets the
 /// command in a variable, which it puts in place before it reads the line.
-fn shell(command: List[u8], arguments: List[List[u8]], inout changes: Changes) -> List[List[u8]] uses io {
+private fn shell(command: List[u8], arguments: List[List[u8]], inout changes: Changes) -> List[List[u8]] uses io {
     if system.here().sh { return List[b("/bin/sh"), b("-c"), with_arguments(command, arguments)] }
     changes.set("BAO_COMMAND", with_arguments(filled(command, changes), arguments))
     List[env.get(b("ComSpec")).unwrap_or(b("cmd.exe")), b("/d"), b("/s"), b("/c"), b("%BAO_COMMAND%")]
 }
 
 /// Runs a program to its end and answers its code, as a shell gives it.
-fn run(arguments: List[List[u8]], directory: List[u8], changes: Changes) -> i32 uses io, fs, net {
+private fn run(arguments: List[List[u8]], directory: List[u8], changes: Changes) -> i32 uses io, fs, net {
     let mut o = child.options()
     o.env = changes.all
     if directory.len() > 0 { o = o.with_cwd(directory) }
@@ -198,7 +198,7 @@ fn run(arguments: List[List[u8]], directory: List[u8], changes: Changes) -> i32 
 }
 
 /// Ends with this program: in this process if the system can do that, so that signals reach it.
-fn become(arguments: List[List[u8]], directory: List[u8], changes: Changes) uses io, fs, net, ffi {
+private fn become(arguments: List[List[u8]], directory: List[u8], changes: Changes) uses io, fs, net, ffi {
     let mut all: List[u8] = List.new()
     for a in arguments {
         bytes.append(inout all, a)
@@ -212,7 +212,7 @@ fn become(arguments: List[List[u8]], directory: List[u8], changes: Changes) uses
 }
 
 /// `bao run <name>` with what comes after it. Comes back if there is no such script.
-pub fn script(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
+fn script(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
     let all = match found(name) {
         Some(s) => s
         None => { return }
@@ -256,7 +256,7 @@ pub fn script(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
 }
 
 /// `bao run` without a name
-pub fn list() uses io, fs {
+fn list() uses io, fs {
     match found(List.new()) {
         Some(all) if all.steps.len() > 0 => {
             stdio.outln(say(List[b("Scripts of "), if all.package.len() > 0 { all.package } else { b("package.json") }, b(":")]))
@@ -272,7 +272,7 @@ pub fn list() uses io, fs {
 }
 
 /// `node --run <name>`: as `script`, but quiet and without the scripts before and after it.
-pub fn as_node(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
+fn as_node(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi {
     let here = fs.cwd().unwrap_or(List.new())
     let mut package = here.copy()
     while !fs.exists(fs.join(package, b("package.json"))) {
@@ -316,11 +316,11 @@ pub fn as_node(name: List[u8], arguments: List[List[u8]]) uses io, fs, net, ffi 
 
 // ---- --watch
 
-const LIST: str = "BAO_WATCH_FILE" // where a watched program writes what it loads
-const WATCHER: str = "BAO_WATCHER" // the process that started it
+private const LIST: str = "BAO_WATCH_FILE" // where a watched program writes what it loads
+private const WATCHER: str = "BAO_WATCHER" // the process that started it
 
 /// How a file is, as text: when it was changed and how long it is.
-fn look(file: List[u8]) -> List[u8] uses fs {
+private fn look(file: List[u8]) -> List[u8] uses fs {
     match fs.stat(file) {
         Ok(s) => "{s.mtime_ns} {s.size}".bytes()
         Err(_) => b("0 -1")
@@ -328,7 +328,7 @@ fn look(file: List[u8]) -> List[u8] uses fs {
 }
 
 // Whether a file is empty, and that since a moment ago
-fn fresh(file: List[u8]) -> bool uses fs, clock {
+private fn fresh(file: List[u8]) -> bool uses fs, clock {
     match fs.stat(file) {
         Ok(s) => s.size == 0 && time.wall_ns() - s.mtime_ns < 300000000
         Err(_) => false
@@ -336,7 +336,7 @@ fn fresh(file: List[u8]) -> bool uses fs, clock {
 }
 
 /// Waits until a changed file is written to its end, as far as one can tell: editors empty it first, or write it in steps.
-fn settle(file: List[u8]) uses fs, clock {
+private fn settle(file: List[u8]) uses fs, clock {
     let mut before = look(file)
     for i in 0..15 {
         time.sleep(time.millis(20))
@@ -348,7 +348,7 @@ fn settle(file: List[u8]) uses fs, clock {
 
 /// Says that a file is loaded, or that one was looked for and is `missing`. What is in packages does not change by itself,
 /// and is much.
-pub fn loaded(file: List[u8], missing: bool, building: bool) uses io, fs {
+fn loaded(file: List[u8], missing: bool, building: bool) uses io, fs {
     let list = match env.get(b(LIST)) {
         Some(f) => f
         None => { return }
@@ -367,7 +367,7 @@ pub fn loaded(file: List[u8], missing: bool, building: bool) uses io, fs {
 }
 
 /// Whether a file changed since this program loaded it, which `watch` sees too and starts the program again.
-pub fn outdated() -> bool uses io, fs, clock {
+fn outdated() -> bool uses io, fs, clock {
     let list = match env.get(b(LIST)) {
         Some(f) => f
         None => { return false }
@@ -392,7 +392,7 @@ pub fn outdated() -> bool uses io, fs, clock {
 
 /// Starts bao with these arguments, and again when a file that it loaded changes; `number` is the signal that tells it to
 /// end.
-pub fn watch(number: i32, building: bool, arguments: List[List[u8]]) uses io, fs, net, clock, ffi {
+fn watch(number: i32, building: bool, arguments: List[List[u8]]) uses io, fs, net, clock, ffi {
     let ending = system.signal_known(number)
     if ending < 0 { fail(List["bao: --watch: signal {number} cannot be sent".bytes()]) }
     let list = match fs.temp_file(fs.join(env.temp_dir(), b("bao-watch-"))) {
@@ -477,7 +477,7 @@ pub fn watch(number: i32, building: bool, arguments: List[List[u8]]) uses io, fs
     }
 }
 
-fn ended(pid: i32) -> bool uses io, fs, net {
+private fn ended(pid: i32) -> bool uses io, fs, net {
     match child.try_wait(pid) {
         Ok(None) => false
         _ => true
@@ -485,7 +485,7 @@ fn ended(pid: i32) -> bool uses io, fs, net {
 }
 
 /// Waits this long, or until a signal says to stop: which one.
-fn pause(ms: i64) -> i32 uses io, clock {
+private fn pause(ms: i64) -> i32 uses io, clock {
     match signal.events_fd() {
         Ok(f) => { let ready = fd.wait_ready(f, fd.READY_READ, time.after(time.millis(ms))) }
         Err(_) => { time.sleep(time.millis(ms)) }

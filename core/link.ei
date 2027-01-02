@@ -29,7 +29,7 @@ import bao_core.shorten
 import bao_core.syntax
 import bao_core.system
 
-pub type Options = {
+type Options = {
     root: List[u8], // the current directory
     browser: bool,
     short: bool, // no spaces
@@ -43,28 +43,28 @@ pub type Options = {
     define: List[(List[u8], List[u8])], // `process.env.NODE_ENV` and the like, and JavaScript for it
 }
 
-pub type Format = | Esm | Cjs | Iife
+type Format = | Esm | Cjs | Iife
 
-pub type Output = { name: List[u8], entry: bool, js: List[u8], map: List[u8], files: List[List[u8]], warnings: List[List[u8]] }
+type Output = { name: List[u8], entry: bool, js: List[u8], map: List[u8], files: List[List[u8]], warnings: List[List[u8]] }
 
 // A module that gets a file of its own: a program, or with `split` one that `import()` asks for.
-pub type Root = { m: i32, name: List[u8], entry: bool, live: bool }
+type Root = { m: i32, name: List[u8], entry: bool, live: bool }
 
-pub type Kind = | Es | Common | External
+type Kind = | Es | Common | External
 
 // Where an export is found.
-pub type Export = | Local(i32) | From(i32, List[u8]) // a symbol; or a name of another module, `*` for all of it
+type Export = | Local(i32) | From(i32, List[u8]) // a symbol; or a name of another module, `*` for all of it
 
-pub type Found = | Missing | Symbol(i32, i32) | Member(i32, i32, List[u8]) // module and symbol; and a name in it
+type Found = | Missing | Symbol(i32, i32) | Member(i32, i32, List[u8]) // module and symbol; and a name in it
 
 // `picks` are the names that are used of what `import()` gives, or None if that is not known.
-pub type Dep = { node: i32, to: i32, how: How, picks: Option[List[List[u8]]] }
-pub type How = | Import | Require | Dynamic
+type Dep = { node: i32, to: i32, how: How, picks: Option[List[List[u8]]] }
+type How = | Import | Require | Dynamic
 
 // A statement of an ES module.
-pub type Item = { node: i32, from: i32, to: i32, effects: bool, live: bool }
+type Item = { node: i32, from: i32, to: i32, effects: bool, live: bool }
 
-pub type Bundled = {
+type Bundled = {
     file: List[u8],
     text: List[u8],
     kind: Kind,
@@ -92,7 +92,7 @@ pub type Bundled = {
     sets: i32, // the function that sets `object` of a CommonJS module, with `split`
 }
 
-pub type Linker = {
+type Linker = {
     opt: Options,
     all: List[Bundled],
     known: Map[List[u8], i32],
@@ -108,28 +108,28 @@ pub type Linker = {
 }
 
 // Where a specifier leads: to a file, or to nothing, which a package says of some in browsers.
-pub type Place = | At(List[u8]) | Nothing(List[u8])
+type Place = | At(List[u8]) | Nothing(List[u8])
 
-const NODE: str = " assert assert/strict async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns dns/promises domain events fs fs/promises http http2 https inspector module net os path path/posix path/win32 perf_hooks process punycode querystring readline readline/promises repl stream stream/consumers stream/promises stream/web string_decoder sys timers timers/promises tls trace_events tty url util util/types v8 vm wasi worker_threads zlib "
+private const NODE: str = " assert assert/strict async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns dns/promises domain events fs fs/promises http http2 https inspector module net os path path/posix path/win32 perf_hooks process punycode querystring readline readline/promises repl stream stream/consumers stream/promises stream/web string_decoder sys timers timers/promises tls trace_events tty url util util/types v8 vm wasi worker_threads zlib "
 
-fn b(s: str) -> List[u8] { s.bytes() }
-fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
+private fn b(s: str) -> List[u8] { s.bytes() }
+private fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
 
-fn say(parts: List[List[u8]]) -> List[u8] {
+private fn say(parts: List[List[u8]]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for p in parts { bytes.append(inout out, p) }
     out
 }
 
-fn no_tree() -> syntax.Tree { syntax.Tree(List.new(), List.new(), List.new(), 0, true) }
+private fn no_tree() -> syntax.Tree { syntax.Tree(List.new(), List.new(), List.new(), 0, true) }
 
-fn bundled(file: List[u8], kind: Kind) -> Bundled {
+private fn bundled(file: List[u8], kind: Kind) -> Bundled {
     Bundled(file, List.new(), kind, no_tree(), names.none(), List.new(), Map.new(), List.new(), List.new(), List.new(), Map.new(), Map.new(),
         false, false, false, false, false, false, false, -1, -1, false, false, Map.new(), -1)
 }
 
 /// The text of a string literal.
-fn unquoted(text: List[u8]) -> List[u8] {
+private fn unquoted(text: List[u8]) -> List[u8] {
     let inner = bytes.slice(text, 1, text.len() - 1)
     if bytes.find_byte(inner, 92, 0).is_none() { return inner }
     let mut out: List[u8] = List.new()
@@ -158,7 +158,7 @@ fn unquoted(text: List[u8]) -> List[u8] {
 }
 
 // A name for a module's function and object: its file's, or the package's for an index.js.
-fn title(file: List[u8]) -> List[u8] {
+private fn title(file: List[u8]) -> List[u8] {
     let mut parts = bytes.split(file, 47)
     let mut last = parts.pop().unwrap_or(List.new())
     let dot = bytes.rfind_byte(last, 46).unwrap_or(last.len())
@@ -170,7 +170,7 @@ fn title(file: List[u8]) -> List[u8] {
     if out.len() == 0 { b("module") } else { out }
 }
 
-fn is_external(opt: Options, specifier: List[u8]) -> bool {
+private fn is_external(opt: Options, specifier: List[u8]) -> bool {
     for e in opt.external {
         if bytes.eq(e, specifier) || bytes.starts_with(specifier, bytes.concat(e, b("/"))) { return true }
         if e.len() > 0 && e[e.len() - 1] == 42 && bytes.starts_with(specifier, bytes.slice(e, 0, e.len() - 1)) { return true }
@@ -182,7 +182,7 @@ fn is_external(opt: Options, specifier: List[u8]) -> bool {
 }
 
 // Where `specifier` leads in the file `referrer`, or in none for a program.
-fn locate(opt: Options, specifier: List[u8], referrer: List[u8], require: bool) -> Result[Place, List[u8]] uses fs, ffi {
+private fn locate(opt: Options, specifier: List[u8], referrer: List[u8], require: bool) -> Result[Place, List[u8]] uses fs, ffi {
     let mut wanted = specifier.copy()
     if opt.browser && referrer.len() > 0 {
         // `browser` in package.json may name another module, or none
@@ -204,19 +204,19 @@ fn locate(opt: Options, specifier: List[u8], referrer: List[u8], require: bool) 
     Ok(At(file))
 }
 
-fn string_of(t: syntax.Tree, i: i32) -> List[u8] {
+private fn string_of(t: syntax.Tree, i: i32) -> List[u8] {
     let text = t.text(i)
     if t.nodes[i as usize].k == syntax.STR { unquoted(text) } else { names.plain(text) }
 }
 
 /// Whether node `i` is `name` and nothing in the module has that name.
-pub fn is_free(t: syntax.Tree, n: names.Names, i: i32, name: str) -> bool {
+fn is_free(t: syntax.Tree, n: names.Names, i: i32, name: str) -> bool {
     let s = t.nodes[i as usize].a
     s >= 0 && n.symbols[s as usize].scope < 0 && is(n.symbols[s as usize].name, name)
 }
 
 // What node `i` asks for, if it is `import()` or `require()` of a string.
-fn asked_at(t: syntax.Tree, n: names.Names, i: i32) -> Option[(How, List[u8])] {
+private fn asked_at(t: syntax.Tree, n: names.Names, i: i32) -> Option[(How, List[u8])] {
     let c = t.nodes[i as usize]
     let mut how = Require
     let mut argument = -1
@@ -233,7 +233,7 @@ fn asked_at(t: syntax.Tree, n: names.Names, i: i32) -> Option[(How, List[u8])] {
 }
 
 // Finds what each name means, and cuts out what can never run.
-fn prepared(from: Bundled, opt: Options) -> Bundled {
+private fn prepared(from: Bundled, opt: Options) -> Bundled {
     let mut m = from.copy()
     let common = m.kind == Common
     let outside = if common { List[b("exports"), b("module")] } else { List.new() }
@@ -261,13 +261,13 @@ fn prepared(from: Bundled, opt: Options) -> Bundled {
 // before the linker goes through them in their order. What fails here is left to the linker, which
 // tries it again and says what is wrong.
 
-type Read = { file: List[u8], m: Option[Bundled], leads: List[(List[u8], Place)] }
+private type Read = { file: List[u8], m: Option[Bundled], leads: List[(List[u8], Place)] }
 
-const READERS: usize = 8
+private const READERS: usize = 8
 
-fn place_key(referrer: List[u8], specifier: List[u8], require: bool) -> List[u8] { say(List[referrer, List[0 as u8, if require { 1 } else { 0 }], specifier]) }
+private fn place_key(referrer: List[u8], specifier: List[u8], require: bool) -> List[u8] { say(List[referrer, List[0 as u8, if require { 1 } else { 0 }], specifier]) }
 
-fn read_one(file: List[u8], opt: Options) -> Read uses fs, ffi, io, net {
+private fn read_one(file: List[u8], opt: Options) -> Read uses fs, ffi, io, net {
     let m = match read_module(file) {
         Ok(m) => prepared(m, opt)
         Err(_) => { return Read(file, None, List.new()) }
@@ -964,9 +964,9 @@ impl Linker {
 
 // Tells `bao build --watch` of a file, or of one that is not there (runner.ei).
 
-pub fn watched(file: List[u8], missing: bool) uses io, fs { runner.loaded(file, missing, true) }
+fn watched(file: List[u8], missing: bool) uses io, fs { runner.loaded(file, missing, true) }
 
-fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi, io, fs {
+private fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi, io, fs {
     let from = path.parent(referrer).unwrap_or(root)
     watched(if specifier.len() > 0 && specifier[0] == 47 { specifier } else if specifier.len() > 0 && specifier[0] == 46 { path.join(from, specifier) } else { path.join(path.join(root, b("node_modules")), specifier) }, true)
 }
@@ -974,13 +974,13 @@ fn missed(specifier: List[u8], referrer: List[u8], root: List[u8]) uses ffi, io,
 // ---- Native addons
 
 /// Whether a file is a native addon, which stays a file of its own.
-pub fn is_addon(file: List[u8]) -> bool { bytes.ends_with(file, b(".node")) || native.is_eider(file) }
+fn is_addon(file: List[u8]) -> bool { bytes.ends_with(file, b(".node")) || native.is_eider(file) }
 
 /// Where what lies beside the output comes from: the addon itself, or the library of a file of Eider.
-pub fn addon_source(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net { if native.is_eider(file) { Ok(native.library(file, true)?.file) } else { Ok(file) } }
+fn addon_source(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net { if native.is_eider(file) { Ok(native.library(file, true)?.file) } else { Ok(file) } }
 
 /// What an addon is called beside the output: its name, and a part that comes from its contents.
-pub fn addon_name(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net {
+fn addon_name(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net {
     let data = match fs.read(addon_source(file)?) {
         Ok(d) => d
         Err(e) => { return Err(e.message.bytes()) }
@@ -991,7 +991,7 @@ pub fn addon_name(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net
 
 // The addon of a package for this machine, among the files where its builds are. One for a
 // certain version of Node (`.abi115.`) uses V8, which is not here.
-fn addon_in(folder: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs {
+private fn addon_in(folder: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs {
     let names = match fs.list(folder) {
         Ok(n) => n
         Err(_) => { return None }
@@ -1005,7 +1005,7 @@ fn addon_in(folder: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs {
     if found.len() == 1 { Some(found[0]) } else { None }
 }
 
-fn addon_of(dir: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs, ffi {
+private fn addon_of(dir: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs, ffi {
     let built = addon_in(path.join(dir, b("build/Release")), wanted)
     if built.is_some() { return built }
     let here = path.join(dir, say(List[b("prebuilds/"), b(system.here().name), b("-"), b(install.arch())]))
@@ -1015,7 +1015,7 @@ fn addon_of(dir: List[u8], wanted: List[u8]) -> Option[List[u8]] uses fs, ffi {
 
 // Packages look for their addon when they run, from the folder they are in, with `node-gyp-build` or
 // `bindings`. In a bundle that is another folder, so they get a function that has the addon already.
-fn with_addon(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses fs, ffi {
+private fn with_addon(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses fs, ffi {
     let mut out = js.copy()
     for name in ["node-gyp-build", "bindings"] { for quote in ["'", "\""] {
         let call = say(List[b("require("), b(quote), b(name), b(quote), b(")")])
@@ -1043,7 +1043,7 @@ fn with_addon(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses f
 
 // Others put together the name of their addon: of a package for each system, among those that they
 // may have, or of one of their own files. What they ask for then is looked up among what is there.
-fn with_choice(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses fs, ffi {
+private fn with_choice(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses fs, ffi {
     let call = b("require(")
     let mut places: List[usize] = List.new()
     let mut from: usize = 0
@@ -1081,7 +1081,7 @@ fn with_choice(file: List[u8], js: List[u8]) -> Result[List[u8], List[u8]] uses 
 }
 
 // Reads a file and makes a tree of it.
-fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses io, fs, net, ffi {
+private fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses io, fs, net, ffi {
     let mut m = bundled(file, Es)
     let is_json = bytes.ends_with(file, b(".json")) || bytes.ends_with(file, b(".jsonc"))
     let is_text = bytes.ends_with(file, b(".txt")) || bytes.ends_with(file, b(".md")) || bytes.ends_with(file, b(".html"))
@@ -1120,7 +1120,7 @@ fn read_module(file: List[u8]) -> Result[Bundled, List[u8]] uses io, fs, net, ff
 
 // What the `browser` field of the package says about a file or name: another one, or nothing (an
 // empty answer).
-fn browser_map(file: List[u8], name: List[u8]) -> Result[Option[List[u8]], List[u8]] uses fs, ffi {
+private fn browser_map(file: List[u8], name: List[u8]) -> Result[Option[List[u8]], List[u8]] uses fs, ffi {
     let (dir, d) = match packages.about(file)? {
         Some(x) => x
         None => { return Ok(None) }
@@ -1144,7 +1144,7 @@ fn browser_map(file: List[u8], name: List[u8]) -> Result[Option[List[u8]], List[
 }
 
 // `sideEffects` of package.json: false, or the files that have some.
-fn no_effects(file: List[u8]) -> Result[bool, List[u8]] uses fs, ffi {
+private fn no_effects(file: List[u8]) -> Result[bool, List[u8]] uses fs, ffi {
     let (dir, d) = match packages.about(file)? {
         Some(x) => x
         None => { return Ok(false) }
@@ -1178,7 +1178,7 @@ impl Linker {
 
 /// Reads programs from their first files, given with the names of their output, and leaves only what
 /// they need. Several make sense only with `split`.
-pub fn link(entries: List[(List[u8], List[u8])], opt: Options) -> Result[Linker, List[u8]] uses fs, ffi, io, clock, threads, net {
+fn link(entries: List[(List[u8], List[u8])], opt: Options) -> Result[Linker, List[u8]] uses fs, ffi, io, clock, threads, net {
     let mut l = Linker(opt, List.new(), Map.new(), List.new(), List.new(), List.new(), Map.new(), List.new(), List.new(), Map.new(), Map.new(), Map.new())
     for (entry, name) in entries {
         l.read_ahead(entry)

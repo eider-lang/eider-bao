@@ -6,14 +6,14 @@ import std.bytes
 import crypto
 import bao_core.files
 
-fn word(b: List[u8], i: usize, little: bool) -> u64 {
+private fn word(b: List[u8], i: usize, little: bool) -> u64 {
     let (a, c, d, e) = (b[i] as u64, b[i + 1] as u64, b[i + 2] as u64, b[i + 3] as u64)
     if little { a | (c << 8) | (d << 16) | (e << 24) } else { (a << 24) | (c << 16) | (d << 8) | e }
 }
-fn roll(x: u64, n: u64) -> u64 { ((x << n) | (x >> (32 - n))) & 4294967295 }
+private fn roll(x: u64, n: u64) -> u64 { ((x << n) | (x >> (32 - n))) & 4294967295 }
 
 // The message with its padding and length, for both hashes.
-fn padded(msg: List[u8], little: bool) -> List[u8] {
+private fn padded(msg: List[u8], little: bool) -> List[u8] {
     let mut m = msg.copy()
     m.push(128)
     while m.len() % 64 != 56 { m.push(0) }
@@ -25,7 +25,7 @@ fn padded(msg: List[u8], little: bool) -> List[u8] {
     m
 }
 
-fn output(state: List[u64], little: bool) -> List[u8] {
+private fn output(state: List[u64], little: bool) -> List[u8] {
     let mut out: List[u8] = List.new()
     for s in state {
         for i in 0..4 as u64 {
@@ -36,7 +36,7 @@ fn output(state: List[u64], little: bool) -> List[u8] {
     out
 }
 
-fn sha1(msg: List[u8]) -> List[u8] {
+private fn sha1(msg: List[u8]) -> List[u8] {
     let mask: u64 = 4294967295
     let m = padded(msg, false)
     let mut h: List[u64] = List[1732584193, 4023233417, 2562383102, 271733878, 3285377520]
@@ -76,7 +76,7 @@ fn sha1(msg: List[u8]) -> List[u8] {
     output(h, false)
 }
 
-fn md5_k() -> List[u64] {
+private fn md5_k() -> List[u64] {
     List[
     3614090360, 3905402710, 606105819, 3250441966, 4118548399, 1200080426, 2821735955, 4249261313, 1770035416, 2336552879, 4294925233, 2304563134, 1804603682, 4254626195, 2792965006, 1236535329,
     4129170786, 3225465664, 643717713, 3921069994, 3593408605, 38016083, 3634488961, 3889429448, 568446438, 3275163606, 4107603335, 1163531501, 2850285829, 4243563512, 1735328473, 2368359562,
@@ -84,9 +84,9 @@ fn md5_k() -> List[u64] {
     4096336452, 1126891415, 2878612391, 4237533241, 1700485571, 2399980690, 4293915773, 2240044497, 1873313359, 4264355552, 2734768916, 1309151649, 4149444226, 3174756917, 718787259, 3951481745,
     ]
 }
-fn md5_s() -> List[u64] { List[7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21] }
+private fn md5_s() -> List[u64] { List[7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21] }
 
-fn md5(msg: List[u8]) -> List[u8] {
+private fn md5(msg: List[u8]) -> List[u8] {
     let mask: u64 = 4294967295
     let m = padded(msg, true)
     let (ks, ss) = (md5_k(), md5_s())
@@ -122,9 +122,9 @@ fn md5(msg: List[u8]) -> List[u8] {
     output(h, true)
 }
 
-fn is(a: List[u8], b: str) -> bool { bytes.eq(a, sys.lit(b)) }
+private fn is(a: List[u8], b: str) -> bool { bytes.eq(a, sys.lit(b)) }
 
-fn strong(name: List[u8]) -> Result[crypto.Hash, String] {
+private fn strong(name: List[u8]) -> Result[crypto.Hash, String] {
     if is(name, "sha256") { return Ok(crypto.Sha256) }
     if is(name, "sha384") { return Ok(crypto.Sha384) }
     if is(name, "sha512") { return Ok(crypto.Sha512) }
@@ -134,20 +134,20 @@ fn strong(name: List[u8]) -> Result[crypto.Hash, String] {
     Err(String.from("unsupported hash"))
 }
 
-fn lift[T](r: Result[T, crypto.Error]) -> Result[T, String] {
+private fn lift[T](r: Result[T, crypto.Error]) -> Result[T, String] {
     match r {
         Ok(v) => Ok(v)
         Err(e) => Err(crypto.error_text(e))
     }
 }
 
-fn hash(name: List[u8], msg: List[u8]) -> Result[List[u8], String] {
+private fn hash(name: List[u8], msg: List[u8]) -> Result[List[u8], String] {
     if is(name, "sha1") { return Ok(sha1(msg)) }
     if is(name, "md5") { return Ok(md5(msg)) }
     lift(crypto.digest(strong(name)?, msg))
 }
 
-fn hmac(name: List[u8], key: List[u8], msg: List[u8]) -> Result[List[u8], String] {
+private fn hmac(name: List[u8], key: List[u8], msg: List[u8]) -> Result[List[u8], String] {
     if !is(name, "sha1") && !is(name, "md5") { return Ok(lift(crypto.hmac(crypto.hmac_key(strong(name)?, key), msg))?.bytes) }
     let mut k = if key.len() > 64 { hash(name, key)? } else { key.copy() }
     while k.len() < 64 { k.push(0) }
@@ -162,13 +162,13 @@ fn hmac(name: List[u8], key: List[u8], msg: List[u8]) -> Result[List[u8], String
     hash(name, outer)
 }
 
-fn curve(name: List[u8]) -> crypto.EcCurve { if is(name, "P-384") { crypto.P384 } else { crypto.P256 } }
-fn aead(key: List[u8]) -> crypto.Aead { if key.len() == 16 { crypto.Aes128Gcm } else { crypto.Aes256Gcm } }
-fn verdict(ok: bool) -> Result[List[u8], String] { Ok(List[if ok { 1 as u8 } else { 0 as u8 }]) }
+private fn curve(name: List[u8]) -> crypto.EcCurve { if is(name, "P-384") { crypto.P384 } else { crypto.P256 } }
+private fn aead(key: List[u8]) -> crypto.Aead { if key.len() == 16 { crypto.Aes128Gcm } else { crypto.Aes256Gcm } }
+private fn verdict(ok: bool) -> Result[List[u8], String] { Ok(List[if ok { 1 as u8 } else { 0 as u8 }]) }
 
 /// `head` is the operation, its algorithm and up to three numbers, each ended by a NUL; `body` has
 /// the byte arguments, each after its length in four bytes, the lowest first.
-pub fn run(head: List[u8], body: List[u8]) -> Result[List[u8], String] uses io, ffi {
+fn run(head: List[u8], body: List[u8]) -> Result[List[u8], String] uses io, ffi {
     if head.len() > 0 && head[0] == 64 { return files.cipher(head, body) } // @: what the crypto package does not have
     let words = bytes.split(head, 0)
     let (op, name) = (words[0], words[1])

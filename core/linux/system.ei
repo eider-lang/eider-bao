@@ -1,7 +1,7 @@
 //! Linux, as core/system.ei tells it. The values are in the order of core/platform.ei.
 import bao_core.platform
 
-pub fn system() -> platform.System {
+fn system() -> platform.System {
     platform.System(
         "linux", "Linux", // name, title
         "linux", "", "glibc", // release, exe, libc

@@ -15,20 +15,20 @@ import bao_core.runner
 import bao_core.link
 import bao_core.system
 
-fn b(s: str) -> List[u8] { s.bytes() }
-fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
+private fn b(s: str) -> List[u8] { s.bytes() }
+private fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
 
-fn say(parts: List[List[u8]]) -> List[u8] {
+private fn say(parts: List[List[u8]]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for p in parts { bytes.append(inout out, p) }
     out
 }
 
-const HELP: str = "usage: bao build <file>... [options]\n\nPuts each program in one file with all its modules, without what it does not use.\n\n  --outdir <directory>    Where the files go (default: dist)\n  --outfile <file>        The name of the only file; - prints it\n  --target <target>       bao (the default), node or browser\n  --format <format>       esm (the default), cjs or iife\n  --compile               One executable of the program with bao in it (default: named like the file,\n                          in this directory)\n  --minify                As short as possible; also --minify-whitespace,\n                          --minify-syntax and --minify-identifiers\n  --sourcemap [<kind>]    linked (the default), inline or external\n  --watch                 Builds again when a file changes\n  --splitting             Files of their own for what import() loads and what several files need\n  --external <name>       Leaves a module to be imported when the program runs; may have a *\n  --define <name>=<value> JavaScript to put in place of a global name, such as process.env.NODE_ENV\n"
+private const HELP: str = "usage: bao build <file>... [options]\n\nPuts each program in one file with all its modules, without what it does not use.\n\n  --outdir <directory>    Where the files go (default: dist)\n  --outfile <file>        The name of the only file; - prints it\n  --target <target>       bao (the default), node or browser\n  --format <format>       esm (the default), cjs or iife\n  --compile               One executable of the program with bao in it (default: named like the file,\n                          in this directory)\n  --minify                As short as possible; also --minify-whitespace,\n                          --minify-syntax and --minify-identifiers\n  --sourcemap [<kind>]    linked (the default), inline or external\n  --watch                 Builds again when a file changes\n  --splitting             Files of their own for what import() loads and what several files need\n  --external <name>       Leaves a module to be imported when the program runs; may have a *\n  --define <name>=<value> JavaScript to put in place of a global name, such as process.env.NODE_ENV\n"
 
 // With `--json`, for Bao.build, the answer is on the standard output. There is none for files that somebody is writing: the
 // next build has it.
-fn fail_as(text: List[u8], report: bool) uses io, fs, clock {
+private fn fail_as(text: List[u8], report: bool) uses io, fs, clock {
     if report {
         if runner.outdated() { env.exit(1) }
         io.out(say(List[List[123 as u8], b("\"success\":false,\"outputs\":[],\"logs\":["), json.quote(text), List[93 as u8, 125, 10]]))
@@ -37,17 +37,17 @@ fn fail_as(text: List[u8], report: bool) uses io, fs, clock {
     fail(text)
 }
 
-fn fail(text: List[u8]) uses io, fs {
+private fn fail(text: List[u8]) uses io, fs {
     io.err(say(List[b("error: "), text, b("\n")]))
     env.exit(1)
 }
 
-fn kilobytes(n: usize) -> List[u8] {
+private fn kilobytes(n: usize) -> List[u8] {
     let tenths = (n * 10 + 500) / 1000
     say(List[bytes.from_u64((tenths / 10) as u64), b("."), bytes.from_u64((tenths % 10) as u64), b(" kB")])
 }
 
-fn base_name(file: List[u8]) -> List[u8] {
+private fn base_name(file: List[u8]) -> List[u8] {
     let from = match bytes.rfind_byte(file, 47) {
         Some(i) => i + 1
         None => 0
@@ -57,10 +57,10 @@ fn base_name(file: List[u8]) -> List[u8] {
     bytes.slice(name, 0, if dot == 0 { name.len() } else { dot })
 }
 
-const DIGITS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+private const DIGITS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 // What leads from one folder to another: `../../`
-fn way(from: List[u8], to: List[u8]) -> List[u8] {
+private fn way(from: List[u8], to: List[u8]) -> List[u8] {
     let a = path.components(path.normalize(from))
     let b = path.components(path.normalize(to))
     let mut same: usize = 0
@@ -72,7 +72,7 @@ fn way(from: List[u8], to: List[u8]) -> List[u8] {
     out
 }
 
-fn base64(data: List[u8]) -> List[u8] {
+private fn base64(data: List[u8]) -> List[u8] {
     let digits = DIGITS.bytes()
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
@@ -89,7 +89,7 @@ fn base64(data: List[u8]) -> List[u8] {
     out
 }
 
-fn build(program: List[(List[u8], List[u8])], opt: link.Options, as_json: bool) -> List[link.Output] uses io, fs, ffi, clock, threads, net {
+private fn build(program: List[(List[u8], List[u8])], opt: link.Options, as_json: bool) -> List[link.Output] uses io, fs, ffi, clock, threads, net {
     let linked = link.link(program, opt)
     let made = match linked {
         Ok(l) => emit.emit(l)
@@ -109,9 +109,9 @@ fn build(program: List[(List[u8], List[u8])], opt: link.Options, as_json: bool) 
 }
 
 // What host/main.cpp looks for at the end of its own file.
-fn mark() -> List[u8] { say(List[List[0 as u8], b("bao program 2"), List[0 as u8, 0]]) }
+private fn mark() -> List[u8] { say(List[List[0 as u8], b("bao program 2"), List[0 as u8, 0]]) }
 
-fn u64_at(data: List[u8], at: usize) -> usize {
+private fn u64_at(data: List[u8], at: usize) -> usize {
     let mut n: usize = 0
     for i in 0..8 { n = n * 256 + data[at + 7 - i as usize] as usize }
     n
@@ -119,7 +119,7 @@ fn u64_at(data: List[u8], at: usize) -> usize {
 
 /// This executable with the program at its end, in place of another that may be there. Before the program comes what
 /// it is `allowed`, options that each end with a NUL, and one more NUL.
-fn compiled(js: List[u8], allowed: List[u8]) -> Result[List[u8], ioerror.Error] uses fs, ffi {
+private fn compiled(js: List[u8], allowed: List[u8]) -> Result[List[u8], ioerror.Error] uses fs, ffi {
     let mut out = fs.read(files.own_path())?
     let size = out.len()
     if size > 24 && bytes.eq(bytes.slice(out, size - 16, size), mark()) { out = bytes.slice(out, 0, size - 24 - u64_at(out, size - 24)) }
@@ -136,13 +136,13 @@ fn compiled(js: List[u8], allowed: List[u8]) -> Result[List[u8], ioerror.Error] 
 }
 
 // An executable that is running cannot be written to, but it can be replaced.
-fn put_executable(file: List[u8], data: List[u8]) -> Result[bool, ioerror.Error] uses fs {
+private fn put_executable(file: List[u8], data: List[u8]) -> Result[bool, ioerror.Error] uses fs {
     let new = bytes.concat(file, b(".new"))
     let _written = fs.write_mode(new, data, 493)? // 0o755
     fs.rename(new, file)
 }
 
-pub fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads, net {
+fn run(arguments: List[List[u8]]) uses io, fs, clock, ffi, threads, net {
     let started = time.mono_ms()
     let root = match fs.cwd() {
         Ok(d) => d

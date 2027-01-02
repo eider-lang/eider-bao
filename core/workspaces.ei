@@ -4,16 +4,16 @@ import std.fs
 import json
 import bao_core.manifest
 
-pub type Member = { dir: List[u8], name: List[u8], doc: json.Doc }
+type Member = { dir: List[u8], name: List[u8], doc: json.Doc }
 
-fn patterns(d: json.Doc) -> List[List[u8]] {
+private fn patterns(d: json.Doc) -> List[List[u8]] {
     match json.field(d, d.root, "workspaces") {
         Some(w) => if json.kind(d, w) == json.OBJECT { manifest.strings(d, w, "packages") } else { manifest.strings(d, d.root, "workspaces") }
         None => List.new()
     }
 }
 
-fn parts(path: List[u8]) -> List[List[u8]] {
+private fn parts(path: List[u8]) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     for p in bytes.split(path, 47) {
         if p.len() > 0 && !bytes.eq(p, ".".bytes()) { out.push(p) }
@@ -22,7 +22,7 @@ fn parts(path: List[u8]) -> List[List[u8]] {
 }
 
 // Whether one name fits a pattern with `*`.
-fn fits(name: List[u8], pattern: List[u8]) -> bool {
+private fn fits(name: List[u8], pattern: List[u8]) -> bool {
     let mut from: usize = 0
     let pieces = bytes.split(pattern, 42)
     if pieces.len() == 1 { return bytes.eq(name, pattern) }
@@ -44,7 +44,7 @@ fn fits(name: List[u8], pattern: List[u8]) -> bool {
     true
 }
 
-fn covers(path: List[List[u8]], i: usize, pattern: List[List[u8]], k: usize) -> bool {
+private fn covers(path: List[List[u8]], i: usize, pattern: List[List[u8]], k: usize) -> bool {
     if k == pattern.len() { return i == path.len() }
     if bytes.eq(pattern[k], "**".bytes()) {
         for skip in i..path.len() + 1 {
@@ -55,7 +55,7 @@ fn covers(path: List[List[u8]], i: usize, pattern: List[List[u8]], k: usize) -> 
     i < path.len() && fits(path[i], pattern[k]) && covers(path, i + 1, pattern, k + 1)
 }
 
-fn search(dir: List[u8], pattern: List[List[u8]], k: usize, inout out: List[List[u8]]) uses fs {
+private fn search(dir: List[u8], pattern: List[List[u8]], k: usize, inout out: List[List[u8]]) uses fs {
     if k == pattern.len() {
         if dir.len() > 0 && fs.exists(fs.join(dir, "package.json".bytes())) { out.push(dir) }
         return
@@ -75,7 +75,7 @@ fn search(dir: List[u8], pattern: List[List[u8]], k: usize, inout out: List[List
 }
 
 /// The workspaces of the project here, sorted by directory.
-pub fn members(d: json.Doc) -> Result[List[Member], manifest.Failure] uses fs {
+fn members(d: json.Doc) -> Result[List[Member], manifest.Failure] uses fs {
     let mut found: List[List[u8]] = List.new()
     let mut not: List[List[List[u8]]] = List.new()
     for p in patterns(d) {
@@ -111,7 +111,7 @@ pub fn members(d: json.Doc) -> Result[List[Member], manifest.Failure] uses fs {
 
 /// The project that an install in `here` is for: the directory of the nearest package.json, and
 /// that of the project whose workspace it is, or the same.
-pub fn project(here: List[u8]) -> Result[(List[u8], List[u8]), manifest.Failure] uses fs {
+fn project(here: List[u8]) -> Result[(List[u8], List[u8]), manifest.Failure] uses fs {
     let mut own = here.copy()
     while !fs.exists(fs.join(own, "package.json".bytes())) {
         let up = fs.dirname(own)

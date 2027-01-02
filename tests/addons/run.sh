@@ -42,9 +42,9 @@ check 'require of Eider' 5 "$bao" -p "require('./all.ei').add(2, 3)"
 "$bao" build main.ts --compile --outfile "$tmp/alone/app" > log 2>&1 || { failed=1; cat log; }
 check 'an executable with Eider' "$wanted" "$tmp/alone/app"
 check 'Eider without permission' '--allow-ffi' "$bao" --permission '--allow-fs-read=*' main.ts
-echo 'pub fn sum(a: i32, b: i32) -> i32 { a * b }' > lib/more.ei
+echo 'fn sum(a: i32, b: i32) -> i32 { a * b }' > lib/more.ei
 check 'Eider that changed' 42 "$bao" -p "require('./all.ei').add(6, 7)"
-echo 'pub fn sum(a: i32, b: i32) -> i32 { a * "b" }' > lib/more.ei
+echo 'fn sum(a: i32, b: i32) -> i32 { a * "b" }' > lib/more.ei
 check 'a mistake in Eider' 'more.ei:1:' "$bao" main.ts
 
 # Packages that look for their addon in the folder they are in. In a bundle it lies beside the output.

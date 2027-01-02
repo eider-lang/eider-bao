@@ -2,33 +2,33 @@
 import core.sys
 import std.bytes
 
-pub type Version = { major: u64, minor: u64, patch: u64, pre: List[List[u8]] }
+type Version = { major: u64, minor: u64, patch: u64, pre: List[List[u8]] }
 
-const LT: i32 = 1
-const LE: i32 = 2
-const EQ: i32 = 3
-const GE: i32 = 4
-const GT: i32 = 5
+private const LT: i32 = 1
+private const LE: i32 = 2
+private const EQ: i32 = 3
+private const GE: i32 = 4
+private const GT: i32 = 5
 
-type Bound = { op: i32, v: Version }
+private type Bound = { op: i32, v: Version }
 
 /// Any of the lists; all of a list's bounds.
-pub type Range = { any: List[List[Bound]] }
+type Range = { any: List[List[Bound]] }
 
 /// A version of which only the first `parts` numbers were written.
-type Partial = { v: Version, parts: i32 }
+private type Partial = { v: Version, parts: i32 }
 
-fn at(major: u64, minor: u64, patch: u64) -> Version { Version(major, minor, patch, List.new()) }
+private fn at(major: u64, minor: u64, patch: u64) -> Version { Version(major, minor, patch, List.new()) }
 
 /// Before every prerelease of that version.
-fn before(major: u64, minor: u64, patch: u64) -> Version { Version(major, minor, patch, List["0".bytes()]) }
+private fn before(major: u64, minor: u64, patch: u64) -> Version { Version(major, minor, patch, List["0".bytes()]) }
 
-fn number(s: List[u8]) -> Option[u64] {
+private fn number(s: List[u8]) -> Option[u64] {
     if s.len() == 0 || s.len() > 15 || (s.len() > 1 && s[0] == 48) { return None }
     bytes.parse_u64(s)
 }
 
-fn identifiers(s: List[u8], numbers: bool) -> Option[List[List[u8]]] {
+private fn identifiers(s: List[u8], numbers: bool) -> Option[List[List[u8]]] {
     let parts = bytes.split(s, 46)
     for p in parts {
         if p.len() == 0 { return None }
@@ -45,7 +45,7 @@ fn identifiers(s: List[u8], numbers: bool) -> Option[List[List[u8]]] {
 }
 
 /// "1.2.3-pre+build", or with parts that are missing, "x" or "*".
-fn partial(text: List[u8]) -> Option[Partial] {
+private fn partial(text: List[u8]) -> Option[Partial] {
     let mut s = text.copy()
     while s.len() > 0 && (s[0] == 118 || s[0] == 61) { s = bytes.slice(s, 1, s.len()) }
     match bytes.find_byte(s, 43, 0) {
@@ -94,16 +94,16 @@ fn partial(text: List[u8]) -> Option[Partial] {
     Some(Partial(Version(n[0], n[1], n[2], pre), parts))
 }
 
-pub fn parse(text: List[u8]) -> Option[Version] {
+fn parse(text: List[u8]) -> Option[Version] {
     match partial(bytes.trim(text)) {
         Some(p) => if p.parts == 3 { Some(p.v) } else { None }
         None => None
     }
 }
 
-fn order(a: u64, b: u64) -> i32 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+private fn order(a: u64, b: u64) -> i32 { if a < b { -1 } else if a > b { 1 } else { 0 } }
 
-pub fn compare(a: Version, b: Version) -> i32 {
+fn compare(a: Version, b: Version) -> i32 {
     if a.major != b.major { return order(a.major, b.major) }
     if a.minor != b.minor { return order(a.minor, b.minor) }
     if a.patch != b.patch { return order(a.patch, b.patch) }
@@ -125,13 +125,13 @@ pub fn compare(a: Version, b: Version) -> i32 {
 }
 
 /// The first version after everything the partial version covers.
-fn after(p: Partial) -> Version {
+private fn after(p: Partial) -> Version {
     if p.parts == 1 { before(p.v.major + 1, 0, 0) } else { before(p.v.major, p.v.minor + 1, 0) }
 }
 
-fn is_operator(b: u8) -> bool { b == 60 || b == 61 || b == 62 || b == 94 || b == 126 }
+private fn is_operator(b: u8) -> bool { b == 60 || b == 61 || b == 62 || b == 94 || b == 126 }
 
-fn add(op: List[u8], p: Partial, inout out: List[Bound]) -> bool {
+private fn add(op: List[u8], p: Partial, inout out: List[Bound]) -> bool {
     let v = p.v
     if op.len() == 0 || bytes.eq(op, "=".bytes()) {
         if p.parts == 3 {
@@ -180,7 +180,7 @@ fn add(op: List[u8], p: Partial, inout out: List[Bound]) -> bool {
 }
 
 /// The bounds in one alternative of a range.
-fn bounds(text: List[u8]) -> Option[List[Bound]] {
+private fn bounds(text: List[u8]) -> Option[List[Bound]] {
     let mut out: List[Bound] = List.new()
     match bytes.find(text, " - ".bytes(), 0) {
         Some(i) => {
@@ -219,7 +219,7 @@ fn bounds(text: List[u8]) -> Option[List[Bound]] {
 }
 
 /// None if it is not a range, but perhaps a tag such as "latest".
-pub fn range(text: List[u8]) -> Option[Range] {
+fn range(text: List[u8]) -> Option[Range] {
     let mut any: List[List[Bound]] = List.new()
     let mut from: usize = 0
     while true {
@@ -234,7 +234,7 @@ pub fn range(text: List[u8]) -> Option[Range] {
     None
 }
 
-pub fn satisfies(v: Version, r: Range) -> bool {
+fn satisfies(v: Version, r: Range) -> bool {
     for all in r.any {
         let mut fits = true
         // A prerelease fits only a range that names a prerelease of the same version.

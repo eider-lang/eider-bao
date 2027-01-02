@@ -12,7 +12,7 @@ import bao_core.system
 /// the directories to look for commands in (as PATH has them), the package's name and version, then the name and the command
 /// of each step (with `pre` and `post`). A command of a package has the name "" and is a path. With no name: every script.
 /// Answers None if there is none, and why if package.json cannot be read.
-pub fn find(name: List[u8]) -> Result[Option[List[u8]], List[u8]] uses io, fs {
+fn find(name: List[u8]) -> Result[Option[List[u8]], List[u8]] uses io, fs {
     let here = match fs.cwd() {
         Ok(d) => d
         Err(e) => { return Err(e.message.bytes()) }
@@ -74,20 +74,20 @@ pub fn find(name: List[u8]) -> Result[Option[List[u8]], List[u8]] uses io, fs {
     Ok(Some(out))
 }
 
-fn put(inout out: List[u8], text: List[u8]) {
+private fn put(inout out: List[u8], text: List[u8]) {
     bytes.append(inout out, text)
     out.push(0)
 }
 
-fn step(inout out: List[u8], name: List[u8], command: List[u8]) {
+private fn step(inout out: List[u8], name: List[u8], command: List[u8]) {
     put(inout out, name)
     put(inout out, command)
 }
 
-fn text(d: json.Doc, id: u32, key: str) -> List[u8] { manifest.string_field(d, id, key).unwrap_or(List.new()) }
+private fn text(d: json.Doc, id: u32, key: str) -> List[u8] { manifest.string_field(d, id, key).unwrap_or(List.new()) }
 
 // node_modules/.bin here and above.
-fn bins(here: List[u8]) -> List[u8] {
+private fn bins(here: List[u8]) -> List[u8] {
     let mut all: List[List[u8]] = List.new()
     for dir in packages.parents(path.join(here, "_".bytes())) { all.push(path.join(dir, "node_modules/.bin".bytes())) }
     bytes.join(all, List[system.here().separator])

@@ -129,7 +129,7 @@ export fn read_map(file: str) -> i32 uses fs, ffi { sourcemaps.read(sys.lit(file
 export fn memory_limit() -> i64 uses fs { limits.memory() }
 
 /// What the host has as the text of an operation: arguments, each ended by a NUL
-fn given() -> List[List[u8]] uses ffi {
+private fn given() -> List[List[u8]] uses ffi {
     let mut all = bytes.split(loop.text(0), 0)
     let last = all.pop()
     all

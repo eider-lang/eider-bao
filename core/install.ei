@@ -26,12 +26,12 @@ import bao_core.sources
 import bao_core.system
 import bao_core.workspaces
 
-const NOWHERE: usize = 18446744073709551615
+private const NOWHERE: usize = 18446744073709551615
 
-type Need = { name: List[u8], range: List[u8], optional: bool }
+private type Need = { name: List[u8], range: List[u8], optional: bool }
 
 /// A package in the tree. Node 0 is the project itself.
-type Node = {
+private type Node = {
     name: List[u8], // the directory's name; with an alias, not the package's own
     package: List[u8],
     version: List[u8],
@@ -52,37 +52,37 @@ type Node = {
     asks: List[(List[u8], List[u8])], // what it needs, for one whose package.json may change
 }
 
-fn plain(name: List[u8], package: List[u8], version: List[u8], parent: usize) -> Node {
+private fn plain(name: List[u8], package: List[u8], version: List[u8], parent: usize) -> Node {
     Node(name, package, version, List.new(), List.new(), parent, Map.new(), List.new(), false, false, List.new(), List.new(), false, List.new(), false, 0, None, List.new())
 }
 
 /// `from` uses `name` and got `to`, so nothing that hides `to` may come between them.
-type Edge = { from: usize, name: List[u8], to: usize }
+private type Edge = { from: usize, name: List[u8], to: usize }
 
-type Todo = { node: usize, need: Need }
+private type Todo = { node: usize, need: Need }
 
-type Tree = { nodes: List[Node], edges: List[Edge] }
+private type Tree = { nodes: List[Node], edges: List[Edge] }
 
 /// One of package.json's `overrides` or `resolutions`: what `name` is replaced by when it is needed
 /// somewhere below the packages in `path`.
-type Rule = { path: List[List[u8]], name: List[u8], range: List[u8], to: List[u8], everywhere: bool }
+private type Rule = { path: List[List[u8]], name: List[u8], range: List[u8], to: List[u8], everywhere: bool }
 
-fn b(s: str) -> List[u8] { s.bytes() }
+private fn b(s: str) -> List[u8] { s.bytes() }
 
-fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+private fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
 
-fn log(text: List[u8]) uses io { stdio.errln(text) }
+private fn log(text: List[u8]) uses io { stdio.errln(text) }
 
 // ---- What a package asks for
 
-fn has(list: List[Need], name: List[u8]) -> bool {
+private fn has(list: List[Need], name: List[u8]) -> bool {
     for n in list {
         if bytes.eq(n.name, name) { return true }
     }
     false
 }
 
-fn needs(d: json.Doc, id: u32, development: bool) -> List[Need] {
+private fn needs(d: json.Doc, id: u32, development: bool) -> List[Need] {
     let mut out: List[Need] = List.new()
     // An optional dependency is often listed as an ordinary one too.
     for (name, range) in manifest.pairs(d, id, "optionalDependencies") { out.push(Need(name, range, true)) }
@@ -97,7 +97,7 @@ fn needs(d: json.Doc, id: u32, development: bool) -> List[Need] {
     out
 }
 
-fn peers(d: json.Doc, id: u32) -> List[Need] {
+private fn peers(d: json.Doc, id: u32) -> List[Need] {
     let mut out: List[Need] = List.new()
     for (name, range) in manifest.pairs(d, id, "peerDependencies") {
         let mut optional = false
@@ -121,7 +121,7 @@ fn peers(d: json.Doc, id: u32) -> List[Need] {
 }
 
 /// Names become directories, so they must not lead anywhere else.
-fn valid_name(name: List[u8]) -> bool {
+private fn valid_name(name: List[u8]) -> bool {
     let parts = bytes.split(name, 47)
     if parts.len() > 2 || (parts.len() == 2) != (name.len() > 0 && name[0] == 64) { return false }
     for i in 0..parts.len() {
@@ -136,7 +136,7 @@ fn valid_name(name: List[u8]) -> bool {
 }
 
 /// Whether a list such as ["linux", "darwin"] or ["!win32"] lets `here` in.
-fn allows(list: List[List[u8]], here: str) -> bool {
+private fn allows(list: List[List[u8]], here: str) -> bool {
     let mut named = false
     let mut positive = false
     for s in list {
@@ -150,23 +150,23 @@ fn allows(list: List[List[u8]], here: str) -> bool {
     named || !positive
 }
 
-extern "c" fn bao_arm() -> bool
+private extern "c" fn bao_arm() -> bool
 
-pub fn arch() -> str uses ffi {
+fn arch() -> str uses ffi {
     let arm = unsafe { bao_arm() }
     if arm { "arm64" } else { "x64" }
 }
 
-fn runs_here(systems: List[List[List[u8]]]) -> bool uses ffi {
+private fn runs_here(systems: List[List[List[u8]]]) -> bool uses ffi {
     systems.len() < 3 || (allows(systems[0], system.here().name) && allows(systems[1], arch()) && allows(systems[2], system.here().libc))
 }
 
-fn systems_of(d: json.Doc, id: u32) -> List[List[List[u8]]] {
+private fn systems_of(d: json.Doc, id: u32) -> List[List[List[u8]]] {
     let all = List[manifest.strings(d, id, "os"), manifest.strings(d, id, "cpu"), manifest.strings(d, id, "libc")]
     if all[0].len() + all[1].len() + all[2].len() == 0 { List.new() } else { all }
 }
 
-fn has_scripts(d: json.Doc, id: u32) -> bool {
+private fn has_scripts(d: json.Doc, id: u32) -> bool {
     match json.field(d, id, "hasInstallScript") {
         Some(v) => { return json.as_bool(d, v).unwrap_or(false) }
         None => {}
@@ -178,14 +178,14 @@ fn has_scripts(d: json.Doc, id: u32) -> bool {
 }
 
 /// "name@range" of an override: the name, and the range or nothing.
-fn named(text: List[u8]) -> (List[u8], List[u8]) {
+private fn named(text: List[u8]) -> (List[u8], List[u8]) {
     match bytes.rfind_byte(text, 64) {
         Some(i) => if i > 0 { (bytes.slice(text, 0, i), bytes.slice(text, i + 1, text.len())) } else { (text, List.new()) }
         None => (text, List.new())
     }
 }
 
-fn overrides(d: json.Doc, id: u32, path: List[List[u8]], root: List[Need], inout out: List[Rule]) {
+private fn overrides(d: json.Doc, id: u32, path: List[List[u8]], root: List[Need], inout out: List[Rule]) {
     for i in 0..json.len(d, id) {
         let key = json.as_str(d, json.key_at(d, id, i).unwrap()).unwrap()
         let value = json.val_at(d, id, i).unwrap()
@@ -215,7 +215,7 @@ fn overrides(d: json.Doc, id: u32, path: List[List[u8]], root: List[Need], inout
     }
 }
 
-fn rules_of(d: json.Doc, root: List[Need]) -> List[Rule] {
+private fn rules_of(d: json.Doc, root: List[Need]) -> List[Rule] {
     let mut out: List[Rule] = List.new()
     match json.field(d, d.root, "overrides") {
         Some(o) => { if json.kind(d, o) == json.OBJECT { overrides(d, o, List.new(), root, inout out) } }
@@ -245,7 +245,7 @@ fn rules_of(d: json.Doc, root: List[Need]) -> List[Rule] {
     out
 }
 
-fn rule_text(r: Rule) -> List[u8] {
+private fn rule_text(r: Rule) -> List[u8] {
     let mut parts = r.path.copy()
     parts.push(if r.range.len() > 0 { say(List[r.name, b("@"), r.range]) } else { r.name })
     bytes.join(parts, b(" > "))
@@ -255,12 +255,12 @@ fn rule_text(r: Rule) -> List[u8] {
 
 /// A package that was found: its package.json (or what the registry says of it), and where it is:
 /// the address of its archive, `file:<path>`, `git+<address>#<commit>`, or `link:<directory>`.
-type Found = { d: json.Doc, id: u32, package: List[u8], version: List[u8], url: List[u8], integrity: List[u8] }
+private type Found = { d: json.Doc, id: u32, package: List[u8], version: List[u8], url: List[u8], integrity: List[u8] }
 
-type Registry = { store: sources.Store, known: Map[List[u8], Result[json.Doc, manifest.Failure]], special: Map[List[u8], Result[Found, manifest.Failure]], commits: Map[List[u8], List[u8]] }
+private type Registry = { store: sources.Store, known: Map[List[u8], Result[json.Doc, manifest.Failure]], special: Map[List[u8], Result[Found, manifest.Failure]], commits: Map[List[u8], List[u8]] }
 
 /// Runs `f` on each item in tasks, at most 24 at once, and answers in the order of the items.
-fn all[A, B](items: List[A], f: fn(A) -> B) -> List[B] uses io, clock, threads {
+private fn all[A, B](items: List[A], f: fn(A) -> B) -> List[B] uses io, clock, threads {
     let slots: chan.Channel[bool] = chan.bounded(24)
     let mut tasks: List[Task[B]] = List.new()
     for item in items {
@@ -277,7 +277,7 @@ fn all[A, B](items: List[A], f: fn(A) -> B) -> List[B] uses io, clock, threads {
 }
 
 /// What to look for in the registry: the package's own name and a range or tag.
-fn target(need: Need) -> Result[(List[u8], List[u8]), manifest.Failure] {
+private fn target(need: Need) -> Result[(List[u8], List[u8]), manifest.Failure] {
     let mut name = need.name.copy()
     let mut range = need.range.copy()
     if bytes.starts_with(range, b("npm:")) {
@@ -292,7 +292,7 @@ fn target(need: Need) -> Result[(List[u8], List[u8]), manifest.Failure] {
     Ok((name, range))
 }
 
-fn is_registry(range: List[u8]) -> bool {
+private fn is_registry(range: List[u8]) -> bool {
     match sources.of(range) {
         sources.Registry => true
         _ => false
@@ -301,7 +301,7 @@ fn is_registry(range: List[u8]) -> bool {
 
 /// Paths in a range as seen from the project, for a package.json in `base`. A package from a
 /// registry has none: its files are its own.
-fn rebased(need: Need, base: Option[List[u8]]) -> Result[Need, manifest.Failure] {
+private fn rebased(need: Need, base: Option[List[u8]]) -> Result[Need, manifest.Failure] {
     let (kind, path) = match sources.of(need.range) {
         sources.Directory(p) => ("file:", p)
         sources.Archive(p) => ("file:", p)
@@ -484,7 +484,7 @@ impl Registry {
     }
 }
 
-fn own_manifest(path: List[u8]) -> Result[json.Doc, manifest.Failure] uses fs {
+private fn own_manifest(path: List[u8]) -> Result[json.Doc, manifest.Failure] uses fs {
     match manifest.read_json(fs.join(path, b("package.json")))? {
         Some(d) => Ok(d)
         None => Err(b("there is no package.json in this directory"))
@@ -494,7 +494,7 @@ fn own_manifest(path: List[u8]) -> Result[json.Doc, manifest.Failure] uses fs {
 // ---- The tree
 
 /// The commands a package gives, from its `bin`.
-fn bins_of(d: json.Doc, id: u32, package: List[u8]) -> List[(List[u8], List[u8])] {
+private fn bins_of(d: json.Doc, id: u32, package: List[u8]) -> List[(List[u8], List[u8])] {
     let own = match bytes.find_byte(package, 47, 0) {
         Some(i) => bytes.slice(package, i + 1, package.len())
         None => package
@@ -610,15 +610,15 @@ impl Tree {
 }
 
 /// What package.json asks for, here and in the workspaces.
-type Project = { needs: List[Need], runs: List[Need], members: List[workspaces.Member], rules: List[Rule], trusted: List[List[u8]] }
+private type Project = { needs: List[Need], runs: List[Need], members: List[workspaces.Member], rules: List[Rule], trusted: List[List[u8]] }
 
-fn project_of(d: json.Doc) -> Result[Project, manifest.Failure] uses fs {
+private fn project_of(d: json.Doc) -> Result[Project, manifest.Failure] uses fs {
     let root = needs(d, d.root, true)
     Ok(Project(root, needs(d, d.root, false), workspaces.members(d)?, rules_of(d, root), manifest.strings(d, d.root, "trustedDependencies")))
 }
 
 /// The need after the project's overrides.
-fn overridden(t: Tree, task: Todo, rules: List[Rule], inout reg: Registry) -> Need uses net, io, fs, clock, threads, ffi {
+private fn overridden(t: Tree, task: Todo, rules: List[Rule], inout reg: Registry) -> Need uses net, io, fs, clock, threads, ffi {
     let mut best: Option[Rule] = None
     for r in rules {
         if !bytes.eq(r.name, task.need.name) || (task.node == 0 && !r.everywhere) { continue }
@@ -656,7 +656,7 @@ fn overridden(t: Tree, task: Todo, rules: List[Rule], inout reg: Registry) -> Ne
 }
 
 /// Whether what is there already is what is asked for.
-fn suits(n: Node, need: Need) -> Result[bool, manifest.Failure] {
+private fn suits(n: Node, need: Need) -> Result[bool, manifest.Failure] {
     match sources.of(need.range) {
         sources.Workspace => { return Ok(n.dir.len() > 0) }
         sources.Registry => {}
@@ -670,7 +670,7 @@ fn suits(n: Node, need: Need) -> Result[bool, manifest.Failure] {
 }
 
 /// Decides on every package. `locked` has the versions of the last time, by name.
-fn resolve(p: Project, inout reg: Registry, locked: Map[List[u8], List[List[u8]]]) -> Result[Tree, manifest.Failure] uses net, io, fs, clock, threads, ffi {
+private fn resolve(p: Project, inout reg: Registry, locked: Map[List[u8], List[List[u8]]]) -> Result[Tree, manifest.Failure] uses net, io, fs, clock, threads, ffi {
     let mut t = Tree(List[plain(List.new(), List.new(), List.new(), NOWHERE)], List.new())
     t.nodes[0].base = Some(List.new())
     let mut todo: List[Todo] = List.new()
@@ -776,7 +776,7 @@ fn resolve(p: Project, inout reg: Registry, locked: Map[List[u8], List[List[u8]]
 
 // ---- bao.lock
 
-fn asked(root: List[Need], runs: List[Need]) -> List[(List[u8], List[u8])] {
+private fn asked(root: List[Need], runs: List[Need]) -> List[(List[u8], List[u8])] {
     let mut out: List[(List[u8], List[u8])] = List.new()
     for n in root {
         let range = if n.optional { say(List[n.range, b(" (optional)")]) } else if runs.len() > 0 && !has(runs, n.name) { say(List[n.range, b(" (dev)")]) } else { n.range }
@@ -787,7 +787,7 @@ fn asked(root: List[Need], runs: List[Need]) -> List[(List[u8], List[u8])] {
 
 /// The part of the lock that says what it is for: when package.json asks for the same, the lock is
 /// followed. Its fields go into `keys` and `values`.
-fn head(p: Project, inout d: json.Doc, inout keys: List[List[u8]], inout values: List[u32]) {
+private fn head(p: Project, inout d: json.Doc, inout keys: List[List[u8]], inout values: List[u32]) {
     keys.push(b("lockfileVersion"))
     values.push(json.new_int(inout d, 2))
     keys.push(b("dependencies"))
@@ -817,7 +817,7 @@ fn head(p: Project, inout d: json.Doc, inout keys: List[List[u8]], inout values:
     }
 }
 
-fn write_lock(t: Tree, p: Project) -> List[u8] {
+private fn write_lock(t: Tree, p: Project) -> List[u8] {
     let mut d = json.new_doc()
     let mut top: List[List[u8]] = List.new()
     let mut top_values: List[u32] = List.new()
@@ -873,7 +873,7 @@ fn write_lock(t: Tree, p: Project) -> List[u8] {
 }
 
 /// The tree of a lock file.
-fn read_lock(d: json.Doc) -> Result[Tree, manifest.Failure] {
+private fn read_lock(d: json.Doc) -> Result[Tree, manifest.Failure] {
     let bad = |what: List[u8]| -> manifest.Failure { say(List[b("bao.lock is not valid ("), what, b("): delete it to make a new one")]) }
     match json.field(d, d.root, "lockfileVersion") {
         Some(v) => {
@@ -944,7 +944,7 @@ fn read_lock(d: json.Doc) -> Result[Tree, manifest.Failure] {
 }
 
 /// Whether a lock is for what package.json asks for now, and local packages still ask for the same.
-fn same(l: json.Doc, t: Tree, p: Project) -> bool uses fs {
+private fn same(l: json.Doc, t: Tree, p: Project) -> bool uses fs {
     let mut d = json.new_doc()
     let mut keys: List[List[u8]] = List.new()
     let mut values: List[u32] = List.new()
@@ -979,7 +979,7 @@ fn same(l: json.Doc, t: Tree, p: Project) -> bool uses fs {
 // ---- node_modules
 
 /// The program that a file names in its first line, or nothing: `node` of `#!/usr/bin/env node`.
-fn interpreter(head: List[u8]) -> List[u8] {
+private fn interpreter(head: List[u8]) -> List[u8] {
     if !bytes.starts_with(head, b("#!")) { return List.new() }
     let line = bytes.slice(head, 2, bytes.find_byte(head, 10, 0).unwrap_or(head.len()))
     let mut words: List[List[u8]] = List.new()
@@ -994,7 +994,7 @@ fn interpreter(head: List[u8]) -> List[u8] {
 }
 
 /// Where a link is no command: as npm does, a file for cmd.exe and one for the shells that come with Git.
-fn starters(to: List[u8], target: List[u8], program: List[u8]) -> Result[bool, ioerror.Error] uses fs {
+private fn starters(to: List[u8], target: List[u8], program: List[u8]) -> Result[bool, ioerror.Error] uses fs {
     let mut own = target.copy()
     for i in 0..own.len() { if own[i] == 47 { own[i] = 92 } }
     let before = if program.len() > 0 { say(List[program, b(" ")]) } else { List.new() }
@@ -1003,7 +1003,7 @@ fn starters(to: List[u8], target: List[u8], program: List[u8]) -> Result[bool, i
 }
 
 /// Links in node_modules/.bin to the commands of the packages at one level.
-fn link_bins(t: Tree, above: usize, on: List[bool]) -> Result[(), manifest.Failure] uses fs, io {
+private fn link_bins(t: Tree, above: usize, on: List[bool]) -> Result[(), manifest.Failure] uses fs, io {
     let modules = fs.join(t.home(above), b("node_modules"))
     let bin = fs.join(modules, b(".bin"))
     sources.done(fs.remove_all(bin))?
@@ -1032,7 +1032,7 @@ fn link_bins(t: Tree, above: usize, on: List[bool]) -> Result[(), manifest.Failu
 }
 
 /// The way from the directory of a link to a directory of the project.
-fn way(link: List[u8], dir: List[u8]) -> List[u8] {
+private fn way(link: List[u8], dir: List[u8]) -> List[u8] {
     if fs.is_absolute(dir) { return dir }
     let mut out: List[u8] = List.new()
     for part in bytes.split(fs.dirname(link), 47) { bytes.append(inout out, b("../")) }
@@ -1040,16 +1040,16 @@ fn way(link: List[u8], dir: List[u8]) -> List[u8] {
     fs.normalize(out) // Windows does not follow a link with `.` in it
 }
 
-fn is_linked(n: Node) -> bool { n.dir.len() > 0 || bytes.starts_with(n.url, b("link:")) }
+private fn is_linked(n: Node) -> bool { n.dir.len() > 0 || bytes.starts_with(n.url, b("link:")) }
 
-fn is_directory(n: Node) -> bool {
+private fn is_directory(n: Node) -> bool {
     match sources.of(n.range) {
         sources.Directory(_) => true
         _ => false
     }
 }
 
-fn trusts(p: Project, n: Node) -> bool {
+private fn trusts(p: Project, n: Node) -> bool {
     for name in p.trusted {
         if bytes.eq(name, n.name) || bytes.eq(name, n.package) { return true }
     }
@@ -1058,7 +1058,7 @@ fn trusts(p: Project, n: Node) -> bool {
 
 /// Makes node_modules what the tree says. `.bao` in it records what is there, so that only
 /// what changed is replaced. Answers which packages were written.
-fn write_modules(inout t: Tree, p: Project, store: sources.Store, production: bool, scripts: bool) -> Result[List[usize], manifest.Failure] uses net, io, fs, clock, threads, ffi {
+private fn write_modules(inout t: Tree, p: Project, store: sources.Store, production: bool, scripts: bool) -> Result[List[usize], manifest.Failure] uses net, io, fs, clock, threads, ffi {
     let record = b("node_modules/.bao")
     let mut there: Map[List[u8], List[u8]] = Map.new()
     for line in bytes.lines(fs.read(record).unwrap_or(List.new())) {
@@ -1190,7 +1190,7 @@ fn write_modules(inout t: Tree, p: Project, store: sources.Store, production: bo
 
 /// `bao run` for a script of the package.json in `dir`. What it prints is shown at once, or
 /// with `quiet` when it fails.
-fn script(dir: List[u8], name: List[u8]) -> Result[(), manifest.Failure] uses net, io, fs, ffi {
+private fn script(dir: List[u8], name: List[u8]) -> Result[(), manifest.Failure] uses net, io, fs, ffi {
     let bao = files.own_path()
     let c = match child.start_with(List[bao, b("run"), name], child.options().with_env(b(engines.CHECKED), b("1")).with_cwd(dir).with_stdin(child.Null).with_stdout(child.Fd(2))) {
         Ok(c) => c
@@ -1206,7 +1206,7 @@ fn script(dir: List[u8], name: List[u8]) -> Result[(), manifest.Failure] uses ne
 }
 
 /// Those of `names` that a package.json has. `bao run x` runs `prex` and `postx` too.
-fn run_these(dir: List[u8], names: List[str], who: List[u8]) -> Result[(), manifest.Failure] uses net, io, fs, ffi {
+private fn run_these(dir: List[u8], names: List[str], who: List[u8]) -> Result[(), manifest.Failure] uses net, io, fs, ffi {
     let d = own_manifest(dir)?
     let has = |name: str| -> bool {
         for (k, _) in manifest.pairs(d, d.root, "scripts") {
@@ -1224,7 +1224,7 @@ fn run_these(dir: List[u8], names: List[str], who: List[u8]) -> Result[(), manif
     Ok(())
 }
 
-fn run_scripts(t: Tree, p: Project, fresh: List[usize]) -> Result[(), manifest.Failure] uses net, io, fs, ffi {
+private fn run_scripts(t: Tree, p: Project, fresh: List[usize]) -> Result[(), manifest.Failure] uses net, io, fs, ffi {
     // What was needed by others came after them.
     let mut k = fresh.len()
     while k > 0 {
@@ -1239,7 +1239,7 @@ fn run_scripts(t: Tree, p: Project, fresh: List[usize]) -> Result[(), manifest.F
 
 /// What `bao add` was given: "name", "name@range", or only where the package is, and then the
 /// name is empty.
-fn split_name(text: List[u8]) -> Need {
+private fn split_name(text: List[u8]) -> Need {
     if !is_registry(text) { return Need(List.new(), text, false) }
     match bytes.find_byte(text, 64, 1) {
         Some(i) => Need(bytes.slice(text, 0, i), bytes.slice(text, i + 1, text.len()), false)
@@ -1247,9 +1247,9 @@ fn split_name(text: List[u8]) -> Need {
     }
 }
 
-type Command = { name: List[u8], packages: List[List[u8]], section: List[u8], frozen: bool, production: bool, exact: bool, latest: bool, scripts: bool }
+private type Command = { name: List[u8], packages: List[List[u8]], section: List[u8], frozen: bool, production: bool, exact: bool, latest: bool, scripts: bool }
 
-fn command_of(arguments: List[List[u8]]) -> Result[Command, manifest.Failure] uses io {
+private fn command_of(arguments: List[List[u8]]) -> Result[Command, manifest.Failure] uses io {
     let mut c = Command(arguments[0], List.new(), b("dependencies"), false, bytes.eq(env.get(b("NODE_ENV")).unwrap_or(List.new()), b("production")), false, false, true)
     for i in 1..arguments.len() {
         let a = arguments[i]
@@ -1275,7 +1275,7 @@ fn command_of(arguments: List[List[u8]]) -> Result[Command, manifest.Failure] us
 }
 
 /// The sections of package.json that have a package.
-fn sections_with(d: json.Doc, name: List[u8]) -> List[List[u8]] {
+private fn sections_with(d: json.Doc, name: List[u8]) -> List[List[u8]] {
     let mut out: List[List[u8]] = List.new()
     for s in ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"] {
         for (k, _) in manifest.pairs(d, d.root, s) {
@@ -1286,7 +1286,7 @@ fn sections_with(d: json.Doc, name: List[u8]) -> List[List[u8]] {
 }
 
 /// What the command changes in a package.json that is in `base`.
-fn changes(c: Command, d: json.Doc, base: List[u8], inout reg: Registry) -> Result[List[manifest.Change], manifest.Failure] uses net, io, fs, clock, threads, ffi {
+private fn changes(c: Command, d: json.Doc, base: List[u8], inout reg: Registry) -> Result[List[manifest.Change], manifest.Failure] uses net, io, fs, clock, threads, ffi {
     let mut out: List[manifest.Change] = List.new()
     if c.name == b("remove") {
         if c.packages.len() == 0 { return Err(b("which package?")) }
@@ -1362,14 +1362,14 @@ fn changes(c: Command, d: json.Doc, base: List[u8], inout reg: Registry) -> Resu
     Ok(out)
 }
 
-fn go_to(dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs, ffi {
+private fn go_to(dir: List[u8]) -> Result[(), manifest.Failure] uses io, fs, ffi {
     match files.run(50, dir, List.new()) {
         Ok(_) => Ok(())
         Err(e) => Err(say(List[b("cannot go to "), dir, b(": "), e.message.bytes()]))
     }
 }
 
-fn install(arguments: List[List[u8]], client: pool.Client) -> Result[(), manifest.Failure] uses net, io, fs, clock, threads, ffi {
+private fn install(arguments: List[List[u8]], client: pool.Client) -> Result[(), manifest.Failure] uses net, io, fs, clock, threads, ffi {
     let start = time.mono_ns()
     let c = command_of(arguments)?
     let here = match fs.cwd() {
@@ -1462,7 +1462,7 @@ fn install(arguments: List[List[u8]], client: pool.Client) -> Result[(), manifes
 
 /// Ends the process. It does not return, as letting go of the client waits for connections that
 /// the registry keeps open. The first argument is the command.
-pub fn run(arguments: List[List[u8]]) uses net, io, fs, clock, threads, ffi {
+fn run(arguments: List[List[u8]]) uses net, io, fs, clock, threads, ffi {
     match install(arguments, fetch.client(List.new())) {
         Ok(_) => { env.exit(0) }
         Err(e) => {

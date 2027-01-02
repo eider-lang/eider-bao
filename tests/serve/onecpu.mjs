@@ -65,7 +65,7 @@ const cases = {
   'a large answer': get('/large') + close,
   'a slow reader': [get('/large') + get('/a') + close, { slow: true }],
   'a half-closed client': [get('/later'), { end: true }],
-  'an answer it leaves early for': [get('/leave?gone'), { quiet: 30 }],
+  'an answer it leaves early for': [get('/leave?gone'), { quiet: 200 }],
   'idle': [get('/a')],
   'idle from the start': [''],
 };

@@ -5,7 +5,7 @@ import std.fs
 import std.path
 
 /// The bytes of memory that the control group of this process may use, or one above it: the least of them. 0 if there is no limit.
-pub fn memory() -> i64 uses fs {
+fn memory() -> i64 uses fs {
     let groups = fs.read("/proc/self/cgroup".bytes()).unwrap_or(List.new())
     let mut least: i64 = 0
     for line in bytes.split(groups, 10) {
@@ -39,7 +39,7 @@ pub fn memory() -> i64 uses fs {
 }
 
 // `max`, or a number so large that it means the same, is 0.
-fn number(text: List[u8]) -> i64 {
+private fn number(text: List[u8]) -> i64 {
     let mut n: i64 = 0
     for c in text {
         if c == 10 { break }

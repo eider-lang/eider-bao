@@ -3,7 +3,7 @@
 import std.bytes
 import bao_core.syntax
 
-pub type Symbol = {
+type Symbol = {
     name: List[u8],
     scope: i32, // -1 for a name that the file does not declare
     count: i32, // how often it stands somewhere, its declarations too
@@ -13,19 +13,19 @@ pub type Symbol = {
 }
 
 // How a symbol was declared
-pub const FREE: u8 = 0
-pub const BY_VAR: u8 = 1
-pub const BY_LET: u8 = 2
-pub const BY_CONST: u8 = 3
-pub const BY_FUNCTION: u8 = 4
-pub const BY_CLASS: u8 = 5
-pub const BY_PARAMETER: u8 = 6
-pub const BY_CATCH: u8 = 7
-pub const BY_IMPORT: u8 = 8
+const FREE: u8 = 0
+const BY_VAR: u8 = 1
+const BY_LET: u8 = 2
+const BY_CONST: u8 = 3
+const BY_FUNCTION: u8 = 4
+const BY_CLASS: u8 = 5
+const BY_PARAMETER: u8 = 6
+const BY_CATCH: u8 = 7
+const BY_IMPORT: u8 = 8
 
-pub type Scope = { parent: i32, function: bool, strict: bool, open: bool, names: Map[List[u8], i32], symbols: List[i32] }
+type Scope = { parent: i32, function: bool, strict: bool, open: bool, names: Map[List[u8], i32], symbols: List[i32] }
 
-pub type Names = {
+type Names = {
     symbols: List[Symbol],
     scopes: List[Scope],
     free: Map[List[u8], i32],
@@ -33,13 +33,13 @@ pub type Names = {
     evals: bool, // calls `eval` directly, or has `with`: no name in reach can change
 }
 
-type Ref = { node: i32, scope: i32, writes: bool }
+private type Ref = { node: i32, scope: i32, writes: bool }
 
-type Binder = { t: syntax.Tree, n: Names, refs: List[Ref], scope: i32 }
+private type Binder = { t: syntax.Tree, n: Names, refs: List[Ref], scope: i32 }
 
 /// Scope 0 is the file's own. `outside` are names that the file finds there without declaring
 /// them: `exports`, `require` and `module` of a CommonJS module.
-pub fn bind(tree: syntax.Tree, outside: List[List[u8]]) -> (syntax.Tree, Names) {
+fn bind(tree: syntax.Tree, outside: List[List[u8]]) -> (syntax.Tree, Names) {
     let mut b = Binder(tree, Names(List.new(), List.new(), Map.new(), false, false), List.new(), -1)
     for i in 0..b.t.nodes.len() {
         // Set only at what the walk reaches; code that was cut out before is not.
@@ -55,7 +55,7 @@ pub fn bind(tree: syntax.Tree, outside: List[List[u8]]) -> (syntax.Tree, Names) 
     (b.t, b.n)
 }
 
-pub fn none() -> Names { Names(List.new(), List.new(), Map.new(), false, false) }
+fn none() -> Names { Names(List.new(), List.new(), Map.new(), false, false) }
 
 impl Names {
     /// One more name at the top of the file.
@@ -66,7 +66,7 @@ impl Names {
 }
 
 /// The name that the text of an identifier means: `\u0061` is `a`.
-pub fn plain(text: List[u8]) -> List[u8] {
+fn plain(text: List[u8]) -> List[u8] {
     if bytes.find_byte(text, 92, 0).is_none() { return text }
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
@@ -108,7 +108,7 @@ pub fn plain(text: List[u8]) -> List[u8] {
     out
 }
 
-fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
+private fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
 
 impl Binder {
     fn node(self, i: i32) -> syntax.Node { self.t.nodes[i as usize] }

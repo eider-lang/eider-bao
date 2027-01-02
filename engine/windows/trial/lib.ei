@@ -2,7 +2,7 @@
 import std.task
 
 /// The host's: a turn of JavaScript.
-extern "c" fn trial_turn(n: i64) -> i64
+private extern "c" fn trial_turn(n: i64) -> i64
 
 /// The sum of 1 to `n`, each half in a thread of its own.
 export fn sum(n: i64) -> i64 uses threads {
@@ -12,7 +12,7 @@ export fn sum(n: i64) -> i64 uses threads {
     low.join() + high.join()
 }
 
-fn add(from: i64, to: i64) -> i64 {
+private fn add(from: i64, to: i64) -> i64 {
     let mut total: i64 = 0
     for i in from..to + 1 { total += i }
     total

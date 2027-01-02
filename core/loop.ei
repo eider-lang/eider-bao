@@ -31,120 +31,120 @@ import bao_core.sockets
 import bao_core.system
 
 /// Makes the oldest queued operation the current one and answers its kind, or 0.
-extern "c" fn bao_next() -> i32
-extern "c" fn bao_op_id() -> i64
-extern "c" fn bao_op_number() -> i64
+private extern "c" fn bao_next() -> i32
+private extern "c" fn bao_op_id() -> i64
+private extern "c" fn bao_op_number() -> i64
 /// The size of the current operation's first or second text, and the text itself.
-extern "c" fn bao_op_len(which: i32) -> i64
-extern "c" fn bao_op_text(which: i32, inout out: List[u8])
+private extern "c" fn bao_op_len(which: i32) -> i64
+private extern "c" fn bao_op_text(which: i32, inout out: List[u8])
 
 // Turns of JavaScript.
-extern "c" fn bao_fire(timer: i64)
-extern "c" fn bao_settle(id: i64, ok: bool, data: List[u8])
-extern "c" fn bao_request(id: i64, server: i64, method: List[u8], target: List[u8], headers: List[u8], body: List[u8])
+private extern "c" fn bao_fire(timer: i64)
+private extern "c" fn bao_settle(id: i64, ok: bool, data: List[u8])
+private extern "c" fn bao_request(id: i64, server: i64, method: List[u8], target: List[u8], headers: List[u8], body: List[u8])
 
 /// Something happened on connection `id` (sockets.ei). A server's requests have negative ids.
-extern "c" fn bao_event(id: i64, kind: i32, data: List[u8])
+private extern "c" fn bao_event(id: i64, kind: i32, data: List[u8])
 
 /// Runs the engine's own timers if any is due at `now`; answers when the next one is, on the
 /// monotonic clock (the largest i64 for never).
-extern "c" fn bao_engine(now: i64) -> i64
+private extern "c" fn bao_engine(now: i64) -> i64
 /// The loop has waited for so many nanoseconds.
-extern "c" fn bao_waited(time: i64)
+private extern "c" fn bao_waited(time: i64)
 /// Whether the engine has work to run before the loop may wait.
-extern "c" fn bao_engine_ready() -> bool
+private extern "c" fn bao_engine_ready() -> bool
 /// Whether the engine holds work that will settle a promise, such as a WebAssembly compile.
-extern "c" fn bao_engine_pending() -> bool
+private extern "c" fn bao_engine_pending() -> bool
 /// A descriptor that becomes readable when another thread gives the engine work.
-extern "c" fn bao_engine_fd() -> i32
-extern "c" fn bao_waker_clear(waker: i32)
+private extern "c" fn bao_engine_fd() -> i32
+private extern "c" fn bao_waker_clear(waker: i32)
 
-extern "c" fn bao_failed() -> bool
+private extern "c" fn bao_failed() -> bool
 /// Reports an error that ends the program.
-extern "c" fn bao_fail(message: List[u8])
+private extern "c" fn bao_fail(message: List[u8])
 /// Tells the program that nothing is left to do; false if it does not listen.
-extern "c" fn bao_idle() -> bool
+private extern "c" fn bao_idle() -> bool
 /// Ends the process, with the exit code the program earned.
-extern "c" fn bao_exit()
+private extern "c" fn bao_exit()
 // A worker (host/workers.cpp): starts it on this thread, answers whether its loop has to run
-extern "c" fn bao_worker_begin(id: i64) -> bool
+private extern "c" fn bao_worker_begin(id: i64) -> bool
 // after the loop: the exit code; the engine is gone
-extern "c" fn bao_worker_end() -> i64
+private extern "c" fn bao_worker_end() -> i64
 // when no task of the loop is left
-extern "c" fn bao_worker_gone()
+private extern "c" fn bao_worker_gone()
 // tells who waits for it that its JavaScript has ended, and how
-extern "c" fn bao_worker_done(id: i64, code: i64)
+private extern "c" fn bao_worker_done(id: i64, code: i64)
 // For the thread that made it: a descriptor that can be read then, and the exit code.
-extern "c" fn bao_worker_fd(id: i64) -> i32
-extern "c" fn bao_worker_code(id: i64) -> i64
+private extern "c" fn bao_worker_fd(id: i64) -> i32
+private extern "c" fn bao_worker_code(id: i64) -> i64
 
 // HTTP on one CPU (host/direct.cpp).
-extern "c" fn bao_direct_open() -> i32
-extern "c" fn bao_direct_close()
-extern "c" fn bao_direct_wake(wake: i32)
-extern "c" fn bao_direct_server(id: i64, idle: i64, most_body: i64)
-extern "c" fn bao_direct_add(slot: i64, server: i64, socket: i32, peer: List[u8])
-extern "c" fn bao_direct_stop(server: i64)
-extern "c" fn bao_direct_step() -> i32
-extern "c" fn bao_direct_due(now: i64) -> i64
-extern "c" fn bao_direct_wait(until: i64)
-extern "c" fn bao_direct_pass(id: i64) -> bool
-extern "c" fn bao_direct_over() -> i64
-extern "c" fn bao_direct_kind() -> i32
-extern "c" fn bao_direct_tag() -> i64
-extern "c" fn bao_direct_len(which: i32) -> i64
-extern "c" fn bao_direct_text(which: i32, inout out: List[u8])
-extern "c" fn bao_direct_alone() -> bool
+private extern "c" fn bao_direct_open() -> i32
+private extern "c" fn bao_direct_close()
+private extern "c" fn bao_direct_wake(wake: i32)
+private extern "c" fn bao_direct_server(id: i64, idle: i64, most_body: i64)
+private extern "c" fn bao_direct_add(slot: i64, server: i64, socket: i32, peer: List[u8])
+private extern "c" fn bao_direct_stop(server: i64)
+private extern "c" fn bao_direct_step() -> i32
+private extern "c" fn bao_direct_due(now: i64) -> i64
+private extern "c" fn bao_direct_wait(until: i64)
+private extern "c" fn bao_direct_pass(id: i64) -> bool
+private extern "c" fn bao_direct_over() -> i64
+private extern "c" fn bao_direct_kind() -> i32
+private extern "c" fn bao_direct_tag() -> i64
+private extern "c" fn bao_direct_len(which: i32) -> i64
+private extern "c" fn bao_direct_text(which: i32, inout out: List[u8])
+private extern "c" fn bao_direct_alone() -> bool
 
 // Plain sockets that the loop reads and writes itself (host/streams.cpp). JavaScript talks to them directly.
-extern "c" fn bao_stream_add(id: i64, socket: i32, greeting: List[u8]) -> bool
-extern "c" fn bao_stream_is(id: i64) -> bool
-extern "c" fn bao_stream_kill(id: i64)
-extern "c" fn bao_stream_gone() -> i64
-extern "c" fn bao_stream_hold(id: i64, held: bool) -> bool
-extern "c" fn bao_stream_alive() -> bool
+private extern "c" fn bao_stream_add(id: i64, socket: i32, greeting: List[u8]) -> bool
+private extern "c" fn bao_stream_is(id: i64) -> bool
+private extern "c" fn bao_stream_kill(id: i64)
+private extern "c" fn bao_stream_gone() -> i64
+private extern "c" fn bao_stream_hold(id: i64, held: bool) -> bool
+private extern "c" fn bao_stream_alive() -> bool
 
 // How many events a round of the loop takes.
 // Of node:dns (js/node/dns.js)
-const LOOK_UP: i32 = 60
-const NAME_ADDRESS: i32 = 61
+private const LOOK_UP: i32 = 60
+private const NAME_ADDRESS: i32 = 61
 
-const EVENTS: i32 = 16
+private const EVENTS: i32 = 16
 
 // The kinds of operation; host/host.h has the same list.
-const TIMER_START: i32 = 1 // id, number: when, on the monotonic clock
-const TIMER_STOP: i32 = 2 // id
-const TIMER_REF: i32 = 3 // id, number: 1 if the timer keeps the program alive
-const SERVE: i32 = 4 // id, number: what serve.listen answered, text: certificates, NUL, key (PEM), for https
-const RESPOND: i32 = 5 // id, number: status, texts: headers and body
-const FILE: i32 = 6 // id, number: which operation (files.ei), texts: path and data
-const IMMEDIATE: i32 = 7 // id, number: 0 to fire it, 1 if the program does not stay alive for it, 2 if it does again
-const FETCH: i32 = 8 // id, texts: head (fetch.ei) and body
-const ABORT: i32 = 9 // id of a fetch, or of a READ, which then answers no bytes
-const STOP: i32 = 10 // id, number: server, text: "now" to leave its requests unanswered
+private const TIMER_START: i32 = 1 // id, number: when, on the monotonic clock
+private const TIMER_STOP: i32 = 2 // id
+private const TIMER_REF: i32 = 3 // id, number: 1 if the timer keeps the program alive
+private const SERVE: i32 = 4 // id, number: what serve.listen answered, text: certificates, NUL, key (PEM), for https
+private const RESPOND: i32 = 5 // id, number: status, texts: headers and body
+private const FILE: i32 = 6 // id, number: which operation (files.ei), texts: path and data
+private const IMMEDIATE: i32 = 7 // id, number: 0 to fire it, 1 if the program does not stay alive for it, 2 if it does again
+private const FETCH: i32 = 8 // id, texts: head (fetch.ei) and body
+private const ABORT: i32 = 9 // id of a fetch, or of a READ, which then answers no bytes
+private const STOP: i32 = 10 // id, number: server, text: "now" to leave its requests unanswered
 
-const CRYPTO: i32 = 11 // id, texts: head and arguments (crypto.ei)
-const READ: i32 = 12 // id, number: a file descriptor; answers no bytes at its end. With a text it only waits until there is something
-const HOLD: i32 = 13 // id of a READ, a connection or a LISTEN, number: 1 if it keeps the program alive
-const PULL: i32 = 15 // id, number: a FETCH whose body this asks more of; answers no bytes at its end
-const SIGNAL: i32 = 14 // id: which signal, number: 1 to be told of it, 0 to let it do what it does
+private const CRYPTO: i32 = 11 // id, texts: head and arguments (crypto.ei)
+private const READ: i32 = 12 // id, number: a file descriptor; answers no bytes at its end. With a text it only waits until there is something
+private const HOLD: i32 = 13 // id of a READ, a connection or a LISTEN, number: 1 if it keeps the program alive
+private const PULL: i32 = 15 // id, number: a FETCH whose body this asks more of; answers no bytes at its end
+private const SIGNAL: i32 = 14 // id: which signal, number: 1 to be told of it, 0 to let it do what it does
 
-const WRITE: i32 = 16 // id, number: connection, texts: the kind of piece (a digit), the piece
-const CONNECT: i32 = 17 // id, number: port, or -1 for a WebSocket, text: where to (sockets.ei)
-const LISTEN: i32 = 18 // id, number: what serve.listen answered, text: as for SERVE, or "raw" if JavaScript only wants the descriptors of the connections
-const UNLISTEN: i32 = 19 // id of a LISTEN; 1 if another program has the socket too
-const MORE: i32 = 20 // id of a socket that is ready for its next piece
-const WORKER: i32 = 23 // id, number: what __bao_worker answered, whose thread runs already; settles with its exit code
-const ADOPT: i32 = 22 // id, number: a descriptor times 4, plus 0 to read, 1 to write, 2 for both (with a text it is a connection, of which JavaScript is told more), 3 for the server's side of TLS with text: as for LISTEN
-const RESECURE: i32 = 24 // id of a LISTEN, text: as for LISTEN, for the connections from now on; nothing for no TLS
+private const WRITE: i32 = 16 // id, number: connection, texts: the kind of piece (a digit), the piece
+private const CONNECT: i32 = 17 // id, number: port, or -1 for a WebSocket, text: where to (sockets.ei)
+private const LISTEN: i32 = 18 // id, number: what serve.listen answered, text: as for SERVE, or "raw" if JavaScript only wants the descriptors of the connections
+private const UNLISTEN: i32 = 19 // id of a LISTEN; 1 if another program has the socket too
+private const MORE: i32 = 20 // id of a socket that is ready for its next piece
+private const WORKER: i32 = 23 // id, number: what __bao_worker answered, whose thread runs already; settles with its exit code
+private const ADOPT: i32 = 22 // id, number: a descriptor times 4, plus 0 to read, 1 to write, 2 for both (with a text it is a connection, of which JavaScript is told more), 3 for the server's side of TLS with text: as for LISTEN
+private const RESECURE: i32 = 24 // id of a LISTEN, text: as for LISTEN, for the connections from now on; nothing for no TLS
 
-const NEVER: i64 = 9223372036854775807
+private const NEVER: i64 = 9223372036854775807
 
-type Event = | Request(c: serve.Call) | Done(id: i64, r: Result[List[u8], String]) | Fetched(id: i64) | Signal(n: i64) | Told(id: i64, kind: i32, data: List[u8]) | Accepted(id: i64, socket: i32, peer: List[u8]) | Engine | Joined(server: i64, socket: i32, peer: List[u8], back: chan.Channel[serve.Over]) | Connected(id: i64, socket: i32, greeting: List[u8])
+private type Event = | Request(c: serve.Call) | Done(id: i64, r: Result[List[u8], String]) | Fetched(id: i64) | Signal(n: i64) | Told(id: i64, kind: i32, data: List[u8]) | Accepted(id: i64, socket: i32, peer: List[u8]) | Engine | Joined(server: i64, socket: i32, peer: List[u8], back: chan.Channel[serve.Over]) | Connected(id: i64, socket: i32, greeting: List[u8])
 
 // The events that wait for the loop. While that sleeps for the connections it serves itself, whoever sends
 // one wakes it: `asleep` is 1 then, and `wake` a descriptor, or -1 if it never does.
-type Events = { box: chan.Channel[Event], asleep: atomic.Atomic, wake: i32 }
+private type Events = { box: chan.Channel[Event], asleep: atomic.Atomic, wake: i32 }
 
 impl Events {
     fn send(self, e: Event, dl: time.Deadline) -> chan.Send[Event] uses io, clock, ffi {
@@ -157,21 +157,21 @@ impl Events {
     fn close(self) uses io { self.box.close() }
 }
 
-type Timer = { at: i64, keeps: bool }
+private type Timer = { at: i64, keeps: bool }
 
 // A request that waits for an answer.
-type Pending = { reply: chan.Channel[serve.Answer], wake: Option[sync.Parker] }
+private type Pending = { reply: chan.Channel[serve.Answer], wake: Option[sync.Parker] }
 
 impl Pending {
     fn woken(self) uses io { if let Some(k) = self.wake { k.unpark() } }
 }
 
 /// After how long the task of a request without an answer looks after its client.
-const LOOK: i64 = 100000000
+private const LOOK: i64 = 100000000
 
-type Line = { line: sockets.Line, task: List[Task[()]] }
+private type Line = { line: sockets.Line, task: List[Task[()]] }
 
-type Loop = {
+private type Loop = {
     events: Events,
     timers: Map[i64, Timer],
     due: btree.BTreeMap[(i64, i64), bool], // (when, id)
@@ -208,18 +208,18 @@ type Loop = {
     streams: i64, // how many of the lines are plain sockets that it reads and writes itself
 }
 
-fn idle() -> bool uses ffi { unsafe { bao_idle() } }
-fn failed() -> bool uses ffi { unsafe { bao_failed() } }
-fn engine_ready() -> bool uses ffi { unsafe { bao_engine_ready() } }
-fn streams(id: i64, s: i32, greeting: List[u8]) -> bool uses ffi { unsafe { bao_stream_add(id, s, greeting) } }
-fn is_stream(id: i64) -> bool uses ffi { unsafe { bao_stream_is(id) } }
-fn hold_stream(id: i64, held: bool) -> bool uses ffi { unsafe { bao_stream_hold(id, held) } }
-fn streams_alive() -> bool uses ffi { unsafe { bao_stream_alive() } }
-fn alone() -> bool uses ffi { unsafe { bao_direct_alone() } }
-fn engine_pending() -> bool uses ffi { unsafe { bao_engine_pending() } }
+private fn idle() -> bool uses ffi { unsafe { bao_idle() } }
+private fn failed() -> bool uses ffi { unsafe { bao_failed() } }
+private fn engine_ready() -> bool uses ffi { unsafe { bao_engine_ready() } }
+private fn streams(id: i64, s: i32, greeting: List[u8]) -> bool uses ffi { unsafe { bao_stream_add(id, s, greeting) } }
+private fn is_stream(id: i64) -> bool uses ffi { unsafe { bao_stream_is(id) } }
+private fn hold_stream(id: i64, held: bool) -> bool uses ffi { unsafe { bao_stream_hold(id, held) } }
+private fn streams_alive() -> bool uses ffi { unsafe { bao_stream_alive() } }
+private fn alone() -> bool uses ffi { unsafe { bao_direct_alone() } }
+private fn engine_pending() -> bool uses ffi { unsafe { bao_engine_pending() } }
 
 /// The current operation's first or second text.
-pub fn text(which: i32) -> List[u8] uses ffi {
+fn text(which: i32) -> List[u8] uses ffi {
     let n = unsafe { bao_op_len(which) }
     let mut out = serve.zeros(n as usize)
     unsafe { bao_op_text(which, inout out) }
@@ -227,14 +227,14 @@ pub fn text(which: i32) -> List[u8] uses ffi {
 }
 
 // The same of what a connection is given back with: what to send, and what was read.
-fn direct_text(which: i32) -> List[u8] uses ffi {
+private fn direct_text(which: i32) -> List[u8] uses ffi {
     let n = unsafe { bao_direct_len(which) }
     let mut out = serve.zeros(n as usize)
     unsafe { bao_direct_text(which, inout out) }
     out
 }
 
-pub fn work(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads, ffi {
+fn work(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads, ffi {
     if op >= 100 { jobs.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) } else if op == LOOK_UP { lookup.name(path, data) } else if op == NAME_ADDRESS { lookup.service(path, data) } else if programs.does(op) { programs.run(op, path, data) } else { files.run(op, path, data).map_err(|e: ioerror.Error| -> String e.message) }
 }
 
@@ -795,13 +795,13 @@ impl Loop {
     }
 }
 
-fn new() -> Loop uses ffi {
+private fn new() -> Loop uses ffi {
     Loop(Events(chan.bounded(1024), atomic.new(0), unsafe { bao_direct_open() }), Map.new(), btree.new(), 0, List.new(), Map.new(), Map.new(), Map.new(), Map.new(), system.here().most_jobs, Map.new(), deque.new(), Map.new(), Map.new(), List.new(), Map.new(), Map.new(), Map.new(), 0, 0, 0, 0, Map.new(), List.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), Map.new(), 0, Map.new(), 0)
 }
 
 /// The main thread's loop. It ends the process: tasks may still be waiting, and returning would
 /// wait for them.
-pub fn run() uses io, fs, net, clock, threads, ffi {
+fn run() uses io, fs, net, clock, threads, ffi {
     let mut l = new()
     go(inout l)
     unsafe { bao_exit() }
@@ -809,7 +809,7 @@ pub fn run() uses io, fs, net, clock, threads, ffi {
 
 /// A worker's life, on its own thread, which the host started. Who waits is told the exit code as soon as
 /// its JavaScript has ended; this returns when its tasks have, too.
-pub fn live(id: i64) uses io, fs, net, clock, threads, ffi {
+fn live(id: i64) uses io, fs, net, clock, threads, ffi {
     let mut l = new()
     let ready = unsafe { bao_worker_begin(id) }
     if ready { go(inout l) }
@@ -824,7 +824,7 @@ pub fn live(id: i64) uses io, fs, net, clock, threads, ffi {
 }
 
 // Runs until nothing is left that could run JavaScript again.
-fn go(inout l: Loop) uses io, fs, net, clock, threads, ffi {
+private fn go(inout l: Loop) uses io, fs, net, clock, threads, ffi {
     while !failed() {
         l.collect()
         let now = time.mono_ns()

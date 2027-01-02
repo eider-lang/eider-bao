@@ -7,7 +7,7 @@ import std.bytes
 import bao_core.names
 import bao_core.syntax
 
-type Shortener = {
+private type Shortener = {
     old: syntax.Tree,
     n: names.Names,
     t: syntax.Tree,
@@ -15,14 +15,14 @@ type Shortener = {
 }
 
 // Operators and values that the source may not have, at its end
-const TEXTS: str = " void 0 1/>\"u\"<&&||===!=="
+private const TEXTS: str = " void 0 1/>\"u\"<&&||===!=="
 
-const EQUALITY: i32 = 6 // precedences of the parser
-const RELATION: i32 = 7
+private const EQUALITY: i32 = 6 // precedences of the parser
+private const RELATION: i32 = 7
 
-fn b(s: str) -> List[u8] { s.bytes() }
+private fn b(s: str) -> List[u8] { s.bytes() }
 
-pub fn shorten(tree: syntax.Tree, n: names.Names) -> syntax.Tree {
+fn shorten(tree: syntax.Tree, n: names.Names) -> syntax.Tree {
     if n.evals { return tree }
     let mut src = tree.src.copy()
     let base = src.len() as i32
@@ -36,9 +36,9 @@ pub fn shorten(tree: syntax.Tree, n: names.Names) -> syntax.Tree {
     s.t
 }
 
-fn ends(k: u8) -> bool { k == syntax.RETURN || k == syntax.THROW || k == syntax.BREAK || k == syntax.CONTINUE }
+private fn ends(k: u8) -> bool { k == syntax.RETURN || k == syntax.THROW || k == syntax.BREAK || k == syntax.CONTINUE }
 
-fn is_plain_word(text: List[u8]) -> bool {
+private fn is_plain_word(text: List[u8]) -> bool {
     for c in text { if c >= 128 { return false } }
     syntax.is_word(text)
 }

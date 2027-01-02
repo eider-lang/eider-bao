@@ -5,216 +5,216 @@
 // place in `kids`: how many, then their numbers. What `a` to `d` hold is said at each kind.
 import std.bytes
 
-pub type Node = { k: u8, f: i32, s: i32, e: i32, a: i32, b: i32, c: i32, d: i32 }
+type Node = { k: u8, f: i32, s: i32, e: i32, a: i32, b: i32, c: i32, d: i32 }
 
-pub type Tree = { src: List[u8], nodes: List[Node], kids: List[i32], root: i32, esm: bool }
+type Tree = { src: List[u8], nodes: List[Node], kids: List[i32], root: i32, esm: bool }
 
-pub type Fail = { at: usize, msg: str }
+type Fail = { at: usize, msg: str }
 
 // ---- Kinds of node
-pub const IDENT: u8 = 1 // a: number of the name, set by core/names.ei
-pub const WORD: u8 = 2 // a name that is no variable
-pub const NUM: u8 = 3
-pub const STR: u8 = 4
-pub const LITERAL: u8 = 5 // null, true, false
-pub const REGEX: u8 = 6
-pub const THIS: u8 = 7
-pub const SUPER: u8 = 8
-pub const TEMPLATE: u8 = 9 // a: list of pieces and expressions by turns
-pub const PIECE: u8 = 10
-pub const ARRAY: u8 = 11 // a: list
-pub const HOLE: u8 = 12
-pub const OBJECT: u8 = 13 // a: list
-pub const PROPERTY: u8 = 14 // a: name, b: value
-pub const SPREAD: u8 = 15 // a
-pub const FUNCTION: u8 = 16 // a: name, b: list of parameters, c: body, d: scope
-pub const ARROW: u8 = 17 // b: list of parameters, c: body, d: scope
-pub const CLASS: u8 = 18 // a: name, b: what it extends, c: list of members, d: scope
-pub const METHOD_OF: u8 = 19 // a: name, b: function
-pub const FIELD: u8 = 20 // a: name, b: value
-pub const STATIC_BLOCK: u8 = 21 // a: block
-pub const PRIVATE_NAME: u8 = 22
-pub const UNARY: u8 = 23 // a, and c and d: place and length of the operator
-pub const UPDATE: u8 = 24 // the same
-pub const BINARY: u8 = 25 // a, b, c and d as above, f: precedence
-pub const ASSIGN: u8 = 26 // a, b, c and d as above
-pub const CONDITIONAL: u8 = 27 // a, b, c
-pub const SEQUENCE: u8 = 28 // a: list
-pub const CALL: u8 = 29 // a, b: list
-pub const NEW: u8 = 30 // a, b: list
-pub const MEMBER: u8 = 31 // a, b: WORD or PRIVATE_NAME
-pub const INDEX: u8 = 32 // a, b
-pub const TAGGED: u8 = 33 // a, b: template
-pub const YIELD: u8 = 34 // a
-pub const AWAIT: u8 = 35 // a
-pub const IMPORT_CALL: u8 = 36 // a: list
-pub const IMPORT_META: u8 = 37
-pub const NEW_TARGET: u8 = 38
-pub const BLOCK: u8 = 39 // a: list, d: scope
-pub const EMPTY: u8 = 40
-pub const EXPRESSION: u8 = 41 // a
-pub const DIRECTIVE: u8 = 42
-pub const DECLARE: u8 = 43 // f: VAR, LET or CONST, a: list
-pub const DECLARATOR: u8 = 44 // a: pattern, b: value
-pub const FUNCTION_STATEMENT: u8 = 45 // a
-pub const CLASS_STATEMENT: u8 = 46 // a
-pub const RETURN: u8 = 47 // a
-pub const THROW: u8 = 48 // a
-pub const IF: u8 = 49 // a, b, c
-pub const FOR: u8 = 50 // a, b, c, d: body
-pub const FOR_IN: u8 = 51 // a, b, c: body
-pub const FOR_OF: u8 = 52 // the same; f: ASYNC for `for await`
-pub const WHILE: u8 = 53 // a, b
-pub const DO: u8 = 54 // a: condition, b
-pub const BREAK: u8 = 55 // a: label
-pub const CONTINUE: u8 = 56 // a: label
-pub const LABEL: u8 = 57 // a, b
-pub const SWITCH: u8 = 58 // a, b: list
-pub const CASE: u8 = 59 // a: -1 for default, b: list
-pub const TRY: u8 = 60 // a, b: pattern, c, d: finally
-pub const DEBUGGER: u8 = 61
-pub const WITH: u8 = 62 // a, b
-pub const IMPORT: u8 = 63 // a: list of specifiers, b: module, c: attributes
-pub const SPECIFIER: u8 = 64 // a: name in the module, b: name here
-pub const EXPORT: u8 = 65 // a: list, b: module or -1, c: attributes
-pub const EXPORT_ALL: u8 = 66 // a: name or -1, b: module, c
-pub const EXPORT_DEFAULT: u8 = 67 // a: statement or expression
-pub const EXPORT_DECLARATION: u8 = 68 // a
-pub const RAW: u8 = 69 // text that is written as it is
+const IDENT: u8 = 1 // a: number of the name, set by core/names.ei
+const WORD: u8 = 2 // a name that is no variable
+const NUM: u8 = 3
+const STR: u8 = 4
+const LITERAL: u8 = 5 // null, true, false
+const REGEX: u8 = 6
+const THIS: u8 = 7
+const SUPER: u8 = 8
+const TEMPLATE: u8 = 9 // a: list of pieces and expressions by turns
+const PIECE: u8 = 10
+const ARRAY: u8 = 11 // a: list
+const HOLE: u8 = 12
+const OBJECT: u8 = 13 // a: list
+const PROPERTY: u8 = 14 // a: name, b: value
+const SPREAD: u8 = 15 // a
+const FUNCTION: u8 = 16 // a: name, b: list of parameters, c: body, d: scope
+const ARROW: u8 = 17 // b: list of parameters, c: body, d: scope
+const CLASS: u8 = 18 // a: name, b: what it extends, c: list of members, d: scope
+const METHOD_OF: u8 = 19 // a: name, b: function
+const FIELD: u8 = 20 // a: name, b: value
+const STATIC_BLOCK: u8 = 21 // a: block
+const PRIVATE_NAME: u8 = 22
+const UNARY: u8 = 23 // a, and c and d: place and length of the operator
+const UPDATE: u8 = 24 // the same
+const BINARY: u8 = 25 // a, b, c and d as above, f: precedence
+const ASSIGN: u8 = 26 // a, b, c and d as above
+const CONDITIONAL: u8 = 27 // a, b, c
+const SEQUENCE: u8 = 28 // a: list
+const CALL: u8 = 29 // a, b: list
+const NEW: u8 = 30 // a, b: list
+const MEMBER: u8 = 31 // a, b: WORD or PRIVATE_NAME
+const INDEX: u8 = 32 // a, b
+const TAGGED: u8 = 33 // a, b: template
+const YIELD: u8 = 34 // a
+const AWAIT: u8 = 35 // a
+const IMPORT_CALL: u8 = 36 // a: list
+const IMPORT_META: u8 = 37
+const NEW_TARGET: u8 = 38
+const BLOCK: u8 = 39 // a: list, d: scope
+const EMPTY: u8 = 40
+const EXPRESSION: u8 = 41 // a
+const DIRECTIVE: u8 = 42
+const DECLARE: u8 = 43 // f: VAR, LET or CONST, a: list
+const DECLARATOR: u8 = 44 // a: pattern, b: value
+const FUNCTION_STATEMENT: u8 = 45 // a
+const CLASS_STATEMENT: u8 = 46 // a
+const RETURN: u8 = 47 // a
+const THROW: u8 = 48 // a
+const IF: u8 = 49 // a, b, c
+const FOR: u8 = 50 // a, b, c, d: body
+const FOR_IN: u8 = 51 // a, b, c: body
+const FOR_OF: u8 = 52 // the same; f: ASYNC for `for await`
+const WHILE: u8 = 53 // a, b
+const DO: u8 = 54 // a: condition, b
+const BREAK: u8 = 55 // a: label
+const CONTINUE: u8 = 56 // a: label
+const LABEL: u8 = 57 // a, b
+const SWITCH: u8 = 58 // a, b: list
+const CASE: u8 = 59 // a: -1 for default, b: list
+const TRY: u8 = 60 // a, b: pattern, c, d: finally
+const DEBUGGER: u8 = 61
+const WITH: u8 = 62 // a, b
+const IMPORT: u8 = 63 // a: list of specifiers, b: module, c: attributes
+const SPECIFIER: u8 = 64 // a: name in the module, b: name here
+const EXPORT: u8 = 65 // a: list, b: module or -1, c: attributes
+const EXPORT_ALL: u8 = 66 // a: name or -1, b: module, c
+const EXPORT_DEFAULT: u8 = 67 // a: statement or expression
+const EXPORT_DECLARATION: u8 = 68 // a
+const RAW: u8 = 69 // text that is written as it is
 
 // Flags of functions, classes' members and others
-pub const ASYNC: i32 = 1
-pub const GENERATOR: i32 = 2
-pub const STATIC: i32 = 4
-pub const COMPUTED: i32 = 8
-pub const GET: i32 = 16
-pub const SET: i32 = 32
-pub const METHOD: i32 = 64
-pub const SHORTHAND: i32 = 128
-pub const OPTIONAL: i32 = 256 // `?.` stands here
-pub const BRACES: i32 = 512 // an arrow function's body is a block
-pub const PAREN: i32 = 1024 // was in parentheses, which matters after `?.` and for `(a, b) => c`
-pub const PREFIX: i32 = 2048
-pub const PURE: i32 = 4096 // a call after /* @__PURE__ */
-pub const DEFAULT: i32 = 1 // of a specifier: `import a from`
-pub const VAR: i32 = 1
-pub const LET: i32 = 2
-pub const CONST: i32 = 3
+const ASYNC: i32 = 1
+const GENERATOR: i32 = 2
+const STATIC: i32 = 4
+const COMPUTED: i32 = 8
+const GET: i32 = 16
+const SET: i32 = 32
+const METHOD: i32 = 64
+const SHORTHAND: i32 = 128
+const OPTIONAL: i32 = 256 // `?.` stands here
+const BRACES: i32 = 512 // an arrow function's body is a block
+const PAREN: i32 = 1024 // was in parentheses, which matters after `?.` and for `(a, b) => c`
+const PREFIX: i32 = 2048
+const PURE: i32 = 4096 // a call after /* @__PURE__ */
+const DEFAULT: i32 = 1 // of a specifier: `import a from`
+const VAR: i32 = 1
+const LET: i32 = 2
+const CONST: i32 = 3
 
 // ---- Tokens
-const END: u8 = 0
-const NAME: u8 = 1
-const PUNCT: u8 = 2
-const NUMBER: u8 = 3
-const STRING: u8 = 4
-const TICK: u8 = 5 // the first backtick of a template
-const PRIVATE: u8 = 6
+private const END: u8 = 0
+private const NAME: u8 = 1
+private const PUNCT: u8 = 2
+private const NUMBER: u8 = 3
+private const STRING: u8 = 4
+private const TICK: u8 = 5 // the first backtick of a template
+private const PRIVATE: u8 = 6
 // A name of up to eight letters or an operator, as the number that its bytes make
-const P_AMP: i64 = 0x26 // &
-const P_AMP_SET: i64 = 0x263d // &=
-const P_AND: i64 = 0x2626 // &&
-const P_AND_SET: i64 = 0x26263d // &&=
-const P_AT_LEAST: i64 = 0x3e3d // >=
-const P_AT_MOST: i64 = 0x3c3d // <=
-const P_BANG: i64 = 0x21 // !
-const P_BAR: i64 = 0x7c // |
-const P_BAR_SET: i64 = 0x7c3d // |=
-const P_BEGIN: i64 = 0x7b // {
-const P_CARET: i64 = 0x5e // ^
-const P_CARET_SET: i64 = 0x5e3d // ^=
-const P_COLON: i64 = 0x3a // :
-const P_COMMA: i64 = 0x2c // ,
-const P_DEC: i64 = 0x2d2d // --
-const P_DIFFERS: i64 = 0x213d // !=
-const P_DIFFERS3: i64 = 0x213d3d // !==
-const P_DOT: i64 = 0x2e // .
-const P_DOTS: i64 = 0x2e2e2e // ...
-const P_ELSE_NULL: i64 = 0x3f3f // ??
-const P_ELSE_NULL_SET: i64 = 0x3f3f3d // ??=
-const P_EQ: i64 = 0x3d // =
-const P_FAT: i64 = 0x3d3e // =>
-const P_FINISH: i64 = 0x7d // }
-const P_INC: i64 = 0x2b2b // ++
-const P_LEFT: i64 = 0x28 // (
-const P_LESS: i64 = 0x3c // <
-const P_MINUS: i64 = 0x2d // -
-const P_MINUS_SET: i64 = 0x2d3d // -=
-const P_MORE: i64 = 0x3e // >
-const P_OPEN: i64 = 0x5b // [
-const P_OR: i64 = 0x7c7c // ||
-const P_OR_SET: i64 = 0x7c7c3d // ||=
-const P_PERCENT: i64 = 0x25 // %
-const P_PERCENT_SET: i64 = 0x253d // %=
-const P_PLUS: i64 = 0x2b // +
-const P_PLUS_SET: i64 = 0x2b3d // +=
-const P_POWER: i64 = 0x2a2a // **
-const P_POWER_SET: i64 = 0x2a2a3d // **=
-const P_QUESTION: i64 = 0x3f // ?
-const P_QUESTION_DOT: i64 = 0x3f2e // ?.
-const P_RIGHT: i64 = 0x29 // )
-const P_SAME: i64 = 0x3d3d // ==
-const P_SAME3: i64 = 0x3d3d3d // ===
-const P_SEMI: i64 = 0x3b // ;
-const P_SHL: i64 = 0x3c3c // <<
-const P_SHL_SET: i64 = 0x3c3c3d // <<=
-const P_SHR: i64 = 0x3e3e // >>
-const P_SHR3: i64 = 0x3e3e3e // >>>
-const P_SHR3_SET: i64 = 0x3e3e3e3d // >>>=
-const P_SHR_SET: i64 = 0x3e3e3d // >>=
-const P_SHUT: i64 = 0x5d // ]
-const P_SLASH: i64 = 0x2f // /
-const P_SLASH_SET: i64 = 0x2f3d // /=
-const P_STAR: i64 = 0x2a // *
-const P_STAR_SET: i64 = 0x2a3d // *=
-const P_TILDE: i64 = 0x7e // ~
-const W_AS: i64 = 0x6173 // as
-const W_ASSERT: i64 = 0x617373657274 // assert
-const W_ASYNC: i64 = 0x6173796e63 // async
-const W_AWAIT: i64 = 0x6177616974 // await
-const W_BREAK: i64 = 0x627265616b // break
-const W_CASE: i64 = 0x63617365 // case
-const W_CATCH: i64 = 0x6361746368 // catch
-const W_CLASS: i64 = 0x636c617373 // class
-const W_CONST: i64 = 0x636f6e7374 // const
-const W_CONTINUE: i64 = 0x636f6e74696e7565 // continue
-const W_DEBUGGER: i64 = 0x6465627567676572 // debugger
-const W_DEFAULT: i64 = 0x64656661756c74 // default
-const W_DELETE: i64 = 0x64656c657465 // delete
-const W_DO: i64 = 0x646f // do
-const W_ELSE: i64 = 0x656c7365 // else
-const W_EXPORT: i64 = 0x6578706f7274 // export
-const W_EXTENDS: i64 = 0x657874656e6473 // extends
-const W_FALSE: i64 = 0x66616c7365 // false
-const W_FINALLY: i64 = 0x66696e616c6c79 // finally
-const W_FOR: i64 = 0x666f72 // for
-const W_FROM: i64 = 0x66726f6d // from
-const W_FUNCTION: i64 = 0x66756e6374696f6e // function
-const W_GET: i64 = 0x676574 // get
-const W_IF: i64 = 0x6966 // if
-const W_IMPORT: i64 = 0x696d706f7274 // import
-const W_IN: i64 = 0x696e // in
-const W_INSTANCEOF: i64 = 0x1 // instanceof
-const W_LET: i64 = 0x6c6574 // let
-const W_NEW: i64 = 0x6e6577 // new
-const W_NULL: i64 = 0x6e756c6c // null
-const W_OF: i64 = 0x6f66 // of
-const W_RETURN: i64 = 0x72657475726e // return
-const W_SET: i64 = 0x736574 // set
-const W_STATIC: i64 = 0x737461746963 // static
-const W_SUPER: i64 = 0x7375706572 // super
-const W_SWITCH: i64 = 0x737769746368 // switch
-const W_THIS: i64 = 0x74686973 // this
-const W_THROW: i64 = 0x7468726f77 // throw
-const W_TRUE: i64 = 0x74727565 // true
-const W_TRY: i64 = 0x747279 // try
-const W_TYPEOF: i64 = 0x747970656f66 // typeof
-const W_VAR: i64 = 0x766172 // var
-const W_VOID: i64 = 0x766f6964 // void
-const W_WHILE: i64 = 0x7768696c65 // while
-const W_WITH: i64 = 0x77697468 // with
-const W_YIELD: i64 = 0x7969656c64 // yield
+private const P_AMP: i64 = 0x26 // &
+private const P_AMP_SET: i64 = 0x263d // &=
+private const P_AND: i64 = 0x2626 // &&
+private const P_AND_SET: i64 = 0x26263d // &&=
+private const P_AT_LEAST: i64 = 0x3e3d // >=
+private const P_AT_MOST: i64 = 0x3c3d // <=
+private const P_BANG: i64 = 0x21 // !
+private const P_BAR: i64 = 0x7c // |
+private const P_BAR_SET: i64 = 0x7c3d // |=
+private const P_BEGIN: i64 = 0x7b // {
+private const P_CARET: i64 = 0x5e // ^
+private const P_CARET_SET: i64 = 0x5e3d // ^=
+private const P_COLON: i64 = 0x3a // :
+private const P_COMMA: i64 = 0x2c // ,
+private const P_DEC: i64 = 0x2d2d // --
+private const P_DIFFERS: i64 = 0x213d // !=
+private const P_DIFFERS3: i64 = 0x213d3d // !==
+private const P_DOT: i64 = 0x2e // .
+private const P_DOTS: i64 = 0x2e2e2e // ...
+private const P_ELSE_NULL: i64 = 0x3f3f // ??
+private const P_ELSE_NULL_SET: i64 = 0x3f3f3d // ??=
+private const P_EQ: i64 = 0x3d // =
+private const P_FAT: i64 = 0x3d3e // =>
+private const P_FINISH: i64 = 0x7d // }
+private const P_INC: i64 = 0x2b2b // ++
+private const P_LEFT: i64 = 0x28 // (
+private const P_LESS: i64 = 0x3c // <
+private const P_MINUS: i64 = 0x2d // -
+private const P_MINUS_SET: i64 = 0x2d3d // -=
+private const P_MORE: i64 = 0x3e // >
+private const P_OPEN: i64 = 0x5b // [
+private const P_OR: i64 = 0x7c7c // ||
+private const P_OR_SET: i64 = 0x7c7c3d // ||=
+private const P_PERCENT: i64 = 0x25 // %
+private const P_PERCENT_SET: i64 = 0x253d // %=
+private const P_PLUS: i64 = 0x2b // +
+private const P_PLUS_SET: i64 = 0x2b3d // +=
+private const P_POWER: i64 = 0x2a2a // **
+private const P_POWER_SET: i64 = 0x2a2a3d // **=
+private const P_QUESTION: i64 = 0x3f // ?
+private const P_QUESTION_DOT: i64 = 0x3f2e // ?.
+private const P_RIGHT: i64 = 0x29 // )
+private const P_SAME: i64 = 0x3d3d // ==
+private const P_SAME3: i64 = 0x3d3d3d // ===
+private const P_SEMI: i64 = 0x3b // ;
+private const P_SHL: i64 = 0x3c3c // <<
+private const P_SHL_SET: i64 = 0x3c3c3d // <<=
+private const P_SHR: i64 = 0x3e3e // >>
+private const P_SHR3: i64 = 0x3e3e3e // >>>
+private const P_SHR3_SET: i64 = 0x3e3e3e3d // >>>=
+private const P_SHR_SET: i64 = 0x3e3e3d // >>=
+private const P_SHUT: i64 = 0x5d // ]
+private const P_SLASH: i64 = 0x2f // /
+private const P_SLASH_SET: i64 = 0x2f3d // /=
+private const P_STAR: i64 = 0x2a // *
+private const P_STAR_SET: i64 = 0x2a3d // *=
+private const P_TILDE: i64 = 0x7e // ~
+private const W_AS: i64 = 0x6173 // as
+private const W_ASSERT: i64 = 0x617373657274 // assert
+private const W_ASYNC: i64 = 0x6173796e63 // async
+private const W_AWAIT: i64 = 0x6177616974 // await
+private const W_BREAK: i64 = 0x627265616b // break
+private const W_CASE: i64 = 0x63617365 // case
+private const W_CATCH: i64 = 0x6361746368 // catch
+private const W_CLASS: i64 = 0x636c617373 // class
+private const W_CONST: i64 = 0x636f6e7374 // const
+private const W_CONTINUE: i64 = 0x636f6e74696e7565 // continue
+private const W_DEBUGGER: i64 = 0x6465627567676572 // debugger
+private const W_DEFAULT: i64 = 0x64656661756c74 // default
+private const W_DELETE: i64 = 0x64656c657465 // delete
+private const W_DO: i64 = 0x646f // do
+private const W_ELSE: i64 = 0x656c7365 // else
+private const W_EXPORT: i64 = 0x6578706f7274 // export
+private const W_EXTENDS: i64 = 0x657874656e6473 // extends
+private const W_FALSE: i64 = 0x66616c7365 // false
+private const W_FINALLY: i64 = 0x66696e616c6c79 // finally
+private const W_FOR: i64 = 0x666f72 // for
+private const W_FROM: i64 = 0x66726f6d // from
+private const W_FUNCTION: i64 = 0x66756e6374696f6e // function
+private const W_GET: i64 = 0x676574 // get
+private const W_IF: i64 = 0x6966 // if
+private const W_IMPORT: i64 = 0x696d706f7274 // import
+private const W_IN: i64 = 0x696e // in
+private const W_INSTANCEOF: i64 = 0x1 // instanceof
+private const W_LET: i64 = 0x6c6574 // let
+private const W_NEW: i64 = 0x6e6577 // new
+private const W_NULL: i64 = 0x6e756c6c // null
+private const W_OF: i64 = 0x6f66 // of
+private const W_RETURN: i64 = 0x72657475726e // return
+private const W_SET: i64 = 0x736574 // set
+private const W_STATIC: i64 = 0x737461746963 // static
+private const W_SUPER: i64 = 0x7375706572 // super
+private const W_SWITCH: i64 = 0x737769746368 // switch
+private const W_THIS: i64 = 0x74686973 // this
+private const W_THROW: i64 = 0x7468726f77 // throw
+private const W_TRUE: i64 = 0x74727565 // true
+private const W_TRY: i64 = 0x747279 // try
+private const W_TYPEOF: i64 = 0x747970656f66 // typeof
+private const W_VAR: i64 = 0x766172 // var
+private const W_VOID: i64 = 0x766f6964 // void
+private const W_WHILE: i64 = 0x7768696c65 // while
+private const W_WITH: i64 = 0x77697468 // with
+private const W_YIELD: i64 = 0x7969656c64 // yield
 
-type Parser = {
+private type Parser = {
     src: List[u8],
     n: usize,
     nodes: List[Node],
@@ -235,7 +235,7 @@ type Parser = {
 }
 
 /// `esm` says that the file is an ES module, where `await` works outside functions.
-pub fn parse(src: List[u8], esm: bool) -> Result[Tree, Fail] {
+fn parse(src: List[u8], esm: bool) -> Result[Tree, Fail] {
     let mut p = Parser(src, src.len(), List.new(), List.new(), END, 0, 0, 0, 0, false, false, esm, false, esm, 1000000000)
     if p.n > 1 && src[0] == 35 && src[1] == 33 {
         while p.e < p.n && src[p.e] != 10 { p.e += 1 }
@@ -249,11 +249,11 @@ pub fn parse(src: List[u8], esm: bool) -> Result[Tree, Fail] {
     Ok(Tree(p.src, p.nodes, p.kids, root, p.esm))
 }
 
-pub fn is_name_start(c: u8) -> bool { (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c == 36 || c == 92 || c >= 128 }
-pub fn is_name_byte(c: u8) -> bool { is_name_start(c) || (c >= 48 && c <= 57) }
+fn is_name_start(c: u8) -> bool { (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c == 36 || c == 92 || c >= 128 }
+fn is_name_byte(c: u8) -> bool { is_name_start(c) || (c >= 48 && c <= 57) }
 
 /// Whether text can stand as a name after a dot.
-pub fn is_word(text: List[u8]) -> bool {
+fn is_word(text: List[u8]) -> bool {
     if text.len() == 0 || !is_name_start(text[0]) || text[0] == 92 { return false }
     for c in text { if !is_name_byte(c) || c == 92 { return false } }
     true
@@ -1591,7 +1591,7 @@ impl Parser {
     fn export_default(inout self, s: usize, d: i32) -> Result[i32, Fail] { Ok(self.add(EXPORT_DEFAULT, 0, s, d, -1, -1, -1)) }
 }
 
-fn assigns(v: i64) -> bool {
+private fn assigns(v: i64) -> bool {
     match v {
         P_EQ | P_PLUS_SET | P_MINUS_SET | P_STAR_SET | P_SLASH_SET | P_PERCENT_SET | P_POWER_SET | P_SHL_SET | P_SHR_SET | P_SHR3_SET | P_AMP_SET | P_BAR_SET | P_CARET_SET | P_AND_SET | P_OR_SET | P_ELSE_NULL_SET => true
         _ => false

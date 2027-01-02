@@ -13,7 +13,7 @@ import std.bytes
 import json
 import bao_core.entities
 
-pub type Options = {
+type Options = {
     ts: bool,
     jsx: bool,
     classic: bool, // JSX calls `factory` instead of importing from `source`/jsx-runtime
@@ -27,37 +27,37 @@ pub type Options = {
     strict_nulls: bool,
 }
 
-pub fn options() -> Options {
+fn options() -> Options {
     Options(true, false, false, sys.lit("react"), sys.lit("React.createElement"), sys.lit("React.Fragment"), false, false, false, false, false)
 }
 
 /// Where the source is wrong (a byte offset), and why.
-pub type Fail = { at: usize, msg: str }
+type Fail = { at: usize, msg: str }
 
-type Edit = { s: usize, e: usize, blank: bool, text: List[u8] } // blank: spaces, after `text`
+private type Edit = { s: usize, e: usize, blank: bool, text: List[u8] } // blank: spaces, after `text`
 
 // Kinds of token.
-const END: u8 = 0
-const NAME: u8 = 1
-const PUNCT: u8 = 2
-const NUM: u8 = 3
-const STR: u8 = 4
-const TEMPLATE: u8 = 5 // only its first backtick
-const PRIVATE: u8 = 6
+private const END: u8 = 0
+private const NAME: u8 = 1
+private const PUNCT: u8 = 2
+private const NUM: u8 = 3
+private const STR: u8 = 4
+private const TEMPLATE: u8 = 5 // only its first backtick
+private const PRIVATE: u8 = 6
 
 // A declared name, in one scope.
-type Declared = { s: usize, e: usize, scope: i32, is_type: bool }
+private type Declared = { s: usize, e: usize, scope: i32, is_type: bool }
 
 // `s` to `e` includes the comma after it.
 // `imported` is its name in the other module, `default` or `*`.
-type Specifier = { s: usize, e: usize, local: List[u8], is_type: bool, imported: List[u8] }
+private type Specifier = { s: usize, e: usize, local: List[u8], is_type: bool, imported: List[u8] }
 // `comma` is the place of the comma in `import a, * as b`, or 0.
-type Import = { s: usize, e: usize, comma: usize, specifiers: List[Specifier], from: List[u8] }
-type Export = { s: usize, e: usize, specifiers: List[Specifier] }
+private type Import = { s: usize, e: usize, comma: usize, specifiers: List[Specifier], from: List[u8] }
+private type Export = { s: usize, e: usize, specifiers: List[Specifier] }
 
 // A class while it is read. Its decorators, and those of its members, go through the object `id`
 // (js/decorators.js).
-type Class = {
+private type Class = {
     id: List[u8],
     name: List[u8], // the variable that gets what the decorators of the class answer
     decorated: bool,
@@ -72,22 +72,22 @@ type Class = {
 
 // A field with a value. The edits at its name, after the name and after its value are empty, until
 // the class was read.
-type Field = { at: usize, name: usize, value: usize, plain: bool, computed: bool, private: List[u8], decorated: bool }
+private type Field = { at: usize, name: usize, value: usize, plain: bool, computed: bool, private: List[u8], decorated: bool }
 
 // The parameters of a function that was read last, for old decorators.
-type Signature = { decorators: List[u8], types: List[Option[Mark]], rest: bool, result: Option[Mark], waits: bool }
+private type Signature = { decorators: List[u8], types: List[Option[Mark]], rest: bool, result: Option[Mark], waits: bool }
 
 // `import x = require("y")`: from `import` to its end, and where `require` is.
-type Require = { s: usize, e: usize, word: usize, local: List[u8], exported: bool }
+private type Require = { s: usize, e: usize, word: usize, local: List[u8], exported: bool }
 
-type Enum = { name: List[u8], members: List[List[u8]], strings: List[bool] }
+private type Enum = { name: List[u8], members: List[List[u8]], strings: List[bool] }
 
-type Mark = {
+private type Mark = {
     t: u8, s: usize, e: usize, pe: usize, nl: bool, no_in: bool, in_extends: bool, cond: bool,
     edits: usize, refs: usize, names: usize, imports: usize, exports: usize, enums: usize, scope: i32,
 }
 
-type Parser = {
+private type Parser = {
     src: List[u8],
     opt: Options,
     // The current token: kind, start, end; the end of the one before; whether a line ended between.
@@ -127,9 +127,9 @@ type Parser = {
     is_module: bool, // has an import or export that stays
 }
 
-fn no_signature() -> Signature { Signature(List.new(), List.new(), false, None, false) }
+private fn no_signature() -> Signature { Signature(List.new(), List.new(), false, None, false) }
 
-fn parser(src: List[u8], opt: Options) -> Result[Parser, Fail] {
+private fn parser(src: List[u8], opt: Options) -> Result[Parser, Fail] {
     let mut p = Parser(src, opt, END, 0, 0, 0, false, false, false, false, List.new(), List.new(), List.new(), List.new(), List.new(),
         List.new(), List.new(), List.new(), None, 0, 0, 0, Map.new(), 0, false, 0, List.new(), None, false, no_signature(), 0, Map.new(), List.new(), List.new(), None, false)
     if src.len() > 1 && src[0] == 35 && src[1] == 33 {
@@ -140,7 +140,7 @@ fn parser(src: List[u8], opt: Options) -> Result[Parser, Fail] {
 }
 
 /// JavaScript for `src`, line for line.
-pub fn compile(src: List[u8], opt: Options) -> Result[List[u8], Fail] {
+fn compile(src: List[u8], opt: Options) -> Result[List[u8], Fail] {
     let mut p = parser(src, opt)?
     p.pragmas()
     p.statements(true)?
@@ -148,11 +148,11 @@ pub fn compile(src: List[u8], opt: Options) -> Result[List[u8], Fail] {
     p.finish()
 }
 
-fn is_name_start(c: u8) -> bool { bytes.is_alpha(c) || c == 95 || c == 36 || c == 92 || c >= 128 }
-fn is_name_byte(c: u8) -> bool { is_name_start(c) || bytes.is_digit(c) }
+private fn is_name_start(c: u8) -> bool { bytes.is_alpha(c) || c == 95 || c == 36 || c == 92 || c >= 128 }
+private fn is_name_byte(c: u8) -> bool { is_name_start(c) || bytes.is_digit(c) }
 
 // The length of the space character at `i`, or 0. Line ends count.
-fn space_at(src: List[u8], i: usize) -> usize {
+private fn space_at(src: List[u8], i: usize) -> usize {
     let c = src[i]
     if c == 32 || (c >= 9 && c <= 13) { return 1 }
     if c == 194 && i + 1 < src.len() && src[i + 1] == 160 { return 2 } // U+00A0
@@ -161,13 +161,13 @@ fn space_at(src: List[u8], i: usize) -> usize {
     0
 }
 
-fn put(inout out: List[u8], s: str) {
+private fn put(inout out: List[u8], s: str) {
     for i in 0..s.len() { out.push(s.byte(i)) }
 }
 
-fn quote(s: List[u8]) -> List[u8] { json.quote(s) }
+private fn quote(s: List[u8]) -> List[u8] { json.quote(s) }
 
-fn count_lines(b: List[u8], from: usize, to: usize) -> i64 {
+private fn count_lines(b: List[u8], from: usize, to: usize) -> i64 {
     let mut n: i64 = 0
     for i in from..to {
         if b[i] == 10 { n += 1 }
@@ -3533,7 +3533,7 @@ impl Parser {
     }
 }
 
-fn pragma(head: List[u8], name: str) -> Option[List[u8]] {
+private fn pragma(head: List[u8], name: str) -> Option[List[u8]] {
     let at = bytes.find(head, sys.lit(name), 0)? + name.len()
     let mut s = at
     while s < head.len() && head[s] == 32 { s += 1 }
@@ -3544,7 +3544,7 @@ fn pragma(head: List[u8], name: str) -> Option[List[u8]] {
 
 // The text of an element, with as many line ends as the source has up to `at`; `owed` are
 // those still to write.
-type Builder = { out: List[u8], at: usize, owed: i64 }
+private type Builder = { out: List[u8], at: usize, owed: i64 }
 
 impl Builder {
     fn sync(inout self, src: List[u8], to: usize) {
@@ -3567,7 +3567,7 @@ impl Builder {
 }
 
 // Text between tags: lines are trimmed and joined with a space, and empty ones dropped.
-fn jsx_text(raw: List[u8]) -> List[u8] {
+private fn jsx_text(raw: List[u8]) -> List[u8] {
     let lines = bytes.split(raw, 10)
     let mut out: List[u8] = List.new()
     let mut any = false
@@ -3591,7 +3591,7 @@ fn jsx_text(raw: List[u8]) -> List[u8] {
 }
 
 // Replaces `&amp;`, `&#38;` and `&#x26;`.
-fn decode(s: List[u8]) -> List[u8] {
+private fn decode(s: List[u8]) -> List[u8] {
     if bytes.find_byte(s, 38, 0).is_none() { return s }
     let mut out: List[u8] = List.new()
     let mut i: usize = 0
@@ -3615,7 +3615,7 @@ fn decode(s: List[u8]) -> List[u8] {
     out
 }
 
-fn entity(name: List[u8]) -> Option[u32] {
+private fn entity(name: List[u8]) -> Option[u32] {
     if name[0] != 35 { return entities.lookup(name) }
     let hex = name.len() > 1 && (name[1] | 32) == 120
     let digits = bytes.slice(name, if hex { 2 } else { 1 }, name.len())
@@ -3637,7 +3637,7 @@ fn entity(name: List[u8]) -> Option[u32] {
 /// JavaScript is `js`. Each becomes a function where it stands, so that it sees the names around it
 /// and lines stay as they are. The first line calls them, and then imports what the file imports.
 /// None if there are no such calls. `esm` is false for a CommonJS file.
-pub fn hoist(js: List[u8], esm: bool) -> Result[Option[List[u8]], Fail] {
+fn hoist(js: List[u8], esm: bool) -> Result[Option[List[u8]], Fail] {
     let mut o = options()
     o.ts = false
     let mut p = parser(js, o)?
@@ -3703,13 +3703,13 @@ pub fn hoist(js: List[u8], esm: bool) -> Result[Option[List[u8]], Fail] {
 }
 
 // `.name`, or `["a name"]`
-fn text_of(inout out: List[u8], name: List[u8]) {
+private fn text_of(inout out: List[u8], name: List[u8]) {
     out.push(91)
     bytes.append(inout out, if name[0] == 34 || name[0] == 39 { name } else { quote(name) })
     out.push(93)
 }
 
-fn one_line(text: List[u8]) -> List[u8] {
+private fn one_line(text: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for c in text { out.push(if c == 10 || c == 13 { 32 } else { c }) }
     out
@@ -3717,7 +3717,7 @@ fn one_line(text: List[u8]) -> List[u8] {
 
 // Whether a `mock.module(name, ...)` uses what the file imports from that module: then it must stay
 // where it is.
-fn uses_module(p: Parser, call: List[u8], bound: List[(List[u8], List[u8])]) -> bool {
+private fn uses_module(p: Parser, call: List[u8], bound: List[(List[u8], List[u8])]) -> bool {
     for (name, from) in bound {
         if bytes.find(call, from, 0).is_none() { continue }
         let mut at: usize = 0

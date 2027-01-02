@@ -1,6 +1,6 @@
 //! What core/linux, core/macos and core/windows answer.
 
-pub type System = {
+type System = {
     /// As npm's packages and process.platform name it
     name: str,
     /// As people name it

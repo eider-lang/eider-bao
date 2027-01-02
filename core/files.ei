@@ -7,12 +7,12 @@ import bao_core.serve
 import bao_core.windows.files as windows
 
 /// The operations from 20 on are system calls: host/unix/files.cpp has them, and for Windows core/windows/files.ei.
-extern "c" fn bao_posix(call: i32, path: List[u8], data: List[u8]) -> i64
-extern "c" fn bao_posix_size() -> i64
-extern "c" fn bao_posix_take(inout out: List[u8])
+private extern "c" fn bao_posix(call: i32, path: List[u8], data: List[u8]) -> i64
+private extern "c" fn bao_posix_size() -> i64
+private extern "c" fn bao_posix_take(inout out: List[u8])
 
 /// Call 200, which host/files.cpp gives to host/cipher.cpp. For core/crypto.ei.
-pub fn cipher(head: List[u8], body: List[u8]) -> Result[List[u8], String] uses ffi {
+fn cipher(head: List[u8], body: List[u8]) -> Result[List[u8], String] uses ffi {
     let n = unsafe { bao_posix(200, head, body) }
     if n < 0 { return Err(String.from("the data, the key or the parameters are not valid")) }
     let size = unsafe { bao_posix_size() }
@@ -22,7 +22,7 @@ pub fn cipher(head: List[u8], body: List[u8]) -> Result[List[u8], String] uses f
 }
 
 /// Call 201, which host/files.cpp gives to host/codec.cpp. For core/fetch.ei. Its answer, and what it unpacked.
-pub fn unpack(codec: List[u8], piece: List[u8]) -> (i64, List[u8]) uses ffi {
+fn unpack(codec: List[u8], piece: List[u8]) -> (i64, List[u8]) uses ffi {
     let n = unsafe { bao_posix(201, codec, piece) }
     let size = unsafe { bao_posix_size() }
     let mut out = serve.zeros(size as usize)
@@ -31,7 +31,7 @@ pub fn unpack(codec: List[u8], piece: List[u8]) -> (i64, List[u8]) uses ffi {
 }
 
 /// Call 202: the path of the bao that runs, or of the program that `bao build --compile` made.
-pub fn own_path() -> List[u8] uses ffi {
+fn own_path() -> List[u8] uses ffi {
     let nothing: List[u8] = List.new()
     let n = unsafe { bao_posix(202, nothing, nothing) }
     let size = unsafe { bao_posix_size() }
@@ -41,26 +41,26 @@ pub fn own_path() -> List[u8] uses ffi {
 }
 
 /// As the host's errors, for js/node/fs.js.
-fn numbered(e: ioerror.Error) -> ioerror.Error { if e.code > 0 { ioerror.new(ioerror.Other, "errno {e.code}") } else { e } }
+private fn numbered(e: ioerror.Error) -> ioerror.Error { if e.code > 0 { ioerror.new(ioerror.Other, "errno {e.code}") } else { e } }
 
-const READ: i32 = 1
-const WRITE: i32 = 2 // data: the new content
-const APPEND: i32 = 3
-const STAT: i32 = 4 // "size kind mode mtime_ns"
-const LSTAT: i32 = 5
-const LIST: i32 = 6 // for each entry its kind, its name and a NUL
-const MKDIR: i32 = 7 // with its parents
-const REMOVE: i32 = 8 // with everything in it
-const RENAME: i32 = 9 // data: the new path
-const COPY: i32 = 10 // data: the new path
-const REALPATH: i32 = 11
-const SYMLINK: i32 = 12 // data: what it points to
-const CHMOD: i32 = 13 // data: the mode, in decimal
-const READ_WHOLE: i32 = 15 // as READ, for node:fs, which has a limit
-pub const HOLD: i32 = 62 // of host/files.cpp; path: 1 to hold and 0 to go on, data: a listening socket
-const PART: i32 = 14 // data: where to start and how much to read, with a space between
+private const READ: i32 = 1
+private const WRITE: i32 = 2 // data: the new content
+private const APPEND: i32 = 3
+private const STAT: i32 = 4 // "size kind mode mtime_ns"
+private const LSTAT: i32 = 5
+private const LIST: i32 = 6 // for each entry its kind, its name and a NUL
+private const MKDIR: i32 = 7 // with its parents
+private const REMOVE: i32 = 8 // with everything in it
+private const RENAME: i32 = 9 // data: the new path
+private const COPY: i32 = 10 // data: the new path
+private const REALPATH: i32 = 11
+private const SYMLINK: i32 = 12 // data: what it points to
+private const CHMOD: i32 = 13 // data: the mode, in decimal
+private const READ_WHOLE: i32 = 15 // as READ, for node:fs, which has a limit
+const HOLD: i32 = 62 // of host/files.cpp; path: 1 to hold and 0 to go on, data: a listening socket
+private const PART: i32 = 14 // data: where to start and how much to read, with a space between
 
-pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs, ffi {
+fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs, ffi {
     let nothing: List[u8] = List.new()
     if sys.OS == "windows" && windows.does(op) { return windows.run(op, path, data).map_err(|e: ioerror.Error| -> ioerror.Error numbered(e)) }
     if op >= 20 {

@@ -10,19 +10,19 @@ import bao_core.print
 import bao_core.shape
 import bao_core.syntax
 
-fn b(s: str) -> List[u8] { s.bytes() }
-fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
+private fn b(s: str) -> List[u8] { s.bytes() }
+private fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
 
-fn say(parts: List[List[u8]]) -> List[u8] {
+private fn say(parts: List[List[u8]]) -> List[u8] {
     let mut out: List[u8] = List.new()
     for p in parts { bytes.append(inout out, p) }
     out
 }
 
-const RESERVED: str = "break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static await async of implements interface package private protected public arguments eval undefined NaN Infinity require module exports"
+private const RESERVED: str = "break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static await async of implements interface package private protected public arguments eval undefined NaN Infinity require module exports"
 
 /// JavaScript that modules call, by name.
-fn helper(name: List[u8]) -> List[u8] {
+private fn helper(name: List[u8]) -> List[u8] {
     if is(name, "__commonJS") { return b(r"var __commonJS = (run, module) => () => { try { return module || run.call((module = { exports: {} }).exports, module.exports, module), module.exports; } catch (error) { module = 0; throw error; } };") }
     if is(name, "__esm") { return b(r"var __esm = (run, result, failed) => () => { if (failed) throw failed[0]; try { return run && (result = run(run = 0)), result; } catch (error) { failed = [error]; throw error; } };") }
     if is(name, "__export") { return b(r"var __export = (object, all) => { for (var name in all) Object.defineProperty(object, name, { get: all[name], enumerable: true, configurable: true }); };") }
@@ -34,14 +34,14 @@ fn helper(name: List[u8]) -> List[u8] {
 }
 
 // What importers of a module look at
-type Few = { kind: link.Kind, runs: i32, object: i32, waits: bool, whole: bool, file: List[u8] }
+private type Few = { kind: link.Kind, runs: i32, object: i32, waits: bool, whole: bool, file: List[u8] }
 
-type Slot = { count: i32, m: i32, s: i32, depth: i32 } // a symbol, or all nested ones at a depth
+private type Slot = { count: i32, m: i32, s: i32, depth: i32 } // a symbol, or all nested ones at a depth
 
-type Part = | All | Functions | Rest
+private type Part = | All | Functions | Rest
 
 // A file of a split program: for a root, or for the modules that the same several roots need.
-type Chunk = {
+private type Chunk = {
     root: i32, // of the linker's `roots`, or -1
     title: List[u8],
     modules: List[i32],
@@ -52,7 +52,7 @@ type Chunk = {
     gives: List[List[u8]], // names that other files import from it
 }
 
-type Emitter = {
+private type Emitter = {
     l: link.Linker,
     out: List[u8],
     marks: List[(i32, i32, i32)], // place in `out`, unit, place in its source
@@ -75,10 +75,10 @@ type Emitter = {
     wanted: Map[i64, bool],
 }
 
-fn pair(a: i32, c: i32) -> i64 { a as i64 * 4294967296 + c as i64 }
+private fn pair(a: i32, c: i32) -> i64 { a as i64 * 4294967296 + c as i64 }
 
 /// The files of the linked programs.
-pub fn emit(l: link.Linker) -> Result[List[link.Output], List[u8]] {
+fn emit(l: link.Linker) -> Result[List[link.Output], List[u8]] {
     let mut e = Emitter(l, List.new(), List.new(), List.new(), Map.new(), List.new(), List.new(), Map.new(), Map.new(), List.new(), List.new(),
         List.new(), List.new(), Map.new(), Map.new(), List.new(), -1, List.new(), Map.new())
     if e.l.opt.split { return e.split() }
@@ -91,9 +91,9 @@ pub fn emit(l: link.Linker) -> Result[List[link.Output], List[u8]] {
 }
 
 // How many columns a byte of UTF-8 stands for: a source map counts in UTF-16.
-fn width(c: u8) -> i32 { if c >= 240 { 2 } else if c < 128 || c >= 192 { 1 } else { 0 } }
+private fn width(c: u8) -> i32 { if c >= 240 { 2 } else if c < 128 || c >= 192 { 1 } else { 0 } }
 
-fn base64_vlq(inout out: List[u8], value: i32) {
+private fn base64_vlq(inout out: List[u8], value: i32) {
     let mut v = if value < 0 { (0 - value) * 2 + 1 } else { value * 2 }
     let digits = b("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
     while true {
@@ -1139,7 +1139,7 @@ impl Emitter {
     }
 }
 
-fn symbol_of(f: link.Found) -> Option[(i32, i32)] {
+private fn symbol_of(f: link.Found) -> Option[(i32, i32)] {
     match f {
         link.Missing => None
         link.Symbol(m, s) => Some((m, s))
@@ -1147,20 +1147,20 @@ fn symbol_of(f: link.Found) -> Option[(i32, i32)] {
     }
 }
 
-fn digest(text: List[u8]) -> Result[List[u8], List[u8]] {
+private fn digest(text: List[u8]) -> Result[List[u8], List[u8]] {
     match crypto.digest(crypto.Sha256, text) {
         Ok(d) => Ok(d)
         Err(e) => Err(crypto.error_text(e).bytes())
     }
 }
 
-fn stand_in(c: i32) -> List[u8] {
+private fn stand_in(c: i32) -> List[u8] {
     let digits = bytes.from_i64(1000000 + c as i64)
     say(List[List[1 as u8], bytes.slice(digits, 1, 7), List[2 as u8]])
 }
 
 // Where names of chunks are to be filled in, and of which.
-fn stand_ins(text: List[u8], count: usize) -> List[(usize, i32)] {
+private fn stand_ins(text: List[u8], count: usize) -> List[(usize, i32)] {
     let mut out: List[(usize, i32)] = List.new()
     let mut from: usize = 0
     while true {
@@ -1183,13 +1183,13 @@ fn stand_ins(text: List[u8], count: usize) -> List[(usize, i32)] {
 }
 
 // The variable in `lib.name`
-fn root(text: List[u8]) -> List[u8] {
+private fn root(text: List[u8]) -> List[u8] {
     let mut end: usize = 0
     while end < text.len() && syntax.is_name_byte(text[end]) { end += 1 }
     bytes.slice(text, 0, end)
 }
 
-fn short_name(k: usize) -> List[u8] {
+private fn short_name(k: usize) -> List[u8] {
     let first = b("etnriaoscludfpmhgvybxSCwTEDOkAjMNPFILRzBVHUWGKqJYXZQ_$")
     let more = b("etnriaoscludfpmhg0v1y2b3xS4C5w6T8E7D9OkAjMNPFILRzBVHUWGKqJYXZQ_$")
     let mut out = List[first[k % first.len()]]

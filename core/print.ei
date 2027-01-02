@@ -4,9 +4,9 @@ import std.bytes
 import bao_core.syntax
 
 /// What to write for a symbol: a name, or an expression such as `lib.join` if `member`.
-pub type Text = { text: List[u8], member: bool }
+type Text = { text: List[u8], member: bool }
 
-pub type Printer = {
+type Printer = {
     t: syntax.Tree,
     texts: List[Text], // by symbol
     replaced: Map[i32, List[u8]], // nodes for which other text stands; brackets around it are the caller's
@@ -22,21 +22,21 @@ pub type Printer = {
     how: i32, // and whether that was `var`, `let` or `const`
 }
 
-pub fn printer(t: syntax.Tree, texts: List[Text], short: bool) -> Printer {
+fn printer(t: syntax.Tree, texts: List[Text], short: bool) -> Printer {
     Printer(t, texts, Map.new(), Map.new(), Map.new(), short, List.new(), List.new(), 0, 1000000000, false, 1000000000, 0)
 }
 
 // How tightly an expression holds together. Binary operators are 2 more than in the parser.
-const COMMA: i32 = 0
-const ASSIGNMENT: i32 = 1
-const CHOICE: i32 = 2
-const UNARY: i32 = 14
-const POSTFIX: i32 = 15
-const CALL: i32 = 16
-const CREATE: i32 = 17 // what follows `new`: no call in it
-const PRIMARY: i32 = 18
+private const COMMA: i32 = 0
+private const ASSIGNMENT: i32 = 1
+private const CHOICE: i32 = 2
+private const UNARY: i32 = 14
+private const POSTFIX: i32 = 15
+private const CALL: i32 = 16
+private const CREATE: i32 = 17 // what follows `new`: no call in it
+private const PRIMARY: i32 = 18
 
-fn b(s: str) -> List[u8] { s.bytes() }
+private fn b(s: str) -> List[u8] { s.bytes() }
 
 impl Printer {
     fn node(self, i: i32) -> syntax.Node { self.t.nodes[i as usize] }
@@ -948,7 +948,7 @@ impl Printer {
 }
 
 // 0.5 is .5, 1000 is 1e3, 0xff is 255.
-fn short_number(text: List[u8]) -> List[u8] {
+private fn short_number(text: List[u8]) -> List[u8] {
     let n = text.len()
     if n < 3 { return text }
     if text[0] == 48 && text[1] == 46 { return bytes.slice(text, 1, n) }

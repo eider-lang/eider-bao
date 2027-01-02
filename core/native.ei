@@ -12,24 +12,24 @@ import bao_core.manifest
 import bao_core.packages
 import bao_core.system
 
-fn b(s: str) -> List[u8] { s.bytes() }
-fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
-fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+private fn b(s: str) -> List[u8] { s.bytes() }
+private fn is(a: List[u8], s: str) -> bool { bytes.eq(a, s.bytes()) }
+private fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
 
-pub fn is_eider(file: List[u8]) -> bool { bytes.ends_with(file, b(".ei")) }
+fn is_eider(file: List[u8]) -> bool { bytes.ends_with(file, b(".ei")) }
 
 /// A function that the file exports: its name, its types as letters of host/ffi.cpp with the result first, and the names of what it takes.
-pub type Function = { name: List[u8], types: List[u8], names: List[List[u8]] }
-pub type Library = { file: List[u8], functions: List[Function] }
+type Function = { name: List[u8], types: List[u8], names: List[List[u8]] }
+type Library = { file: List[u8], functions: List[Function] }
 
-fn on_windows() -> bool { is(b(system.here().name), "win32") }
+private fn on_windows() -> bool { is(b(system.here().name), "win32") }
 // Windows takes a name without an ending for one that ends in .dll.
-fn library_name() -> List[u8] { if on_windows() { b("library.dll") } else { b("library") } }
+private fn library_name() -> List[u8] { if on_windows() { b("library.dll") } else { b("library") } }
 
-fn text_of(e: ioerror.Error) -> List[u8] { e.message.bytes() }
+private fn text_of(e: ioerror.Error) -> List[u8] { e.message.bytes() }
 
 // The eider of PATH, or else where its installer puts it.
-fn compiler() -> List[u8] uses io, fs {
+private fn compiler() -> List[u8] uses io, fs {
     let windows = on_windows()
     let name = if windows { b("eider.exe") } else { b("eider") }
     for dir in bytes.split(env.get(b("PATH")).unwrap_or(List.new()), if windows { 59 } else { 58 }) {
@@ -41,7 +41,7 @@ fn compiler() -> List[u8] uses io, fs {
 }
 
 // What says whether a library is still good: the size and time of every file that could be part of it. None if one may be elsewhere.
-fn state(dir: List[u8], inout out: List[u8], inout fixed: bool) uses fs {
+private fn state(dir: List[u8], inout out: List[u8], inout fixed: bool) uses fs {
     for entry in fs.list_kinds(dir).unwrap_or(List.new()) {
         if entry.name[0] == 46 || is(entry.name, "node_modules") { continue }
         let at = path.join(dir, entry.name)
@@ -61,21 +61,21 @@ fn state(dir: List[u8], inout out: List[u8], inout fixed: bool) uses fs {
 }
 
 // The folder of the nearest eider.toml, or else the file's own.
-fn package_of(file: List[u8]) -> List[u8] uses fs {
+private fn package_of(file: List[u8]) -> List[u8] uses fs {
     for dir in packages.parents(file) { if fs.exists(path.join(dir, b("eider.toml"))) { return dir } }
     fs.dirname(file)
 }
 
 // Beside what is installed for the project, or in the user's folder if there is no project.
-pub fn store(file: List[u8]) -> List[u8] uses io, fs {
+fn store(file: List[u8]) -> List[u8] uses io, fs {
     for dir in packages.parents(file) { if fs.exists(path.join(dir, b("package.json"))) { return path.join(dir, b("node_modules/.cache/bao")) } }
     env.get(b("BAO_CACHE")).unwrap_or(path.join(system.home().unwrap_or(env.temp_dir()), b(".bao/cache")))
 }
 
-fn hash(text: List[u8]) -> List[u8] { bytes.slice(bytes.hex(crypto.sha256(text)), 0, 16) }
+private fn hash(text: List[u8]) -> List[u8] { bytes.slice(bytes.hex(crypto.sha256(text)), 0, 16) }
 
 // Runs Eider in the file's folder, where the nearest eider.toml says which version; answers what it prints, or what it says is wrong.
-fn eider(arguments: List[List[u8]], dir: List[u8], log: List[u8]) -> Result[(), List[u8]] uses io, fs, net {
+private fn eider(arguments: List[List[u8]], dir: List[u8], log: List[u8]) -> Result[(), List[u8]] uses io, fs, net {
     let program = compiler()
     if !fs.exists(program) { return Err(b("files of Eider need its compiler, and there is no `eider` in PATH: https://eider-lang.github.io/ says how to install it")) }
     let mut all = List[program]
@@ -91,7 +91,7 @@ fn eider(arguments: List[List[u8]], dir: List[u8], log: List[u8]) -> Result[(), 
 }
 
 /// The library of a file, which is built if there is none that is still good.
-pub fn library(file: List[u8], release: bool) -> Result[Library, List[u8]] uses io, fs, net {
+fn library(file: List[u8], release: bool) -> Result[Library, List[u8]] uses io, fs, net {
     let mut now: List[u8] = List.new()
     let mut fixed = true
     state(package_of(file), inout now, inout fixed)
@@ -129,7 +129,7 @@ pub fn library(file: List[u8], release: bool) -> Result[Library, List[u8]] uses 
     }
 }
 
-fn build(file: List[u8], new: List[u8], release: bool) -> Result[(), List[u8]] uses io, fs, net {
+private fn build(file: List[u8], new: List[u8], release: bool) -> Result[(), List[u8]] uses io, fs, net {
     if let Err(e) = fs.mkdir_all(new) { return Err(say(List[new, b(": "), text_of(e)])) }
     let mut all = List[b("build"), b("--lib"), file, b("-o"), path.join(new, b("made"))]
     if release { all.push(b("--release")) }
@@ -144,10 +144,10 @@ fn build(file: List[u8], new: List[u8], release: bool) -> Result[(), List[u8]] u
 }
 
 // C names of types, each followed by its letter.
-fn types() -> List[(str, u8)] { List[("void", 118), ("bool", 98), ("int8_t", 99), ("uint8_t", 67), ("int16_t", 115), ("uint16_t", 83), ("int32_t", 105), ("uint32_t", 73), ("int64_t", 108), ("uint64_t", 76), ("size_t", 76), ("float", 102), ("double", 100), ("eider_string", 84), ("eider_bytes", 66), ("const char *", 84), ("const uint8_t *", 66)] }
+private fn types() -> List[(str, u8)] { List[("void", 118), ("bool", 98), ("int8_t", 99), ("uint8_t", 67), ("int16_t", 115), ("uint16_t", 83), ("int32_t", 105), ("uint32_t", 73), ("int64_t", 108), ("uint64_t", 76), ("size_t", 76), ("float", 102), ("double", 100), ("eider_string", 84), ("eider_bytes", 66), ("const char *", 84), ("const uint8_t *", 66)] }
 
 // The header has a line for each function: `int32_t eider_add(int32_t a, int32_t b);`
-fn described(header: List[u8]) -> Result[List[Function], List[u8]] {
+private fn described(header: List[u8]) -> Result[List[Function], List[u8]] {
     let mut out: List[Function] = List.new()
     for line in bytes.split(header, 10) {
         let at = match bytes.find(line, b(" eider_"), 0) {
@@ -180,13 +180,13 @@ fn described(header: List[u8]) -> Result[List[Function], List[u8]] {
     Ok(out)
 }
 
-fn letter(type_name: List[u8], function: List[u8]) -> Result[u8, List[u8]] {
+private fn letter(type_name: List[u8], function: List[u8]) -> Result[u8, List[u8]] {
     for (known, l) in types() { if is(type_name, known) { return Ok(l) } }
     Err(say(List[b("JavaScript cannot call `"), function, b("`: what it exports can take and give numbers, bool, String and List[u8]")]))
 }
 
 /// The JavaScript that stands for the file. `at` is an expression for where the library is.
-pub fn code(l: Library, at: List[u8]) -> List[u8] {
+fn code(l: Library, at: List[u8]) -> List[u8] {
     let mut types: List[u8] = List.new()
     let mut names: List[u8] = List.new()
     for i in 0..l.functions.len() {
@@ -208,10 +208,10 @@ pub fn code(l: Library, at: List[u8]) -> List[u8] {
     }
     say(List[out, b("export {{"), list, b("}};\n")])
 }
-fn local(i: usize) -> List[u8] { "$${i}".bytes() }
+private fn local(i: usize) -> List[u8] { "$${i}".bytes() }
 
 /// What TypeScript is to know of a file, without building it.
-pub fn types_of(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net {
+fn types_of(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net {
     let log = match fs.temp_file(path.join(env.temp_dir(), b("bao-eider-"))) {
         Ok(t) => t.path
         Err(e) => { return Err(text_of(e)) }
@@ -224,7 +224,7 @@ pub fn types_of(file: List[u8]) -> Result[List[u8], List[u8]] uses io, fs, net {
     Ok(declared(Library(List.new(), described(header)?)))
 }
 
-fn declared(l: Library) -> List[u8] {
+private fn declared(l: Library) -> List[u8] {
     let mut out: List[u8] = List.new()
     for i in 0..l.functions.len() {
         let f = l.functions[i]
@@ -236,11 +236,11 @@ fn declared(l: Library) -> List[u8] {
 }
 
 // What may not name a parameter in TypeScript.
-fn reserved(name: List[u8]) -> bool {
+private fn reserved(name: List[u8]) -> bool {
     for word in bytes.split(b("arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield"), 32) { if bytes.eq(word, name) { return true } }
     false
 }
 
-fn typed(l: u8, given: bool) -> List[u8] {
+private fn typed(l: u8, given: bool) -> List[u8] {
     if l == 118 { b("void") } else if l == 98 { b("boolean") } else if l == 84 { b("string") } else if l == 66 { if given { b("ArrayBufferView | ArrayBuffer") } else { b("Uint8Array<ArrayBuffer>") } } else if l == 108 || l == 76 { if given { b("bigint | number") } else { b("bigint") } } else { b("number") }
 }

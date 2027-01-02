@@ -20,20 +20,20 @@ import bao_core.sockets
 
 /// The largest u32. eider-http closes a connection after 1000 requests unless told otherwise;
 /// Node and Bun keep it open.
-const NO_LIMIT: u32 = 4294967295
+private const NO_LIMIT: u32 = 4294967295
 /// As in Bun.
-const MAX_BODY: usize = 134217728
+private const MAX_BODY: usize = 134217728
 
-pub type Call = { server: i64, method: List[u8], target: List[u8], headers: List[u8], body: List[u8], reply: chan.Channel[Answer] }
+type Call = { server: i64, method: List[u8], target: List[u8], headers: List[u8], body: List[u8], reply: chan.Channel[Answer] }
 
 /// For a request that waits long (`LOOK`): its number, and what wakes its task, which then waits for
 /// the answer and for the end of the connection at once.
-pub type Wait = { id: i64, wake: sync.Parker }
+type Wait = { id: i64, wake: sync.Parker }
 
 // The answer. Only a request that has waited for a while is asked to look after its client too, as
 // that costs more. A client that leaves before there is an answer is told to the event loop, which
 // closes `reply` if it has not answered by then.
-fn answered(q: http.Request, reply: chan.Channel[Answer], tell: sockets.Tell) -> chan.Recv[Answer] uses io, net, clock {
+private fn answered(q: http.Request, reply: chan.Channel[Answer], tell: sockets.Tell) -> chan.Recv[Answer] uses io, net, clock {
     let first = reply.recv(time.never())
     let w = match first {
         chan.Value(a) => {
@@ -68,36 +68,36 @@ fn answered(q: http.Request, reply: chan.Channel[Answer], tell: sockets.Tell) ->
 
 /// What JavaScript answered. `headers` are name, value, name, value, each ended by a NUL.
 /// `line` is for an answer that goes on: a streamed body, or a connection to talk on.
-pub type Answer = { status: i32, headers: List[u8], body: List[u8], way: i32, id: i64, line: Option[sockets.Line], wait: Option[Wait] }
+type Answer = { status: i32, headers: List[u8], body: List[u8], way: i32, id: i64, line: Option[sockets.Line], wait: Option[Wait] }
 
 // The ways to answer; JavaScript gives them times 1000, plus the status.
-pub const WHOLE: i32 = 0
-pub const STREAMED: i32 = 1
-pub const WEBSOCKET: i32 = 2 // the body is the subprotocol
-pub const FILE: i32 = 4 // the body is a path, where to start and how much to send, each ended by a NUL
+const WHOLE: i32 = 0
+const STREAMED: i32 = 1
+const WEBSOCKET: i32 = 2 // the body is the subprotocol
+const FILE: i32 = 4 // the body is a path, where to start and how much to send, each ended by a NUL
 
 /// With one CPU the event loop serves the connections itself (host/direct.cpp), and their tasks wait. This is
 /// what one goes on with when it has to: whether at all, what to send first, what has been read already,
 /// and the answer to the request at its beginning if there is one, with the number of that.
-pub type Over = { kind: i32, send: List[u8], input: List[u8], tag: i64, answer: Option[Answer] }
-pub const GO_ON: i32 = 0
-pub const CLOSE: i32 = 1
-pub const LINGER: i32 = 2 // close, but let the client read first
+type Over = { kind: i32, send: List[u8], input: List[u8], tag: i64, answer: Option[Answer] }
+const GO_ON: i32 = 0
+const CLOSE: i32 = 1
+const LINGER: i32 = 2 // close, but let the client read first
 
 /// Gives a connection to the event loop: its socket, who is at the other end, and where its task waits.
-pub type Join = fn(i32, List[u8], chan.Channel[Over])
+type Join = fn(i32, List[u8], chan.Channel[Over])
 
 /// How long an idle connection is kept, and the most bytes of a body.
-pub type Terms = { idle: i64, most_body: i64 }
+type Terms = { idle: i64, most_body: i64 }
 
-pub fn terms(how: List[u8]) -> Terms {
+fn terms(how: List[u8]) -> Terms {
     let parts = bytes.split(how, 0)
     if parts.len() <= 6 { return Terms(5, MAX_BODY as i64) }
     Terms(bytes.parse_u64(parts[5]).unwrap_or(5) as i64, bytes.parse_u64(parts[4]).unwrap_or(MAX_BODY as u64) as i64)
 }
 
 /// Whether the event loop can serve this: not TLS or HTTP/2.
-pub fn plain(how: List[u8]) -> bool {
+fn plain(how: List[u8]) -> bool {
     let parts = bytes.split(how, 0)
     parts[0].len() == 0 && (parts.len() <= 6 || parts[6].len() == 0)
 }
@@ -105,7 +105,7 @@ pub fn plain(how: List[u8]) -> bool {
 // Stands where TLS would: waits until the event loop gives the connection back, and lets eider-http read
 // first what that has read. A request that has its answer is known by the number of it, which goes where
 // the client's certificate would be, so that no client can say it.
-fn through(join: Join, ready: sync.Lock[Map[i64, Answer]]) -> transport.Acceptor uses io, net, clock {
+private fn through(join: Join, ready: sync.Lock[Map[i64, Answer]]) -> transport.Acceptor uses io, net, clock {
     transport.Acceptor(|s: i32| -> Result[transport.Transport, ioerror.Error] {
         let back: chan.Channel[Over] = chan.bounded(1)
         join(s, sockets.shown(net.peer_addr(s)?), back)
@@ -138,7 +138,7 @@ fn through(join: Join, ready: sync.Lock[Map[i64, Answer]]) -> transport.Acceptor
 }
 
 // Ends our side and reads what still comes, for a second at most; who called closes the socket.
-fn linger(s: i32) uses net, io, clock {
+private fn linger(s: i32) uses net, io, clock {
     let done = net.shutdown(s, net.SHUT_WRITE)
     let dl = time.after_ms(1000)
     while !dl.expired() {
@@ -151,11 +151,11 @@ fn linger(s: i32) uses net, io, clock {
 
 /// `stop` makes the task end: no new connections, and the requests in progress are answered.
 /// `left`: another program has the socket too, and gets the connections that wait when this one stops.
-pub type Server = { task: Task[()], stop: task.CancellationToken, left: task.CancellationToken }
+type Server = { task: Task[()], stop: task.CancellationToken, left: task.CancellationToken }
 
-pub fn zeros(n: usize) -> List[u8] { List.filled(0, n) }
+fn zeros(n: usize) -> List[u8] { List.filled(0, n) }
 
-fn put_header(inout out: List[u8], h: http.Header) {
+private fn put_header(inout out: List[u8], h: http.Header) {
     out.extend(h.name)
     out.push(0)
     out.extend(h.value)
@@ -163,7 +163,7 @@ fn put_header(inout out: List[u8], h: http.Header) {
 }
 
 // The other way: name, value, name, value, each ended by a NUL.
-fn header_list(s: List[u8]) -> List[http.Header] {
+private fn header_list(s: List[u8]) -> List[http.Header] {
     let mut out: List[http.Header] = List.new()
     let mut at: usize = 0
     while true {
@@ -182,7 +182,7 @@ fn header_list(s: List[u8]) -> List[http.Header] {
 }
 
 // Who sent a request: the address, and after a byte 1 the certificate it showed, in hexadecimal.
-fn who(q: http.Request) -> List[u8] {
+private fn who(q: http.Request) -> List[u8] {
     match q.get_ctx("tls_client_cert") {
         Some(der) => {
             let mut out = q.peer.copy()
@@ -196,7 +196,7 @@ fn who(q: http.Request) -> List[u8] {
 
 // The headers for JavaScript, Host before the others, as js/http.js looks for it there, and
 // after them who sent the request.
-fn host_first(headers: List[http.Header], peer: List[u8]) -> List[u8] {
+private fn host_first(headers: List[http.Header], peer: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.filled(0, 256)
     out.truncate(0)
     for h in headers {
@@ -211,7 +211,7 @@ fn host_first(headers: List[http.Header], peer: List[u8]) -> List[u8] {
 
 // Sends a part of a file as the body, whose length the headers have. A file that turns out to be
 // shorter ends the connection, because the client waits for the rest.
-fn send_file(what: List[u8]) -> fn(http.Duplex) -> () uses io, fs {
+private fn send_file(what: List[u8]) -> fn(http.Duplex) -> () uses io, fs {
     let parts = bytes.split(what, 0)
     |d: http.Duplex| -> () {
         let file = match fd.open_owned(parts[0], 0, 0) {
@@ -221,7 +221,7 @@ fn send_file(what: List[u8]) -> fn(http.Duplex) -> () uses io, fs {
         let mut at = bytes.parse_u64(parts[1]).unwrap_or(0) as i64
         let end = at + bytes.parse_u64(parts[2]).unwrap_or(0) as i64
         while at < end {
-            let piece = match fd.read_at(file.fd, if end - at < 262144 { end - at } else { 262144 }, at) {
+            let piece = match fd.read_at(file.raw(), if end - at < 262144 { end - at } else { 262144 }, at) {
                 Ok(p) => p
                 Err(e) => { panic("cannot read the file to send: {e}") }
             }
@@ -235,7 +235,7 @@ fn send_file(what: List[u8]) -> fn(http.Duplex) -> () uses io, fs {
     }
 }
 
-fn response(q: http.Request, a: Answer, tell: sockets.Tell, settle: sockets.Settle) -> http.Response uses io, fs, clock, threads {
+private fn response(q: http.Request, a: Answer, tell: sockets.Tell, settle: sockets.Settle) -> http.Response uses io, fs, clock, threads {
     let headers = header_list(a.headers)
     let mut r = http.response(a.status)
     r.headers = headers
@@ -253,7 +253,7 @@ fn response(q: http.Request, a: Answer, tell: sockets.Tell, settle: sockets.Sett
 
 /// Listens on an address, so that `Bao.serve` can answer the real port at once: the socket times
 /// 65536 plus the port.
-pub fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net {
+fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, net {
     let a = match sockets.unix(host) {
         Some(path) => path,
         None => net.parse(host, port)?,
@@ -270,7 +270,7 @@ pub fn listen(host: List[u8], port: i32) -> Result[i64, ioerror.Error] uses io, 
 
 /// As `net.listener`, but one that listens at all addresses of IPv6 takes those of IPv4 too, which Windows does not do by
 /// itself.
-fn bound(s: i32, a: net.Addr) -> Result[i32, ioerror.Error] uses net {
+private fn bound(s: i32, a: net.Addr) -> Result[i32, ioerror.Error] uses net {
     if a.family != net.UNIX { net.set_option(s, net.REUSE_ADDR, 1)? }
     if a.family == net.IPV6 { net.set_option(s, net.V6_ONLY, 0)? }
     net.bind(s, a)?
@@ -280,7 +280,7 @@ fn bound(s: i32, a: net.Addr) -> Result[i32, ioerror.Error] uses net {
 
 // The certificates and the key; whom clients' certificates must come from; and "require" or
 // "request" if clients are asked for one.
-fn secured(parts: List[List[u8]]) -> Result[secure.ServerTls, String] {
+private fn secured(parts: List[List[u8]]) -> Result[secure.ServerTls, String] {
     let s = secure.server_from_pem(parts[0], parts[1])?
     if parts[3].len() == 0 { return Ok(s) }
     s.with_client_auth_pem(parts[2], bytes.eq(parts[3], "require".bytes()))
@@ -291,7 +291,7 @@ fn secured(parts: List[List[u8]]) -> Result[secure.ServerTls, String] {
 ///
 /// Serves what `listen` answered, in a task; `pass` hands a request to the event loop.
 /// With `join` the event loop serves the connections.
-pub fn start(id: i64, listening: i64, how: List[u8], join: Option[Join], pass: fn(Call), tell: sockets.Tell, settle: sockets.Settle) -> Result[Server, ioerror.Error] uses io, fs, net, clock, threads {
+fn start(id: i64, listening: i64, how: List[u8], join: Option[Join], pass: fn(Call), tell: sockets.Tell, settle: sockets.Settle) -> Result[Server, ioerror.Error] uses io, fs, net, clock, threads {
     let mut cfg = server.config()
     cfg.max_requests = NO_LIMIT
     // eider-http would also log the traps that cut an answer short on purpose (sockets.ei), so

@@ -19,13 +19,13 @@ import bao_core.sources
 import bao_core.system
 import bao_core.tar
 
-const RELEASES: str = "https://github.com/eider-lang/eider-bao/releases"
-const USAGE: str = "usage: bao upgrade [<version>]\n\nReplaces this bao with the newest release, or with that version. `bao update` is for a project's packages."
+private const RELEASES: str = "https://github.com/eider-lang/eider-bao/releases"
+private const USAGE: str = "usage: bao upgrade [<version>]\n\nReplaces this bao with the newest release, or with that version. `bao update` is for a project's packages."
 
-fn b(s: str) -> List[u8] { s.bytes() }
-fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
+private fn b(s: str) -> List[u8] { s.bytes() }
+private fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
 
-fn get(client: pool.Client, url: List[u8], redirects: usize) -> Result[(i32, List[u8], List[u8]), manifest.Failure] uses net, io, clock, threads {
+private fn get(client: pool.Client, url: List[u8], redirects: usize) -> Result[(i32, List[u8], List[u8]), manifest.Failure] uses net, io, clock, threads {
     match client.send(pool.call("GET", url).with_header("User-Agent", b("bao")).with_max_redirects(redirects)) {
         Ok(r) => Ok((r.status, r.header("location").unwrap_or(List.new()), r.body))
         Err(e) => Err(say(List[b("could not reach "), url, b(": "), e.message.bytes()]))
@@ -33,7 +33,7 @@ fn get(client: pool.Client, url: List[u8], redirects: usize) -> Result[(i32, Lis
 }
 
 // The address of the newest release ends in its version.
-fn newest(client: pool.Client, releases: List[u8]) -> Result[List[u8], manifest.Failure] uses net, io, clock, threads {
+private fn newest(client: pool.Client, releases: List[u8]) -> Result[List[u8], manifest.Failure] uses net, io, clock, threads {
     let (status, to, _) = get(client, bytes.concat(releases, b("/latest")), 0)?
     let at = bytes.rfind_byte(to, 47).unwrap_or(0)
     let version = bytes.slice(to, at, to.len())
@@ -44,7 +44,7 @@ fn newest(client: pool.Client, releases: List[u8]) -> Result[List[u8], manifest.
 }
 
 // The files of the release, once its checksum has been tested.
-fn obtain(client: pool.Client, releases: List[u8], version: List[u8], name: List[u8]) -> Result[List[tar.File], manifest.Failure] uses net, io, clock, threads {
+private fn obtain(client: pool.Client, releases: List[u8], version: List[u8], name: List[u8]) -> Result[List[tar.File], manifest.Failure] uses net, io, clock, threads {
     let from = say(List[releases, b("/download/v"), version, b("/")])
     let (status, _, sums) = get(client, bytes.concat(from, b("SHA256SUMS")), 10)?
     if status == 404 { return Err(say(List[b("there is no version "), version])) }
@@ -61,7 +61,7 @@ fn obtain(client: pool.Client, releases: List[u8], version: List[u8], name: List
     sources.opened(sources.unzipped(data)?)
 }
 
-fn replace(own: List[u8], files: List[tar.File], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net, clock {
+private fn replace(own: List[u8], files: List[tar.File], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net, clock {
     let dir = fs.dirname(own)
     let exe = b(system.here().exe)
     let name = bytes.concat(b("bao"), exe)
@@ -89,7 +89,7 @@ fn replace(own: List[u8], files: List[tar.File], version: List[u8]) -> Result[()
     Ok(())
 }
 
-fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net, clock {
+private fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Result[(), manifest.Failure] uses io, fs, net, clock {
     match fs.write_mode(new, data, 493) {
         Ok(_) => {}
         Err(e) => { return Err(say(List[b("cannot write beside "), own, b(": "), e.message.bytes()])) }
@@ -112,10 +112,10 @@ fn start(new: List[u8], data: List[u8], own: List[u8], version: List[u8]) -> Res
     moved
 }
 
-const OLD: str = ".old."
+private const OLD: str = ".old."
 
 // A virus scanner can hold a file that is new or has just run for a while.
-fn soon(from: List[u8], to: List[u8]) -> Result[(), manifest.Failure] uses fs, clock {
+private fn soon(from: List[u8], to: List[u8]) -> Result[(), manifest.Failure] uses fs, clock {
     for tries in 0..50 {
         if fs.rename(from, to).is_ok() { return Ok(()) }
         time.sleep_ms(200)
@@ -124,7 +124,7 @@ fn soon(from: List[u8], to: List[u8]) -> Result[(), manifest.Failure] uses fs, c
 }
 
 // Removes what earlier upgrades had to leave.
-fn clear(own: List[u8]) uses fs {
+private fn clear(own: List[u8]) uses fs {
     if system.here().sh { return }
     let dir = fs.dirname(own)
     match fs.list(dir) {
@@ -138,7 +138,7 @@ fn clear(own: List[u8]) uses fs {
     }
 }
 
-fn upgrade(arguments: List[List[u8]]) -> Result[(), manifest.Failure] uses net, io, fs, clock, threads, ffi {
+private fn upgrade(arguments: List[List[u8]]) -> Result[(), manifest.Failure] uses net, io, fs, clock, threads, ffi {
     let mut asked: Option[List[u8]] = None
     for a in arguments {
         if bytes.eq(a, b("--help")) || bytes.eq(a, b("-h")) {
@@ -179,7 +179,7 @@ fn upgrade(arguments: List[List[u8]]) -> Result[(), manifest.Failure] uses net, 
     Ok(())
 }
 
-pub fn run(arguments: List[List[u8]]) uses net, io, fs, clock, threads, ffi {
+fn run(arguments: List[List[u8]]) uses net, io, fs, clock, threads, ffi {
     match upgrade(arguments) {
         Ok(_) => { env.exit(0) }
         Err(e) => {

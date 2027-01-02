@@ -6,12 +6,12 @@ import std.bytes
 import std.net
 import bao_core.address
 
-const V4MAPPED: u64 = 8
-const ALL: u64 = 16
-const ADDRCONFIG: u64 = 32
-const NO_DATA: i64 = 3007
+private const V4MAPPED: u64 = 8
+private const ALL: u64 = 16
+private const ADDRCONFIG: u64 = 32
+private const NO_DATA: i64 = 3007
 
-fn failed(status: i64) -> String {
+private fn failed(status: i64) -> String {
     // core/ABI.md of Eider, "Name resolution"
     let numbers: List[i64] = List[3008, 3001, 3004, 3005, 3011, 3010, 3006, 3002, 3009]
     let which = -status - 1000001
@@ -19,7 +19,7 @@ fn failed(status: i64) -> String {
     "errno {n}"
 }
 
-fn addresses(name: List[u8], family: i32, flags: u64) -> Result[List[net.Addr], String] uses net, ffi {
+private fn addresses(name: List[u8], family: i32, flags: u64) -> Result[List[net.Addr], String] uses net, ffi {
     sys.send_all(List[name, List.new()])
     let n = os.dns_lookup(family, net.STREAM, if (flags & ADDRCONFIG) != 0 { 4 } else { 0 })
     if n < 0 { return Err(failed(n)) }
@@ -35,7 +35,7 @@ fn addresses(name: List[u8], family: i32, flags: u64) -> Result[List[net.Addr], 
 }
 
 /// what: the family (0, 4 or 6), flags, and the family that comes first or 0. Answers an address on each line.
-pub fn name(host: List[u8], what: List[u8]) -> Result[List[u8], String] uses net, ffi {
+fn name(host: List[u8], what: List[u8]) -> Result[List[u8], String] uses net, ffi {
     let mut numbers: List[u64] = List.new()
     for part in bytes.split(what, 32) { numbers.push(bytes.parse_u64(part).unwrap_or(0)) }
     while numbers.len() < 3 { numbers.push(0) }
@@ -72,7 +72,7 @@ pub fn name(host: List[u8], what: List[u8]) -> Result[List[u8], String] uses net
 }
 
 /// The name of an address, and that of the service on a port, on two lines.
-pub fn service(text: List[u8], port: List[u8]) -> Result[List[u8], String] uses net, ffi {
+fn service(text: List[u8], port: List[u8]) -> Result[List[u8], String] uses net, ffi {
     let family = if bytes.find_byte(text, 58, 0).is_some() { net.IPV6 } else { net.IPV4 }
     let at = match address.parse(family, bytes.slice(text, 0, bytes.find_byte(text, 37, 0).unwrap_or(text.len())), bytes.parse_u64(port).unwrap_or(0) as i32) {
         Some(a) => a

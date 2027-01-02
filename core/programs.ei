@@ -13,26 +13,26 @@ import std.time
 import bao_core.address
 import bao_core.system
 
-extern "c" fn getuid() -> u32
-extern "c" fn getgid() -> u32
+private extern "c" fn getuid() -> u32
+private extern "c" fn getgid() -> u32
 // host/system.h
-extern "c" fn bao_widen(end: i32)
-extern "c" fn bao_started(pid: i32)
+private extern "c" fn bao_widen(end: i32)
+private extern "c" fn bao_started(pid: i32)
 
-const START: i32 = 46
-const SEND: i32 = 47 // path: the descriptor, 1 to wait until everything is sent, and one that goes along or -1
-const DUPLICATE: i32 = 48 // data: a descriptor
-const KEEP_PORT: i32 = 49 // answers a port, which is kept until this program ends
-const RUN: i32 = 58
-const RECEIVE: i32 = 59 // data: a descriptor
+private const START: i32 = 46
+private const SEND: i32 = 47 // path: the descriptor, 1 to wait until everything is sent, and one that goes along or -1
+private const DUPLICATE: i32 = 48 // data: a descriptor
+private const KEEP_PORT: i32 = 49 // answers a port, which is kept until this program ends
+private const RUN: i32 = 58
+private const RECEIVE: i32 = 59 // data: a descriptor
 
-const EINVAL: i32 = 22
-const PIECE: i64 = 65536
+private const EINVAL: i32 = 22
+private const PIECE: i64 = 65536
 
-pub fn does(op: i32) -> bool { (op >= START && op <= KEEP_PORT) || op == RUN || op == RECEIVE }
+fn does(op: i32) -> bool { (op >= START && op <= KEEP_PORT) || op == RUN || op == RECEIVE }
 
 /// The error is "errno" and the system's number, as js/bao/errno.js reads it.
-pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads, ffi {
+fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] uses io, fs, net, clock, threads, ffi {
     let r = if op == START {
         start(Reader(bytes.split(path, 0), 0)).map(|s: Started| -> List[u8] s.told())
     } else if op == RUN {
@@ -50,15 +50,15 @@ pub fn run(op: i32, path: List[u8], data: List[u8]) -> Result[List[u8], String] 
     r.map_err(|e: ioerror.Error| -> String "errno {number(e)}")
 }
 
-fn number(e: ioerror.Error) -> i32 { if e.code != 0 { e.code } else { EINVAL } }
-fn long(b: List[u8]) -> i64 {
+private fn number(e: ioerror.Error) -> i32 { if e.code != 0 { e.code } else { EINVAL } }
+private fn long(b: List[u8]) -> i64 {
     if b.len() > 0 && b[0] == 45 { return -(bytes.parse_u64(bytes.slice(b, 1, b.len())).unwrap_or(0) as i64) }
     bytes.parse_u64(b).unwrap_or(0) as i64
 }
-fn int(b: List[u8]) -> i32 { long(b) as i32 }
-fn wrong(what: str) -> ioerror.Error { ioerror.new(ioerror.InvalidInput, what) }
+private fn int(b: List[u8]) -> i32 { long(b) as i32 }
+private fn wrong(what: str) -> ioerror.Error { ioerror.new(ioerror.InvalidInput, what) }
 
-type Reader = { parts: List[List[u8]], at: usize }
+private type Reader = { parts: List[List[u8]], at: usize }
 
 impl Reader {
     fn next(inout self) -> List[u8] {
@@ -69,7 +69,7 @@ impl Reader {
 }
 
 /// A program that runs, and our end of each of its streams: -1 for none.
-type Started = { pid: i32, ours: List[i32] }
+private type Started = { pid: i32, ours: List[i32] }
 
 impl Started {
     fn told(self) -> List[u8] {
@@ -79,7 +79,7 @@ impl Started {
     }
 }
 
-fn close_all(all: List[i32]) uses io {
+private fn close_all(all: List[i32]) uses io {
     for n in all { if n >= 0 { let _ = fd.close(n) } }
 }
 
@@ -87,7 +87,7 @@ fn close_all(all: List[i32]) uses io {
 /// give a program of Windows its arguments as they are,
 /// the directory, the user and the group, or nothing for ours, the program, how many variables, the variables, and the
 /// arguments with the name that the program goes by first; an empty part ends it.
-fn start(from: Reader) -> Result[Started, ioerror.Error] uses io, fs, net, ffi {
+private fn start(from: Reader) -> Result[Started, ioerror.Error] uses io, fs, net, ffi {
     let mut theirs: List[i32] = List.new() // open only until the program has them
     let mut ours: List[i32] = List.new()
     let r = started(from, inout ours, inout theirs)
@@ -101,7 +101,7 @@ fn start(from: Reader) -> Result[Started, ioerror.Error] uses io, fs, net, ffi {
     }
 }
 
-fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Result[i32, ioerror.Error] uses io, fs, net, ffi {
+private fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Result[i32, ioerror.Error] uses io, fs, net, ffi {
     let mut from = all.copy()
     let count = int(from.next())
     if count < 3 { return Err(wrong("streams")) }
@@ -176,7 +176,7 @@ fn started(all: Reader, inout ours: List[i32], inout theirs: List[i32]) -> Resul
 }
 
 /// Whether a name ends in `.bat` or `.cmd`. Spaces and dots after that do not count there.
-fn is_batch(name: List[u8]) -> bool {
+private fn is_batch(name: List[u8]) -> bool {
     let mut end = name.len()
     while end > 0 && (name[end - 1] == 32 || name[end - 1] == 46) { end -= 1 }
     if end < 4 { return false }
@@ -185,9 +185,9 @@ fn is_batch(name: List[u8]) -> bool {
     bytes.eq(last, ".bat".bytes()) || bytes.eq(last, ".cmd".bytes())
 }
 
-fn stream(o: child.Spawn, i: i32, s: child.Stdio) -> child.Spawn { if i == 0 { o.with_stdin(s) } else if i == 1 { o.with_stdout(s) } else { o.with_stderr(s) } }
+private fn stream(o: child.Spawn, i: i32, s: child.Stdio) -> child.Spawn { if i == 0 { o.with_stdin(s) } else if i == 1 { o.with_stdout(s) } else { o.with_stderr(s) } }
 
-fn as_user(o: child.Spawn, user: List[u8], group: List[u8]) -> Result[child.Spawn, ioerror.Error] uses ffi {
+private fn as_user(o: child.Spawn, user: List[u8], group: List[u8]) -> Result[child.Spawn, ioerror.Error] uses ffi {
     if user.len() == 0 && group.len() == 0 { return Ok(o) }
     let (mine, my_group) = unsafe { (getuid(), getgid()) }
     let uid = if user.len() > 0 { id(user)? } else { mine }
@@ -196,17 +196,17 @@ fn as_user(o: child.Spawn, user: List[u8], group: List[u8]) -> Result[child.Spaw
     Ok(if uid == mine && gid == my_group && mine != 0 { o } else { o.with_user(uid, gid) })
 }
 
-fn id(text: List[u8]) -> Result[u32, ioerror.Error] {
+private fn id(text: List[u8]) -> Result[u32, ioerror.Error] {
     match bytes.parse_u64(text) {
         Some(n) if n < 4294967295 => Ok(n as u32)
         _ => Err(wrong("a user or a group"))
     }
 }
 
-type News = | Came(usize, List[u8]) | Over(usize) | Ended(child.Exit)
+private type News = | Came(usize, List[u8]) | Over(usize) | Ended(child.Exit)
 
 // Tells of what comes from a stream until it ends or `stop` is unparked.
-fn listen_to(n: i32, i: usize, stop: sync.Parker, news: chan.Channel[News]) uses io, clock, threads {
+private fn listen_to(n: i32, i: usize, stop: sync.Parker, news: chan.Channel[News]) uses io, clock, threads {
     while true {
         match fd.wait_ready_or_unpark(n, fd.READY_READ, stop, time.never()) {
             Ok(fd.FdReady) => {}
@@ -226,7 +226,7 @@ fn listen_to(n: i32, i: usize, stop: sync.Parker, news: chan.Channel[News]) uses
 }
 
 // Gives a program its input. One that does not read it is no error.
-fn feed(n: i32, input: List[u8], stop: sync.Parker, news: chan.Channel[News]) uses io, clock, threads {
+private fn feed(n: i32, input: List[u8], stop: sync.Parker, news: chan.Channel[News]) uses io, clock, threads {
     let mut sent: usize = 0
     while sent < input.len() {
         match fd.wait_ready_or_unpark(n, fd.READY_WRITE, stop, time.never()) {
@@ -246,7 +246,7 @@ fn feed(n: i32, input: List[u8], stop: sync.Parker, news: chan.Channel[News]) us
 /// Runs a program to its end. `what`: a time limit in ms or 0, how much it may write or -1, the signal that stops it when
 /// that is too much, and what `start` takes. Answers the process, its code, the signal that ended it and the system's
 /// error number, then for each stream how much came from it, or -1 for none; a NUL; and what came.
-fn to_its_end(what: List[u8], input: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs, net, clock, threads, ffi {
+private fn to_its_end(what: List[u8], input: List[u8]) -> Result[List[u8], ioerror.Error] uses io, fs, net, clock, threads, ffi {
     let mut from = Reader(bytes.split(what, 0), 0)
     let limit = long(from.next())
     let most = long(from.next())
@@ -317,7 +317,7 @@ fn to_its_end(what: List[u8], input: List[u8]) -> Result[List[u8], ioerror.Error
 
 /// Sends what fits at once, or with `wait` everything. How much was sent. `gift`, if it is not negative, is a descriptor
 /// that goes along with the first byte.
-fn send(s: i32, data: List[u8], wait: bool, gift: i32) -> Result[i64, ioerror.Error] uses io, net, clock {
+private fn send(s: i32, data: List[u8], wait: bool, gift: i32) -> Result[i64, ioerror.Error] uses io, net, clock {
     fd.set_nonblocking(s, true)?
     let mut done: usize = 0
     while done < data.len() {
@@ -337,7 +337,7 @@ fn send(s: i32, data: List[u8], wait: bool, gift: i32) -> Result[i64, ioerror.Er
 
 /// What there is to read, after the descriptors that came with it and a NUL: only the NUL if there is nothing yet, and
 /// nothing at all at the end.
-fn receive(s: i32) -> Result[List[u8], ioerror.Error] uses io, net {
+private fn receive(s: i32) -> Result[List[u8], ioerror.Error] uses io, net {
     fd.set_nonblocking(s, true)?
     let n = os.sock_recv_fds(s, PIECE)
     if n < 0 {
@@ -359,10 +359,10 @@ fn receive(s: i32) -> Result[List[u8], ioerror.Error] uses io, net {
     Ok(out)
 }
 
-fn net_error(status: i64) -> ioerror.Error { ioerror.from_status("receive", status) }
+private fn net_error(status: i64) -> ioerror.Error { ioerror.from_status("receive", status) }
 
 /// Listens on a socket that is there already: as `shared_port`.
-pub fn given_port(s: i32) -> Result[i64, ioerror.Error] uses io, net {
+fn given_port(s: i32) -> Result[i64, ioerror.Error] uses io, net {
     // Again changes nothing; and what is no socket is a wrong argument.
     if let Err(e) = net.listen(s, 1024) { return Err(ioerror.from_status("listen", -(EINVAL as i64))) }
     fd.set_nonblocking(s, true)?
@@ -371,7 +371,7 @@ pub fn given_port(s: i32) -> Result[i64, ioerror.Error] uses io, net {
 
 /// A socket that listens on a port that other programs of the same user may listen on too: the system spreads the
 /// connections. Without `listening` it only keeps the port. The socket times 65536 plus the port.
-pub fn shared_port(host: List[u8], port: i32, listening: bool) -> Result[i64, ioerror.Error] uses io, net, ffi {
+fn shared_port(host: List[u8], port: i32, listening: bool) -> Result[i64, ioerror.Error] uses io, net, ffi {
     let family = if bytes.find_byte(host, 58, 0).is_some() { net.IPV6 } else { net.IPV4 }
     let at = match address.parse(family, host, port) {
         Some(a) => a
@@ -387,7 +387,7 @@ pub fn shared_port(host: List[u8], port: i32, listening: bool) -> Result[i64, io
     }
 }
 
-fn bound(s: i32, at: net.Addr, listening: bool) -> Result[i32, ioerror.Error] uses net {
+private fn bound(s: i32, at: net.Addr, listening: bool) -> Result[i32, ioerror.Error] uses net {
     net.set_option(s, net.REUSE_ADDR, 1)?
     net.set_option(s, net.REUSE_PORT, 1)?
     if at.family == net.IPV6 { net.set_option(s, net.V6_ONLY, 0)? }

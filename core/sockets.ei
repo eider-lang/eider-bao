@@ -22,48 +22,48 @@ import tls.server
 import tls.x509
 import bao_core.greet
 
-pub extern "c" fn bao_tune(fd: i32, how: List[u8])
-extern "c" fn bao_held(fd: i32) -> i32
+extern "c" fn bao_tune(fd: i32, how: List[u8])
+private extern "c" fn bao_held(fd: i32) -> i32
 
 /// Something to send. `op` is the operation to settle when it is written.
-pub type Piece = { op: i64, kind: i32, data: List[u8] }
+type Piece = { op: i64, kind: i32, data: List[u8] }
 
 // Kinds of piece; js/sockets.js has the same list.
-pub const BINARY: i32 = 0
-pub const TEXT: i32 = 1
-pub const CLOSE: i32 = 2 // a WebSocket's: the code in two bytes, then the reason
-pub const PING: i32 = 3
-pub const END: i32 = 4 // nothing more is sent
-pub const KILL: i32 = 5 // the connection ends now; with data, after that is done to the socket
-pub const TUNE: i32 = 6 // what bao_tune is to do to the socket
-const LEAVE: u8 = 100 // "d", with KILL: the socket goes on in another program
+const BINARY: i32 = 0
+const TEXT: i32 = 1
+const CLOSE: i32 = 2 // a WebSocket's: the code in two bytes, then the reason
+const PING: i32 = 3
+const END: i32 = 4 // nothing more is sent
+const KILL: i32 = 5 // the connection ends now; with data, after that is done to the socket
+const TUNE: i32 = 6 // what bao_tune is to do to the socket
+private const LEAVE: u8 = 100 // "d", with KILL: the socket goes on in another program
 
 // What JavaScript is told.
-pub const GOT_TEXT: i32 = 1
-pub const GOT_BINARY: i32 = 2
-pub const CLOSED: i32 = 3 // always the last: a code in two bytes and a reason
-pub const OPENED: i32 = 4
-pub const FAILED: i32 = 5 // why there is no connection
-pub const ACCEPTED: i32 = 6
-pub const ENDED: i32 = 7 // the other side sends nothing more
-pub const LEFT: i32 = 8 // the client of a request that has no answer yet
+const GOT_TEXT: i32 = 1
+const GOT_BINARY: i32 = 2
+const CLOSED: i32 = 3 // always the last: a code in two bytes and a reason
+const OPENED: i32 = 4
+const FAILED: i32 = 5 // why there is no connection
+const ACCEPTED: i32 = 6
+const ENDED: i32 = 7 // the other side sends nothing more
+const LEFT: i32 = 8 // the client of a request that has no answer yet
 
-pub type Tell = fn(i64, i32, List[u8]) -> ()
+type Tell = fn(i64, i32, List[u8]) -> ()
 /// Settles an operation.
-pub type Settle = fn(i64, Result[List[u8], String]) -> ()
+type Settle = fn(i64, Result[List[u8], String]) -> ()
 
 /// Gives a plain socket that is connected to the loop, with the greeting for JavaScript.
-pub type Hand = fn(i32, List[u8]) -> ()
+type Hand = fn(i32, List[u8]) -> ()
 
 /// The loop's end of a connection. `more` asks a socket for its next piece.
-pub type Line = { pieces: chan.Channel[Piece], more: chan.Channel[bool], shaking: sync.Lock[Shaking] }
+type Line = { pieces: chan.Channel[Piece], more: chan.Channel[bool], shaking: sync.Lock[Shaking] }
 /// The socket whose TLS handshake is going on, or -1; and whether JavaScript has given it up.
-pub type Shaking = { fd: i32, over: bool }
+type Shaking = { fd: i32, over: bool }
 
-pub fn line() -> Line { Line(chan.unbounded(), chan.unbounded(), sync.lock(Shaking(-1, false))) }
+fn line() -> Line { Line(chan.unbounded(), chan.unbounded(), sync.lock(Shaking(-1, false))) }
 
 /// Ends a handshake that is going on or still to come: nobody takes pieces then, `KILL` neither.
-pub fn stop_shaking(l: Line) uses net {
+fn stop_shaking(l: Line) uses net {
     l.shaking.modify(|inout h: Shaking| -> () {
         h.over = true
         if h.fd >= 0 { quietly(net.shutdown(h.fd, net.SHUT_BOTH)) }
@@ -71,7 +71,7 @@ pub fn stop_shaking(l: Line) uses net {
 }
 
 // Runs a handshake over `s` so that `stop_shaking` can end it.
-fn shake[T](l: Line, s: i32, run: fn() -> Result[T, ioerror.Error]) -> Result[T, ioerror.Error] {
+private fn shake[T](l: Line, s: i32, run: fn() -> Result[T, ioerror.Error]) -> Result[T, ioerror.Error] {
     let begins = l.shaking.modify(|inout h: Shaking| -> bool {
         if h.over { return false }
         h.fd = s
@@ -84,18 +84,18 @@ fn shake[T](l: Line, s: i32, run: fn() -> Result[T, ioerror.Error]) -> Result[T,
 }
 
 /// How often a connection that cannot be closed from outside looks whether it should end.
-const LOOK: i64 = 2000
+private const LOOK: i64 = 2000
 /// A WebSocket that is quiet this long gets a ping; one that does not answer three is gone.
-const QUIET: i64 = 30000
+private const QUIET: i64 = 30000
 
-fn code_and(code: i32, reason: List[u8]) -> List[u8] {
+private fn code_and(code: i32, reason: List[u8]) -> List[u8] {
     let mut out = List[((code >> 8) & 255) as u8, (code & 255) as u8]
     bytes.append(inout out, reason)
     out
 }
 
 // Writes pieces until the line closes, `write` fails or `END` came. Pieces after that fail.
-fn write_all(l: Line, settle: Settle, quiet: time.Duration, write: fn(Piece) -> Result[bool, ioerror.Error]) uses io, clock {
+private fn write_all(l: Line, settle: Settle, quiet: time.Duration, write: fn(Piece) -> Result[bool, ioerror.Error]) uses io, clock {
     let mut broken: Option[String] = None
     while true {
         match l.pieces.recv(time.after(quiet)) {
@@ -136,14 +136,14 @@ fn write_all(l: Line, settle: Settle, quiet: time.Duration, write: fn(Piece) -> 
 
 /// Told when the server drops a connection's function without having run it, as it does when
 /// the client is gone before the head of the answer is sent.
-type Guard = { ran: chan.Channel[bool], watch: Task[()] }
+private type Guard = { ran: chan.Channel[bool], watch: Task[()] }
 
 impl Drop for Guard {
     fn drop(inout self) { self.ran.close_in_drop() }
 }
 
 /// Takes no more pieces, and fails those that are waiting.
-pub fn give_up(l: Line, settle: Settle) uses io, clock {
+fn give_up(l: Line, settle: Settle) uses io, clock {
     l.pieces.close()
     while true {
         match l.pieces.try_recv() {
@@ -154,7 +154,7 @@ pub fn give_up(l: Line, settle: Settle) uses io, clock {
 }
 
 /// Makes the function for `http.Stream`, so that `id` always gets its `CLOSED`.
-fn guarded(id: i64, l: Line, tell: Tell, settle: Settle, run: fn(http.Duplex) -> ()) -> fn(http.Duplex) -> () uses io, clock, threads {
+private fn guarded(id: i64, l: Line, tell: Tell, settle: Settle, run: fn(http.Duplex) -> ()) -> fn(http.Duplex) -> () uses io, clock, threads {
     let ran: chan.Channel[bool] = chan.bounded(1)
     let guard = Guard(ran, spawn(|| -> () {
         match ran.recv(time.never()) {
@@ -171,7 +171,7 @@ fn guarded(id: i64, l: Line, tell: Tell, settle: Settle, run: fn(http.Duplex) ->
 }
 
 /// The body of a streamed answer: ends at `END`.
-pub fn answer(id: i64, l: Line, tell: Tell, settle: Settle) -> fn(http.Duplex) -> () uses io, clock, threads {
+fn answer(id: i64, l: Line, tell: Tell, settle: Settle) -> fn(http.Duplex) -> () uses io, clock, threads {
     guarded(id, l, tell, settle, |d: http.Duplex| -> () {
         let mut gone = false
         let mut cut = false
@@ -217,7 +217,7 @@ pub fn answer(id: i64, l: Line, tell: Tell, settle: Settle) -> fn(http.Duplex) -
 }
 
 /// `d`, whose reads end soon after `gone` is set.
-fn watched(d: http.Duplex, gone: sync.Lock[bool], look: i64) -> http.Duplex uses clock {
+private fn watched(d: http.Duplex, gone: sync.Lock[bool], look: i64) -> http.Duplex uses clock {
     http.Duplex(|max: usize, dl: time.Deadline| -> Result[List[u8], ioerror.Error] {
         while true {
             if gone.get() { return Err(ioerror.new(ioerror.BrokenPipe, "closed")) }
@@ -231,7 +231,7 @@ fn watched(d: http.Duplex, gone: sync.Lock[bool], look: i64) -> http.Duplex uses
 }
 
 /// Answers a WebSocket handshake. `protocol` is the subprotocol that JavaScript chose, if any.
-pub fn upgrade(id: i64, q: http.Request, headers: List[http.Header], protocol: List[u8], l: Line, tell: Tell, settle: Settle) -> http.Response uses io, clock, threads {
+fn upgrade(id: i64, q: http.Request, headers: List[http.Header], protocol: List[u8], l: Line, tell: Tell, settle: Settle) -> http.Response uses io, clock, threads {
     let mut opts = ws.options().limits(16777216, 134217728).idle_timeout(time.millis(QUIET * 3)).with_deflate()
     if protocol.len() > 0 { opts.protocols.push(protocol) }
     let gone = sync.lock(false)
@@ -247,7 +247,7 @@ pub fn upgrade(id: i64, q: http.Request, headers: List[http.Header], protocol: L
     r
 }
 
-fn serve_socket(id: i64, c: ws.Conn, l: Line, gone: sync.Lock[bool], tell: Tell, settle: Settle) uses io, clock, threads {
+private fn serve_socket(id: i64, c: ws.Conn, l: Line, gone: sync.Lock[bool], tell: Tell, settle: Settle) uses io, clock, threads {
     tell(id, OPENED, c.subprotocol())
     let writer = spawn(|| -> () {
         write_all(l, settle, time.millis(QUIET), |p: Piece| -> Result[bool, ioerror.Error] {
@@ -287,7 +287,7 @@ fn serve_socket(id: i64, c: ws.Conn, l: Line, gone: sync.Lock[bool], tell: Tell,
 
 /// Bytes both ways until both sides have ended. `read` answers no bytes at the end; `finish`
 /// tells the other side that nothing more comes, and `kill` makes a waiting `read` fail.
-fn carry(id: i64, hello: List[u8], l: Line, tell: Tell, settle: Settle, read: fn() -> Result[List[u8], ioerror.Error], write: fn(List[u8]) -> Result[(), ioerror.Error], finish: fn(), kill: fn(), tune: fn(List[u8])) uses io, clock, threads {
+private fn carry(id: i64, hello: List[u8], l: Line, tell: Tell, settle: Settle, read: fn() -> Result[List[u8], ioerror.Error], write: fn(List[u8]) -> Result[(), ioerror.Error], finish: fn(), kill: fn(), tune: fn(List[u8])) uses io, clock, threads {
     tell(id, OPENED, hello)
     let writer = spawn(|| -> () {
         write_all(l, settle, time.seconds(3600), |p: Piece| -> Result[bool, ioerror.Error] {
@@ -340,14 +340,14 @@ fn carry(id: i64, hello: List[u8], l: Line, tell: Tell, settle: Settle, read: fn
     tell(id, CLOSED, last)
 }
 
-fn quietly(r: Result[bool, ioerror.Error]) {}
+private fn quietly(r: Result[bool, ioerror.Error]) {}
 
 /// The address of our end.
-pub fn near(s: i32) -> List[u8] uses net { named(net.local_addr(s)) }
+fn near(s: i32) -> List[u8] uses net { named(net.local_addr(s)) }
 
 // An address as text. A socket without a file has zero bytes in its name, which end a piece of what
 // JavaScript is told.
-pub fn shown(at: net.Addr) -> List[u8] {
+fn shown(at: net.Addr) -> List[u8] {
     let mut text = net.text(at)
     for i in 0..text.len() {
         if text[i] == 0 { text[i] = 1 }
@@ -356,7 +356,7 @@ pub fn shown(at: net.Addr) -> List[u8] {
 }
 
 // The address as text, or nothing.
-fn named(a: Result[net.Addr, ioerror.Error]) -> List[u8] {
+private fn named(a: Result[net.Addr, ioerror.Error]) -> List[u8] {
     match a {
         Ok(at) => shown(at)
         Err(_) => List.new()
@@ -366,7 +366,7 @@ fn named(a: Result[net.Addr, ioerror.Error]) -> List[u8] {
 // What JavaScript is told of a connection that opens: the protocol agreed on (ALPN), `note`, and
 // the addresses of both ends and the number of a plain socket, each after its length in one byte; then the certificates of the other end, its own first: for
 // each its length in four bytes and its DER.
-fn greeting(t: transport.Transport, note: List[u8]) -> List[u8] uses net {
+private fn greeting(t: transport.Transport, note: List[u8]) -> List[u8] uses net {
     let mut out: List[u8] = List.new()
     let number = if t.is_secure() { List.new() } else { bytes.from_i64(t.fd as i64) }
     for text in List[t.alpn(), note, named(net.local_addr(t.fd)), named(net.peer_addr(t.fd)), number] {
@@ -386,7 +386,7 @@ fn greeting(t: transport.Transport, note: List[u8]) -> List[u8] uses net {
 
 /// A plain or TLS socket that is open already. `note`: on a server the name that the client asked
 /// for, on a client what is wrong with a certificate that was accepted all the same.
-pub fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
+fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
     // Nothing is read once the socket is shut down: Linux then would not tell the other side that
     // what it still sends goes nowhere, and it would wait for room for ever.
     let gone = sync.lock(false)
@@ -433,7 +433,7 @@ pub fn socket(id: i64, t: transport.Transport, note: List[u8], l: Line, tell: Te
 }
 
 /// One end of a pipe, to a child process for example, which does not block already (`queueOnly` in host/global.cpp). `way`: 0 to read, 1 to write, 2 for a socket.
-pub fn pipe(id: i64, f: i32, way: i32, l: Line, tell: Tell, settle: Settle) uses net, io, clock, threads {
+fn pipe(id: i64, f: i32, way: i32, l: Line, tell: Tell, settle: Settle) uses net, io, clock, threads {
     let gone = sync.lock(false)
     let open = sync.lock(true)
     let close = || -> () {
@@ -470,19 +470,19 @@ pub fn pipe(id: i64, f: i32, way: i32, l: Line, tell: Tell, settle: Settle) uses
     close()
 }
 
-fn text_of(e: alert.Error) -> String {
+private fn text_of(e: alert.Error) -> String {
     let mut s = String.from("")
     e.show(inout s)
     s
 }
 
 /// The server's side of a TLS handshake.
-pub type Acceptor = fn(i32) -> Result[(transport.Transport, List[u8]), ioerror.Error]
+type Acceptor = fn(i32) -> Result[(transport.Transport, List[u8]), ioerror.Error]
 
 /// `how`, each part ended by a NUL: the certificates and the key; whom clients' certificates must
 /// come from; "require" or "request" if clients are asked for one; and the protocols on offer
 /// (ALPN) with a byte 1 between them.
-pub fn acceptor(how: List[u8]) -> Result[Acceptor, ioerror.Error] uses io, clock {
+fn acceptor(how: List[u8]) -> Result[Acceptor, ioerror.Error] uses io, clock {
     let parts = bytes.split(how, 0)
     if parts.len() < 5 { return Err(ioerror.invalid_input(String.from("tls: the options are not valid"))) }
     let mut cfg = config.server_config(config.identity_from_pem(parts[0], parts[1]).map_err(ioerror.invalid_input)?)
@@ -504,7 +504,7 @@ pub fn acceptor(how: List[u8]) -> Result[Acceptor, ioerror.Error] uses io, clock
 }
 
 /// A socket that a listener accepted; with `tls`, after the handshake.
-pub fn accepted(id: i64, s: i32, tls: Option[Acceptor], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
+fn accepted(id: i64, s: i32, tls: Option[Acceptor], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
     match tls {
         None => { socket(id, transport.plain(s), List.new(), l, tell, settle) }
         Some(accept) => {
@@ -516,20 +516,20 @@ pub fn accepted(id: i64, s: i32, tls: Option[Acceptor], l: Line, tell: Tell, set
     }
 }
 
-fn refuse(id: i64, s: i32, why: String, l: Line, tell: Tell, settle: Settle) uses io, clock {
+private fn refuse(id: i64, s: i32, why: String, l: Line, tell: Tell, settle: Settle) uses io, clock {
     give_up(l, settle)
     quietly(fd.close(s))
     tell(id, FAILED, why.bytes())
 }
 
 /// A connection that came from another program.
-pub fn taken(id: i64, s: i32, l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
+fn taken(id: i64, s: i32, l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
     quietly(fd.set_nonblocking(s, true))
     socket(id, transport.plain(s), List.new(), l, tell, settle)
 }
 
 /// The server's side of TLS on a socket that is open already; `how` is as for `acceptor`.
-pub fn secured(id: i64, s: i32, how: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
+fn secured(id: i64, s: i32, how: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
     quietly(fd.set_nonblocking(s, true))
     match acceptor(how) {
         Ok(a) => { accepted(id, s, Some(a), l, tell, settle) }
@@ -537,12 +537,12 @@ pub fn secured(id: i64, s: i32, how: List[u8], l: Line, tell: Tell, settle: Sett
     }
 }
 
-pub fn tls_for(options: List[List[u8]]) -> Result[secure.ClientTls, ioerror.Error] uses fs {
+fn tls_for(options: List[List[u8]]) -> Result[secure.ClientTls, ioerror.Error] uses fs {
     if options.len() > 0 && bytes.starts_with(options[0], "unnamed".bytes()) { return Err(ioerror.invalid_input(String.from("tls: the options are not valid"))) }
     client_tls(options)
 }
 
-fn client_tls(options: List[List[u8]]) -> Result[secure.ClientTls, ioerror.Error] uses fs {
+private fn client_tls(options: List[List[u8]]) -> Result[secure.ClientTls, ioerror.Error] uses fs {
     // The first, unless it is empty, has four parts with a byte 1 between them: "insecure",
     // "unnamed" (only for `reach`, whose caller verifies the chain itself; both words, when the caller
     // checks the name and only wants to know what is wrong) or nothing, certificates in PEM to trust instead of the system's, and the program's own
@@ -565,7 +565,7 @@ fn client_tls(options: List[List[u8]]) -> Result[secure.ClientTls, ioerror.Error
 /// of a socket that is open already), whether to speak TLS ("1"), the name to verify, what
 /// `tls_for` takes, the protocols to offer with a byte 1 between them, and an address and a port of
 /// this machine to connect from, or nothing, with a byte 1 between them; each ended by a NUL.
-pub fn connect(id: i64, port: i32, to: List[u8], hand: Option[Hand], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, fs, clock, threads {
+fn connect(id: i64, port: i32, to: List[u8], hand: Option[Hand], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, fs, clock, threads {
     let parts = bytes.split(to, 0)
     match open(parts, port, l) {
         Ok((t, note)) => {
@@ -588,7 +588,7 @@ pub fn connect(id: i64, port: i32, to: List[u8], hand: Option[Hand], l: Line, te
 }
 
 // The number of the socket, if that is what `host` stands for.
-fn given(host: List[u8]) -> Option[i32] {
+private fn given(host: List[u8]) -> Option[i32] {
     if host.len() < 2 || host[0] != 1 { return None }
     match bytes.parse_u64(bytes.slice(host, 1, host.len())) {
         Some(n) => Some(n as i32)
@@ -597,7 +597,7 @@ fn given(host: List[u8]) -> Option[i32] {
 }
 
 // What is wrong with the certificates of the other end, for a program that connects anyway.
-fn doubts(t: transport.Transport, parts: List[List[u8]]) -> List[u8] uses fs, clock {
+private fn doubts(t: transport.Transport, parts: List[List[u8]]) -> List[u8] uses fs, clock {
     if t.sec.is_none() { return List.new() }
     let unnamed = bytes.starts_with(parts[3], "unnamed".bytes())
     if !unnamed && !bytes.starts_with(parts[3], "insecure".bytes()) { return List.new() }
@@ -623,7 +623,7 @@ fn doubts(t: transport.Transport, parts: List[List[u8]]) -> List[u8] uses fs, cl
     }
 }
 
-fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.Transport, List[u8]), ioerror.Error] uses net, io, fs, clock {
+private fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.Transport, List[u8]), ioerror.Error] uses net, io, fs, clock {
     let t = reach(parts, port, l)?
     let note = doubts(t, parts)
     // A program with a check of its own for the name leaves the rest to us: nothing may reach it,
@@ -637,7 +637,7 @@ fn open(parts: List[List[u8]], port: i32, l: Line) -> Result[(transport.Transpor
 
 /// The address of a Unix socket if the name is one: a path, which starts with a slash or a dot, or for one without a file the byte 1
 /// and its name.
-pub fn unix(name: List[u8]) -> Option[net.Addr] {
+fn unix(name: List[u8]) -> Option[net.Addr] {
     if name.len() == 0 { return None }
     if name[0] == 47 || name[0] == 46 { return Some(net.unix(name)) }
     if name[0] != 1 { return None }
@@ -646,7 +646,7 @@ pub fn unix(name: List[u8]) -> Option[net.Addr] {
     Some(net.unix(hidden))
 }
 
-fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transport, ioerror.Error] uses net, io, fs, clock {
+private fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transport, ioerror.Error] uses net, io, fs, clock {
     let dl = time.after(time.seconds(120))
     if let Some(path) = unix(parts[0]) { return Ok(client.connect(path, dl)?.transport()) }
     let mut connector: Option[transport.Connector] = None
@@ -687,7 +687,7 @@ fn reach(parts: List[List[u8]], port: i32, l: Line) -> Result[transport.Transpor
 }
 
 // Connects to an address, from one of this machine.
-fn connect_from(from: List[List[u8]], host: List[u8], port: i32, dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
+private fn connect_from(from: List[List[u8]], host: List[u8], port: i32, dl: time.Deadline) -> Result[i32, ioerror.Error] uses net, io, clock {
     let to = net.parse(host, port)?
     let at = match bytes.parse_u64(from[1]) {
         Some(n) => n as i32
@@ -708,7 +708,7 @@ fn connect_from(from: List[List[u8]], host: List[u8], port: i32, dl: time.Deadli
     }
 }
 
-fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
+private fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Result[bool, ioerror.Error] uses net, io, clock {
     let bound = net.bind(s, near)?
     if net.connect(s, to)? { return Ok(true) }
     if !fd.wait_ready(s, fd.READY_WRITE, dl)? { return Err(ioerror.new(ioerror.TimedOut, "Connection timed out")) }
@@ -716,7 +716,7 @@ fn connect_bound(s: i32, near: net.Addr, to: net.Addr, dl: time.Deadline) -> Res
 }
 
 /// Accepts connections until `stop`, and those that wait then unless they are `left` to another program; `accepted` gets each socket and who is at the other end.
-pub fn accept(socket: i32, stop: task.CancellationToken, left: task.CancellationToken, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock, ffi {
+fn accept(socket: i32, stop: task.CancellationToken, left: task.CancellationToken, accepted: fn(i32, List[u8]) -> ()) uses net, io, clock, ffi {
     while true {
         match stop.wait_fd(socket, 1, time.never()) {
             Ok(_) => {}
@@ -754,7 +754,7 @@ pub fn accept(socket: i32, stop: task.CancellationToken, left: task.Cancellation
 
 /// The client's end of a WebSocket: `to` has whom to trust (as for `greet.connector`), the URL and the subprotocols, each
 /// ended by a NUL.
-pub fn dial(id: i64, to: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
+fn dial(id: i64, to: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi, net, io, clock, threads {
     let mut protocols = bytes.split(to, 0)
     let trust = protocols.remove(0)
     let url = protocols.remove(0)
@@ -768,16 +768,16 @@ pub fn dial(id: i64, to: List[u8], l: Line, tell: Tell, settle: Settle) uses ffi
     }
 }
 
-fn reach_socket(trust: List[u8], url: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[ws.Client, ioerror.Error] uses ffi, net, io, clock {
+private fn reach_socket(trust: List[u8], url: List[u8], protocols: List[List[u8]], dl: time.Deadline) -> Result[ws.Client, ioerror.Error] uses ffi, net, io, clock {
     let u = secure.parse_url(url).map_err(ioerror.invalid_input)?
     let mut connector: Option[transport.Connector] = None
     if u.secure { connector = Some(greet.connector(trust, u.host, List["http/1.1".bytes()])) }
     ws.dial_conn(client.connect_bytes(u.host, u.port, http.limits(), connector, dl)?, u.target, protocols, dl)
 }
 
-const PONG: i32 = 100 // a piece of our own, so that the writer is the only one that writes
+private const PONG: i32 = 100 // a piece of our own, so that the writer is the only one that writes
 
-fn serve_client(id: i64, conn: ws.Client, l: Line, tell: Tell, settle: Settle) uses net, io, clock, threads {
+private fn serve_client(id: i64, conn: ws.Client, l: Line, tell: Tell, settle: Settle) uses net, io, clock, threads {
     let mut c = conn.copy()
     tell(id, OPENED, c.protocol)
     let out = c.copy()
