@@ -123,10 +123,32 @@ fn library(file: List[u8], release: bool) -> Result[Library, List[u8]] uses io, 
             if !fs.exists(header) { return Err(say(List[good, b(": "), text_of(e)])) }
         }
     }
-    match fs.read(header) {
-        Ok(text) => Ok(Library(made, described(text)?))
-        Err(e) => Err(text_of(e))
+    let l = match fs.read(header) {
+        Ok(text) => Library(made, described(text)?)
+        Err(e) => { return Err(text_of(e)) }
     }
+    // An editor that was set up hears of it.
+    for above in packages.parents(file) {
+        let types = path.join(above, b(EDITOR))
+        if fs.is_dir(types) {
+            let told = declare(file, above, types, declared(l))
+            break
+        }
+    }
+    Ok(l)
+}
+
+/// Where `bao check --editor` puts the types of a project's files, for editors.
+const EDITOR: str = ".bao/eider"
+
+/// Writes the types of `file`, which is somewhere in `root`, at the same place in `types`: `adder.d.ei.ts` for `adder.ei`. Answers where.
+fn declare(file: List[u8], root: List[u8], types: List[u8], text: List[u8]) -> Result[List[u8], ioerror.Error] uses fs {
+    let at = say(List[types, bytes.slice(file, root.len(), file.len() - 3), b(".d.ei.ts")])
+    if !bytes.eq(fs.read(at).unwrap_or(List.new()), text) {
+        fs.mkdir_all(fs.dirname(at))?
+        fs.write(at, text)?
+    }
+    Ok(at)
 }
 
 private fn build(file: List[u8], new: List[u8], release: bool) -> Result[(), List[u8]] uses io, fs, net {

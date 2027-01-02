@@ -69,6 +69,7 @@ $ bao --env-file prod.env main.ts   # instead of .env, .env.<NODE_ENV> and .env.
 $ bao run build         # a script of package.json, or a package's command
 $ bao test              # *.test.ts and similar files
 $ bao check             # mistakes in types
+$ bao check --editor    # your editor knows the types of bao, too
 $ bao permissions main.ts   # what the program reads, writes and reaches, as a list to hold it to
 ```
 

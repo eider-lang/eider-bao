@@ -76,7 +76,7 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   ```
 
   bao compiles the file the first time and again when it, or another Eider file of its package, changes. That needs Eider 0.13 or newer on your machine.
-  `bao check` knows the types. An exported function can take and return numbers, `bool`, `String` and `List[u8]` (a `Uint8Array`);
+  `bao check` knows the types, and your editor does after `bao check --editor`. An exported function can take and return numbers, `bool`, `String` and `List[u8]` (a `Uint8Array`);
   64-bit integers come back as `bigint`. Anything that does not fit is an error before the call, but a failure inside Eider, such as
   a division by zero, ends the program. `bao build` puts the compiled library beside its output, also with `--compile`: give it along. Whoever
   runs that does not need Eider. Under `--permission` a program needs `--allow-ffi`.
@@ -151,8 +151,12 @@ What bao does, part by part, with what is missing. Installing it is in the [READ
   `vm` modules.
 - **Types.** `bao check` finds mistakes in types with TypeScript's own checker: in the project that the nearest `tsconfig.json` describes, with its `references`, or in all TypeScript below the
   folder if there is none. `bao check main.ts` checks some files, `bao check <folder>` one project, `--watch` goes on. It uses the `typescript` of the project. Without one it fetches TypeScript 7
-  and the types of Node to `~/.bao/check` the first time (38 MB, and it tests their checksums). The types of Node, `Bao` and `bao:test` are known without being in `tsconfig.json`; an editor does not
-  know those of bao yet. It ends with 1 if there are mistakes, and writes nothing in the project. A script of yours called `check` is `bao run check`.
+  and the types of Node to `~/.bao/check` the first time (38 MB, and it tests their checksums). The types of Node, `Bao` and `bao:test` are known without being in `tsconfig.json`.
+  It ends with 1 if there are mistakes, and writes nothing in the project. A script of yours called `check` is `bao run check`.
+- **Editors.** `bao check --editor`, once in a project, lets your editor know the types of Node, `Bao` and `bao:test`, and of the Eider files you import. It puts
+  them into the folder `.bao`, which git ignores. If the project has no `tsconfig.json`, it writes one. If it has one, it says which line to add:
+  `"extends": "./.bao/tsconfig.json"`. When an Eider file changes, its types follow the next time you run the program or `bao check`. Run the command again
+  after you add types that hold everywhere without an import, such as `@types/jest`. Other people who get your project run `bao check` once, and it makes the folder for them.
 - **Permissions.** With `--permission` a program may only read its own file, and use what is allowed: `--allow-fs-read=<path>` and
   `--allow-fs-write=<path>` (once for each path; a folder with all in it, or `*`), `--allow-net`, `--allow-child-process` and
   `--allow-worker`. All else throws `ERR_ACCESS_DENIED`, in Node's functions and bao's. `process.permission.has()` asks,

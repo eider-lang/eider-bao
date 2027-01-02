@@ -472,6 +472,8 @@ private fn extended(d: json.Doc, file: List[u8]) -> List[List[u8]] uses fs {
     for one in names {
         if starts(one, ".") || starts(one, "/") {
             let p = if starts(one, "/") { one } else { path.normalize(path.join(path.parent(file).unwrap(), one)) }
+            // What `bao check --editor` wrote is for editors, and not in other people's copies of the project.
+            if bytes.ends_with(p, sys.lit("/.bao/tsconfig.json")) && !is_file(p) { continue }
             out.push(if is_file(p) { p } else { bytes.concat(p, sys.lit(".json")) })
         } else {
             // A shared configuration package that is not installed must not stop the program.

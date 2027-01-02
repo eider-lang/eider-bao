@@ -143,7 +143,7 @@ Commands
   add [-d] <package>...   Adds packages and installs them; -d: for development only, -E: this version only
   remove <package>...     Removes packages
   update [<package>...]   Installs the newest versions that package.json allows; --latest: the newest of all
-  check [<file>...]       Looks for mistakes in types, with TypeScript's own checker
+  check [<file>...]       Looks for mistakes in types, with TypeScript's own checker; --editor: editors know the types of bao
   permissions <file>      Runs a program and says which permissions it needs; --write: puts them in package.json
   upgrade [<version>]     Replaces this bao with its newest release, or with that version
 

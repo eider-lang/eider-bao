@@ -38,7 +38,18 @@ check() { local name=$1 wanted=$2 got; shift 2; got=$("$@" 2>&1); [[ $got == *"$
 wanted=$(cat expected)
 check 'import of Eider' "$wanted" "$bao" main.ts
 check 'require of Eider' 5 "$bao" -p "require('./all.ei').add(2, 3)"
-[ -n "${BAO_NO_CHECK:-}" ] || check 'bao check with Eider' 'No mistakes' "$bao" check main.ts
+if [ -z "${BAO_NO_CHECK:-}" ]; then
+  check 'bao check with Eider' 'No mistakes' "$bao" check main.ts
+  # An editor has nothing but TypeScript and what is in the folder.
+  check 'bao check --editor' 'Editors know' "$bao" check --editor
+  echo 'Bao.serve({ port: 0, fetch: () => new Response() }).port satisfies string' > wrong.ts
+  tsc=$(ls -d "${BAO_CACHE:-$HOME/.bao}"/check/*/node_modules/typescript/bin/tsc | tail -1)
+  got=$("$bao" "$tsc" -p . 2>&1); [[ $got == *wrong.ts* && $got != *main.ts* ]] || { failed=1; echo "FAIL types for editors: $got" | head -12; }
+  rm wrong.ts; rm -r .bao
+  check 'without the files for editors' "$wanted" "$bao" main.ts
+  check 'bao check makes them' 'No mistakes' "$bao" check
+  [ -f .bao/eider/all.d.ei.ts ] || { failed=1; echo 'FAIL no types for editors'; }
+fi
 "$bao" build main.ts --compile --outfile "$tmp/alone/app" > log 2>&1 || { failed=1; cat log; }
 check 'an executable with Eider' "$wanted" "$tmp/alone/app"
 check 'Eider without permission' '--allow-ffi' "$bao" --permission '--allow-fs-read=*' main.ts

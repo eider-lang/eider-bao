@@ -19,7 +19,7 @@ import bao_core.system
 
 /// bao.d.ts, and the package.json and bao.lock of what is fetched
 private const TYPES: List[u8] = comptime embed_dir("types")
-private const USAGE: str = "usage: bao check [--watch] [<file|folder|tsconfig.json>...]\n\nLooks for mistakes in types, with TypeScript's own checker. Without names it checks the project that\nthe nearest tsconfig.json describes, or all TypeScript here if there is none. It uses the `typescript`\nof the project, or fetches one the first time. Nothing is written in the project."
+private const USAGE: str = "usage: bao check [--watch] [<file|folder|tsconfig.json>...]\n       bao check --editor [<folder|tsconfig.json>]\n\nLooks for mistakes in types, with TypeScript's own checker. Without names it checks the project that\nthe nearest tsconfig.json describes, or all TypeScript here if there is none. It uses the `typescript`\nof the project, or fetches one the first time. Nothing is written in the project.\n\n  --watch     Checks again when a file changes\n  --editor    Sets up the project for editors, which then know the types of bao, Node and files of Eider. Writes them to\n              .bao, which git ignores, and a tsconfig.json if there is none"
 
 private fn b(s: str) -> List[u8] { s.bytes() }
 private fn say(parts: List[List[u8]]) -> List[u8] { manifest.say(parts) }
@@ -60,7 +60,10 @@ private fn eider_in(dir: List[u8], inout out: List[List[u8]]) uses fs {
 private fn eider_types(root: List[u8]) -> Option[List[u8]] uses io, fs, net {
     let mut all: List[List[u8]] = List.new()
     eider_in(root, inout all)
-    let mut dir: Option[List[u8]] = None
+    let editor = path.join(root, b(native.EDITOR))
+    let set_up = fs.is_dir(editor)
+    let mut dir = if set_up { Some(editor) } else { None }
+    let mut made: List[List[u8]] = List.new()
     for file in all {
         // Those that export nothing for others are parts of the ones that do.
         if bytes.find(fs.read(file).unwrap_or(List.new()), b("export fn"), 0).is_none() { continue }
@@ -69,15 +72,28 @@ private fn eider_types(root: List[u8]) -> Option[List[u8]] uses io, fs, net {
         dir = Some(to)
         match native.types_of(file) {
             Ok(text) => {
-                let rest = bytes.slice(file, root.len(), file.len() - 3)
-                let at = say(List[to, rest, b(".d.ei.ts")])
-                let made = must(fs.mkdir_all(fs.dirname(at)))
-                let written = must(fs.write(at, text))
+                made.push(must(native.declare(file, root, to, text)))
             }
             Err(why) => { fail(List[file, b(": "), why]) }
         }
     }
+    if set_up { forget(editor, made) }
     dir
+}
+
+/// Removes what describes files that are gone.
+private fn forget(dir: List[u8], made: List[List[u8]]) uses fs {
+    for entry in fs.list_kinds(dir).unwrap_or(List.new()) {
+        let at = path.join(dir, entry.name)
+        match entry.kind {
+            fs.Dir => { forget(at, made) }
+            _ => { if !has(made, at) { let gone = fs.remove(at) } }
+        }
+    }
+}
+private fn has(list: List[List[u8]], one: List[u8]) -> bool {
+    for x in list { if bytes.eq(x, one) { return true } }
+    false
 }
 
 /// What is in one of the folders above `file`.
@@ -189,8 +205,8 @@ private fn project(tsc: List[u8], file: List[u8]) -> Option[Project] uses io, fs
     Some(p)
 }
 
-/// The options that give a program of this folder the types of Node and bao besides its own.
-private fn with_types(file: List[u8], p: Option[Project], old: bool) -> List[List[u8]] uses io, fs, net, ffi {
+/// Where a program of this folder finds types, and the names of those it has: those of Node and bao besides its own.
+private fn with_types(file: List[u8], p: Option[Project], old: bool) -> (List[List[u8]], List[List[u8]]) uses io, fs, net, ffi {
     let mut roots = match p {
         Some(known) => known.roots.copy()
         None => List.new()
@@ -215,7 +231,8 @@ private fn with_types(file: List[u8], p: Option[Project], old: bool) -> List[Lis
         }
     }
     if !node { roots.push(path.join(fetched(), b("node_modules/@types"))) }
-    roots.push(own_types())
+    let own = own_types()
+    if !has(roots, own) { roots.push(own) }
     let mut all: List[List[u8]] = List.new()
     for name in names {
         // By its place, since the program may be described by a file that is elsewhere.
@@ -235,17 +252,100 @@ private fn with_types(file: List[u8], p: Option[Project], old: bool) -> List[Lis
         }
         all.push(at)
     }
-    for name in ["node", "bao"] { all.push(b(name)) }
-    List[b("--noEmit"), b("--typeRoots"), bytes.join(roots, b(",")), b("--types"), bytes.join(all, b(","))]
+    for name in ["node", "bao"] { if !has(all, b(name)) { all.push(b(name)) } }
+    (roots, all)
+}
+
+/// What editors read, which the project's tsconfig.json has to extend.
+private const SET_UP: str = ".bao/tsconfig.json"
+
+/// Writes that file for a project, and the types of its files of Eider beside it.
+private fn set_up(root: List[u8], config: Option[List[u8]], tsc: List[u8]) uses io, fs, net, ffi {
+    let at = path.join(root, b(SET_UP))
+    let types = path.join(root, b(native.EDITOR))
+    let a = must(fs.mkdir_all(types))
+    let c = must(fs.write(path.join(root, b(".bao/.gitignore")), b("*\n")))
+    // First nothing, to see what the project says by itself.
+    let e = must(fs.write(at, b("{{}}\n")))
+    let p = match config {
+        Some(file) => project(tsc, file)
+        None => None
+    }
+    let (roots, names) = with_types(path.join(root, b("tsconfig.json")), p, true)
+    let mut dirs = match p {
+        Some(known) => known.dirs.copy()
+        None => List.new()
+    }
+    if !has(dirs, root) { dirs.push(root) }
+    dirs.push(types)
+    let mut d = json.new_doc()
+    let mut keys: List[List[u8]] = List.new()
+    let mut values: List[u32] = List.new()
+    if config.is_none() { defaults(inout d, inout keys, inout values) }
+    keys.push(b("typeRoots"))
+    values.push(manifest.put_strings(inout d, roots))
+    keys.push(b("types"))
+    values.push(manifest.put_strings(inout d, names))
+    further(inout d, inout keys, inout values, dirs)
+    let options = json.new_object(inout d, keys, values)
+    let top = json.new_object(inout d, List[b("compilerOptions")], List[options])
+    let g = must(fs.write(at, bytes.concat(json.write(d, top), b("\n"))))
+    let described = eider_types(root)
+}
+
+/// `bao check --editor`
+private fn editor(root: List[u8], config: Option[List[u8]], tsc: List[u8]) uses io, fs, net, ffi {
+    set_up(root, config, tsc)
+    let own = path.join(root, b("tsconfig.json"))
+    if config.is_none() {
+        let written = must(fs.write(own, b("{{ \"extends\": \"./.bao/tsconfig.json\" }}\n")))
+        print("Editors know the types of this project now. Its settings are in the new tsconfig.json")
+        return
+    }
+    let file = config.unwrap_or(own)
+    if let Some(p) = project(tsc, file) {
+        let knows = p.types.unwrap_or(List.new())
+        if has(p.roots, own_types()) && has(knows, b("bao")) && has(p.dirs, path.join(root, b(native.EDITOR))) {
+            print("Editors know the types of this project now")
+            return
+        }
+    }
+    let name = path.file_name(file).unwrap_or(file)
+    if bytes.find(fs.read(file).unwrap_or(List.new()), b(SET_UP), 0).is_some() {
+        stdio.errln(say(List[b("error: "), name, b(" has `types`, `typeRoots` or `rootDirs` of its own, or extends another file after ./.bao/tsconfig.json, and so\neditors do not see those of bao. They are in .bao/tsconfig.json with your own: take them out of "), name]))
+    } else {
+        stdio.errln(say(List[b("The types are in .bao. For editors to know them, add this to "), name, b(":\n\n  \"extends\": \"./.bao/tsconfig.json\",\n\nIf it extends another file already, name both: [\"./other.json\", \"./.bao/tsconfig.json\"]")]))
+    }
+    env.exit(1)
+}
+
+// How bao runs TypeScript.
+private fn defaults(inout d: json.Doc, inout keys: List[List[u8]], inout values: List[u32]) {
+    let on = json.new_bool(inout d, true)
+    for name in ["strict", "allowImportingTsExtensions", "resolveJsonModule", "skipLibCheck", "noEmit"] {
+        keys.push(b(name))
+        values.push(on)
+    }
+    for (name, value) in [("target", "esnext"), ("module", "preserve"), ("moduleResolution", "bundler"), ("jsx", "react-jsx")] {
+        keys.push(b(name))
+        values.push(json.new_string(inout d, b(value)))
+    }
+    keys.push(b("lib"))
+    values.push(manifest.put_strings(inout d, List[b("esnext"), b("dom"), b("dom.iterable")]))
+}
+
+// `dirs` are folders that stand for one another.
+private fn further(inout d: json.Doc, inout keys: List[List[u8]], inout values: List[u32], dirs: List[List[u8]]) {
+    keys.push(b("allowArbitraryExtensions"))
+    values.push(json.new_bool(inout d, true))
+    keys.push(b("rootDirs"))
+    values.push(manifest.put_strings(inout d, dirs))
 }
 
 /// A file that describes a program of these files, as the project does or else as bao runs it.
 /// `dirs` are folders that stand for one another.
 private fn described(list: List[List[u8]], base: Option[List[u8]], dirs: List[List[u8]]) -> List[u8] uses io, fs {
     let mut d = json.new_doc()
-    if base.is_none() {
-        d = json.parse(b(r#"{"compilerOptions":{"strict":true,"target":"esnext","lib":["esnext","dom","dom.iterable"],"module":"preserve","moduleResolution":"bundler","allowImportingTsExtensions":true,"jsx":"react-jsx","resolveJsonModule":true,"skipLibCheck":true,"noEmit":true}}"#)).unwrap_or(d)
-    }
     let mut keys: List[List[u8]] = List.new()
     let mut values: List[u32] = List.new()
     let mut options: List[List[u8]] = List.new()
@@ -261,18 +361,8 @@ private fn described(list: List[List[u8]], base: Option[List[u8]], dirs: List[Li
             options.push(b(name))
             settings.push(no)
         }
-    } else if let Some(all) = json.field(d, d.root, "compilerOptions") {
-        for i in 0..json.len(d, all) {
-            options.push(json.as_str(d, json.key_at(d, all, i).unwrap()).unwrap())
-            settings.push(json.val_at(d, all, i).unwrap())
-        }
-    }
-    if dirs.len() > 0 {
-        options.push(b("allowArbitraryExtensions"))
-        settings.push(json.new_bool(inout d, true))
-        options.push(b("rootDirs"))
-        settings.push(manifest.put_strings(inout d, dirs))
-    }
+    } else { defaults(inout d, inout options, inout settings) }
+    if dirs.len() > 0 { further(inout d, inout options, inout settings, dirs) }
     keys.push(b("compilerOptions"))
     values.push(json.new_object(inout d, options, settings))
     keys.push(b("files"))
@@ -286,13 +376,14 @@ private fn described(list: List[List[u8]], base: Option[List[u8]], dirs: List[Li
 fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
     let here = must(fs.cwd())
     let mut watch = false
+    let mut edits = false
     let mut names: List[List[u8]] = List.new()
     for a in arguments {
         if bytes.eq(a, b("-h")) || bytes.eq(a, b("--help")) {
             print(USAGE)
             env.exit(0)
         }
-        if bytes.eq(a, b("--watch")) { watch = true } else if a[0] == 45 {
+        if bytes.eq(a, b("--watch")) { watch = true } else if bytes.eq(a, b("--editor")) { edits = true } else if a[0] == 45 {
             stdio.errln(say(List[b("error: unknown option "), a, b("\n\n"), b(USAGE)]))
             env.exit(9)
         } else { names.push(absolute(fs.from_native(a), here)) }
@@ -310,7 +401,9 @@ fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
         let from = if names.len() == 0 { here } else { names[0] }
         config = above(if fs.is_dir(from) { path.join(from, b("_")) } else { from }, "tsconfig.json")
         if let Some(file) = config { whole = whole || (names.len() == 1 && bytes.eq(fs.dirname(file), names[0])) }
-        if !whole || config.is_none() {
+        if edits {
+            if names.len() > 1 || !fs.is_dir(from) { fail(List[b("--editor is for a folder or a tsconfig.json")]) }
+        } else if !whole || config.is_none() {
             if names.len() == 0 { names.push(here) }
             for name in names { if fs.is_dir(name) { code_in(name, inout list) } else { list.push(name) } }
             if list.len() == 0 { fail(List[b("there is no TypeScript in "), from]) }
@@ -319,7 +412,7 @@ fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
     }
     let start = match config {
         Some(file) => file
-        None => list[0]
+        None => if edits { path.join(if names.len() == 0 { here } else { names[0] }, b("_")) } else { list[0] }
     }
     let tsc = match above(start, "node_modules/typescript/bin/tsc") {
         Some(own) => own
@@ -331,6 +424,13 @@ fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
         old = bytes.parse_u64(bytes.slice(version, 0, bytes.find_byte(version, 46, 0).unwrap_or(0))).unwrap_or(7) < 6
     }
 
+    if edits {
+        let mut root = fs.dirname(start)
+        if config.is_none() { if let Some(about) = above(start, "package.json") { root = fs.dirname(about) } }
+        editor(root, config, tsc)
+        env.exit(0)
+    }
+
     let mut left = List[start]
     let mut seen: List[List[u8]] = List.new()
     let mut worst = 0
@@ -340,6 +440,11 @@ fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
         for one in seen { again = again || bytes.eq(one, file) }
         if again { continue }
         seen.push(file)
+        // Somebody else's copy of the project, or a newer bao, has to make what it extends.
+        if config.is_some() && bytes.find(fs.read(file).unwrap_or(List.new()), b(SET_UP), 0).is_some() {
+            let mine = fs.read(path.join(fs.dirname(file), b(SET_UP))).unwrap_or(List.new())
+            if bytes.find(mine, own_types(), 0).is_none() { set_up(fs.dirname(file), Some(file), tsc) }
+        }
         let known = if config.is_some() { project(tsc, file) } else { None }
         let mut all = List[tsc]
         if let Some(p) = known {
@@ -355,13 +460,17 @@ fn command(arguments: List[List[u8]]) uses io, fs, net, ffi {
                 Some(p) => p.dirs.copy()
                 None => List.new()
             }
-            dirs.push(root)
-            dirs.push(types)
+            // With what editors have, the project knows them already.
+            if has(dirs, types) { dirs = List.new() } else {
+                dirs.push(root)
+                dirs.push(types)
+            }
         }
         let made = if !whole { Some(described(list, config, dirs)) } else if dirs.len() > 0 && known.is_some() { Some(described(known.unwrap().files, config, dirs)) } else { None }
         all.push(b("-p"))
         all.push(made.unwrap_or(file))
-        for option in with_types(file, known, old) { all.push(option) }
+        let (roots, types) = with_types(file, known, old)
+        for option in [b("--noEmit"), b("--typeRoots"), bytes.join(roots, b(",")), b("--types"), bytes.join(types, b(","))] { all.push(option) }
         if watch { all.push(b("--watch")) }
         let code = run(all, here, None)
         if let Some(temporary) = made {

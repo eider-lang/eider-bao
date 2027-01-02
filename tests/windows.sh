@@ -71,6 +71,7 @@ mkdir -p learn/src; echo '{ "type": "module" }' > learn/package.json; echo 'expo
 echo 'import { one } from "./src/one.ts"; import fs from "node:fs"; fs.mkdirSync("out", { recursive: true }); fs.writeFileSync("out/a", ""); const s = Bao.serve({ port: 0, fetch: () => new Response("x") }); console.log(one, await (await fetch(`http://localhost:${s.port}/`)).text()); await s.stop(true);' > learn/main.ts
 same 'bao permissions' '1 x {"fs-read":["src/"],"fs-write":["out/"],"net":["127.0.0.1","localhost"]} 1 x' "$(cd learn && { ran permissions --write main.ts; cat said >&2; ran -p 'JSON.stringify(require("./package.json").bao.permissions)'; rm -rf out; ran main.ts; } | paste -sd' ')"
 same 'bao check' "No mistakes in types wrong.ts(1,14): error TS2322: Type 'number' is not assignable to type 'string'." "$(cd learn && { ran check | tail -1; echo 'export const wrong: string = process.pid;' > wrong.ts; ran check wrong.ts; } | paste -sd' ')"
+same 'bao check --editor' 'tsconfig.json 0' "$(cd learn && rm wrong.ts && { ran check --editor | grep -o 'tsconfig.json'; "$bao" "$(ls -d ~/.bao/check/*/node_modules/typescript/bin/tsc | tail -1)" -p . >&2; echo $?; } | paste -sd' ')"
 echo 'console.log("first"); setInterval(() => {}, 1000)' > watched.js
 timeout 30 "$bao" --watch watched.js > log 2>&1 & watcher=$!
 seen() { for _ in $(seq 100); do grep -q "$1" log && return; sleep 0.1; done; }
