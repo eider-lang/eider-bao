@@ -187,6 +187,17 @@ function* realByHand(path, missing) {
   }
   return done;
 }
+// `native` is for realpath.native, whose errors name the whole path.
+const realpath = function* (path, options, native = '') {
+  const encoding = encodingOf(options);
+  path = pathOf(path);
+  let real;
+  try { real = text(yield [REALPATH, 'realpath', path, native]); } catch (error) {
+    if (error.code !== 'ENOENT' || process.platform === 'win32') throw error;
+    real = yield* realByHand(resolve(path), error);
+  }
+  return encoded(system.native(real), encoding);
+};
 const functions = {
   *readFile(path, options) {
     options = optionsOf(options, {});
@@ -323,16 +334,7 @@ const functions = {
     options = copyOptions(options);
     yield* copyEntry(pathOf(from, 'src'), pathOf(to, 'dest'), options, true);
   },
-  *realpath(path, options) {
-    const encoding = encodingOf(options);
-    path = pathOf(path);
-    let real;
-    try { real = text(yield [REALPATH, 'realpath', path]); } catch (error) {
-      if (error.code !== 'ENOENT' || process.platform === 'win32') throw error;
-      real = yield* realByHand(resolve(path), error);
-    }
-    return encoded(system.native(real), encoding);
-  },
+  *realpath(path, options) { return yield* realpath(path, options); },
   *symlink(target, path, type) {
     check.oneOf(type, 'type', ['dir', 'file', 'junction', null, undefined]);
     target = pathOf(target, 'target');
@@ -699,8 +701,9 @@ callbacks.exists = (path, callback) => {
   check.function(callback, 'cb');
   try { callbacks.access(path, 0, (error) => callback(!error)); } catch { callback(false); }
 };
-callbacks.realpath.native = callbacks.realpath;
-sync.realpathSync.native = sync.realpathSync;
+const wholeRealpath = function* (path, options) { return yield* realpath(path, options, 'native'); };
+callbacks.realpath.native = withCallback(wholeRealpath, 'realpath');
+sync.realpathSync.native = now(wholeRealpath);
 // They are taken away with everything in them.
 const disposable = ({ path, whole }, symbol, remove) => ({ __proto__: null, path, remove: () => remove(whole), [symbol]: () => remove(whole) });
 const makeDisposable = sync.mkdtempDisposableSync;

@@ -373,11 +373,11 @@ std::vector<Need> needsOfFile(int64_t operation, const std::string& path, const 
     auto writes = [](const std::string& p) { return Need { FileWrite, p }; };
     // The numbers are those of core/files.ei and host/files.cpp.
     switch (operation) {
-    case 1: case 4: case 5: case 6: case 14: case 15: // read, stat, lstat, list, a part
-    case 24: case 25: case 29: case 33: case 40: case 56: // stat, lstat, readlink, access, statfs, list
+    case 1: case 4: case 6: case 14: case 15: // read, stat, list, a part
+    case 24: case 29: case 33: case 40: case 56: // stat, readlink, access, statfs, list
         return { reads(path) };
-    case 11: case 50: // realpath, chdir
-        return { { FileRead, path, false, Reach, true } };
+    case 5: case 11: case 25: case 50: // lstat, realpath, chdir
+        return { { FileRead, path, false, Reach, data != "native" } };
     case 2: case 3: case 7: case 8: case 13: // write, append, mkdir, remove, chmod
     case 30: case 32: case 34: case 35: case 36: case 37: case 42: case 44: // utimes, chown, truncate, mkdir, rmdir, unlink, lutimes, lchown
         return { writes(path) };

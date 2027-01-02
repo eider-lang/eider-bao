@@ -1,7 +1,7 @@
 // node:cluster: several processes behind one port. The primary process listens. It hands each
 // connection to the next worker that is free, or with SCHED_NONE all of them take connections
 // from the same socket. The workers of Bao.serve listen on the port themselves, and the system
-// spreads the connections.
+// spreads the connections; where it does not do that, they take them from one socket.
 const EventEmitter = require('events');
 const internal = globalThis.__bao_internal, { check, system } = internal;
 const cluster = module.exports = new EventEmitter();
@@ -77,7 +77,7 @@ const end = (worker) => {
 };
 const setupWorker = () => {
   const worker = cluster.worker = new Worker({ id: Number(env.NODE_UNIQUE_ID), process, state: 'online' });
-  let port = Number(env.BAO_CLUSTER_PORT);
+  let port = Number(env.BAO_CLUSTER_PORT), anyGiven = false;
   delete env.NODE_UNIQUE_ID;
   delete env.BAO_CLUSTER_PORT;
   process.once('disconnect', () => {
@@ -116,7 +116,18 @@ const setupWorker = () => {
   // For Bao.serve. The first "any port" is the same one in every worker.
   internal.sharing = {
     port() { const first = port; port = 0; return first; },
+    // The socket that all workers have for the address, where programs cannot listen on one port side by side. It comes at
+    // once, so that `Bao.serve` can say what is wrong. Nothing for a further "any port", which is this worker's own.
+    socket(address, port) {
+      if (!port && anyGiven) return undefined;
+      const seq = last++, query = { cmd: 'NODE_CLUSTER', act: 'queryServer', shared: true, index: 0, data: null, address, port, addressType: address.includes(':') ? 6 : 4, seq };
+      const [answer, handle] = process._askNow(query, (message) => message?.cmd === 'NODE_CLUSTER' && message.ack === seq, 10000) ?? [{ errno: -(system.errors.ETIMEDOUT ?? 110) }], wrong = answer.errno || (handle ? 0 : -22);
+      if (wrong) { const errno = require('bao:errno'); throw Object.assign(new Error(errno.getSystemErrorMessage(wrong)), { code: errno.nameOf(wrong) }); }
+      if (!port) anyGiven = true;
+      return { fd: handle.fd, close: () => handle.close(), leave: () => { if (!port) anyGiven = false; send(process, { act: 'close', key: answer.key }); } };
+    },
     opened(object, { address, port }) { taken.set(object, { object }); listening({ address, port, addressType: 4 }); },
+    closed(object) { taken.delete(object); },
   };
   send(process, { act: 'online' });
 };
@@ -223,14 +234,14 @@ const ACTS = {
   close(worker, { key }) { if (servers.get(key)?.remove(worker)) servers.delete(key); },
   queryServer(worker, message) {
     if (worker.exitedAfterDisconnect) return;
-    const { address, port, addressType, fd, index, seq } = message, key = `${address}:${port}:${addressType}:${fd}${port === 0 ? `:${index}` : ''}`;
+    const { address, port, addressType, fd, index, seq, shared } = message, key = `${shared ? 'shared:' : ''}${address}:${port}:${addressType}:${fd}${port === 0 ? `:${index}` : ''}`;
     let server = servers.get(key);
     // One that has the server already asks again: that is a server of its own, which cannot be opened.
     if (!server || server.workers.has(worker)) {
       const known = server;
       // The name of a Unix socket has little room: the shorter way to write it.
       if (port < 0) { const near = require('path').relative(process.cwd(), address); if (near.length < address.length) message = { ...message, address: near }; }
-      server = new (policy === SCHED_RR && typeof addressType !== 'string' ? Turns : Shared)(key, message);
+      server = new (policy === SCHED_RR && !shared && typeof addressType !== 'string' ? Turns : Shared)(key, message);
       if (!known) servers.set(key, server);
     }
     server.add(worker, (errno, sockname, handle) => {

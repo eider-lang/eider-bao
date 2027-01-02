@@ -251,8 +251,9 @@ const stopping = () => {
 const removeSocket = (path) => { if (path?.startsWith('/')) try { __bao_file(UNLINK, path); } catch {} };
 
 class Server {
-  #id; #port; #hostname; #stopped; #secure; #topics = new Map();
-  constructor(id, hostname, port, secure) { this.#secure = secure; this.#id = id; this.#hostname = hostname; this.#port = port; }
+  #id; #port; #hostname; #stopped; #secure; #leave; #topics = new Map();
+  // `leave` is for a socket that the workers of a cluster have in common.
+  constructor(id, hostname, port, secure, leave) { this.#leave = leave; this.#secure = secure; this.#id = id; this.#hostname = hostname; this.#port = port; }
   get scheme() { return this.#secure ? 'https://' : 'http://'; }
   get port() { return this.#port; }
   get hostname() { return this.#hostname; }
@@ -291,7 +292,7 @@ class Server {
   // Stops listening, and is done when the requests in progress are answered; with `true` it
   // does not wait for them.
   stop(now = false) {
-    if (!this.#stopped) removeSocket(this.#hostname);
+    if (!this.#stopped) { removeSocket(this.#hostname); internal.sharing?.closed(this); this.#leave?.(); }
     return (this.#stopped ??= operation(STOP, this.#id, now ? 'now' : '').then(() => { if (now) servers.delete(this.#id); }));
   }
   [Symbol.asyncDispose]() { return this.stop(); }
@@ -324,13 +325,18 @@ expose({
       if (!Number.isInteger(number) || number < 0 || number > 65535) throw new TypeError('Bao.serve: port must be an integer from 0 to 65535');
       const id = ++lastServer, host = hostname === 'localhost' ? '127.0.0.1' : String(hostname);
       const how = serveText(checked);
-      let real;
-      if ((sharing || reusePort) && !unix && !system.sharesPorts) throw Object.assign(new Error('Bao.serve: programs cannot share a port on Windows; in a cluster, node:http can'), { code: 'ENOTSUP' });
-      try { real = __bao_serve(id, (sharing || reusePort) && !unix ? `+${host}` : host, number, receive, how); } catch (error) {
+      let real, common; // `common` is the socket of all workers
+      if (reusePort && !sharing && !unix && !system.sharesPorts) throw Object.assign(new Error('Bao.serve: programs cannot share a port on Windows, but the workers of node:cluster can'), { code: 'ENOTSUP' });
+      try {
+        if (sharing && !unix && !system.sharesPorts) common = sharing.socket(host, number);
+        real = __bao_serve(id, common ? `#${common.fd}` : (sharing || reusePort) && !unix && system.sharesPorts ? `+${host}` : host, common ? 0 : number, receive, how);
+      } catch (error) {
+        common?.close();
+        common?.leave();
         if (isRefusal(error)) throw error;
-        throw Object.assign(new Error(`cannot listen on ${unix ?? `port ${number}`}: ${error.message}`), { code: codeOf(error.message) });
+        throw Object.assign(new Error(`cannot listen on ${unix ?? `port ${number}`}: ${error.message}`), { code: error.code ?? codeOf(error.message) });
       }
-      const object = new Server(id, String(hostname), real, !!tls);
+      const object = new Server(id, String(hostname), real, !!tls, common?.leave);
       servers.set(id, { object, options: checked });
       sharing?.opened(object, { address: host, port: real });
       if (!process.listenerCount('SIGTERM')) process.on('SIGTERM', stopping);

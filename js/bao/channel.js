@@ -135,6 +135,11 @@ class Pipe {
   #hold(on) { if (this.#held !== on) { this.#held = on; if (this.#look) __bao_hold(this.#look, on); } }
   ref() { this.#hold(true); }
   unref() { this.#hold(false); }
+  // Takes messages until `done`, or for so many milliseconds, while nothing else of the program runs.
+  wait(done, time) {
+    const end = performance.now() + time, still = new Int32Array(new SharedArrayBuffer(4));
+    while (this.#open && !done() && performance.now() < end) if (!this.#receive()) Atomics.wait(still, 0, 0, 1);
+  }
   // The descriptor is closed when nobody waits for it any more.
   close() {
     if (!this.#open) return;
@@ -237,7 +242,8 @@ const open = (target, fd, advanced, over) => {
     if (name === 'internalMessage' || target.listenerCount('message')) target.emit(name, message, handle);
     else target.channel?.[PENDING].push([name, message, handle]); // until somebody listens
   };
-  const deliver = (message, handle) => { if (target.channel) process.nextTick(emit, isInternal(message) ? 'internalMessage' : 'message', message, handle); };
+  let wanted; // for `_askNow`: whether a message is its answer
+  const deliver = (message, handle) => { if (!wanted?.(message, handle) && target.channel) process.nextTick(emit, isInternal(message) ? 'internalMessage' : 'message', message, handle); };
   const pipe = new Pipe(fd, advanced, (...told) => {
     if (told.length) return deliver(...told);
     target.connected = false;
@@ -315,6 +321,23 @@ const open = (target, fd, advanced, over) => {
       if (result === false) control.refCounted(); else if (typeof callback === 'function') process.nextTick(callback, null);
     }
     return pipe.writeQueueSize < 131072;
+  };
+  // Sends a message and waits for the answer, with the handle that came along; nothing if there is none in time.
+  target._askNow = (message, isAnswer, time) => {
+    let got;
+    wanted = (one, handle) => {
+      const packed = one?.cmd === 'NODE_HANDLE' && one.type === 'net.Native', answer = packed ? one.msg : one;
+      if (!isAnswer(answer)) return false;
+      if (packed) pipe.write({ cmd: handle ? 'NODE_HANDLE_ACK' : 'NODE_HANDLE_NACK' }, undefined, () => {});
+      if (!packed || handle) got = [answer, handle];
+      return true;
+    };
+    try {
+      const sent = pipe.write(message, undefined, () => {});
+      if (sent instanceof Error) throw sent;
+      pipe.wait(() => got, time);
+    } finally { wanted = undefined; }
+    return got;
   };
   target.connected = true;
   target.disconnect = function disconnect() {

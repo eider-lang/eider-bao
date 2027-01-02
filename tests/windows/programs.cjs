@@ -5,7 +5,13 @@ if (role === 'child') {
   fs.writeSync(4, 'on 4');
   process.on('message', (message, socket) => { if (socket) socket.end('handed over'); else process.send({ back: message }); });
 } else if (!cluster.isPrimary) {
-  http.createServer((request, response) => response.end(String(cluster.worker.id))).listen(0);
+  const { id } = cluster.worker;
+  const plain = http.createServer((request, response) => response.end(String(id))).listen(0, () => {
+    let taken;
+    try { Bao.serve({ port: plain.address().port, fetch() {} }); } catch ({ code }) { taken = code; }
+    const fetch = async () => { await new Promise((done) => setTimeout(done, 20)); return new Response(String(id)); };
+    process.send({ plain: plain.address().port, bao: Bao.serve({ port: 0, fetch }).port, taken });
+  });
 } else {
   const child = fork(__filename, ['child'], { stdio: ['inherit', 'inherit', 'inherit', 'ipc', 'pipe'] });
   child.stdio[4].once('data', (data) => {
@@ -21,10 +27,13 @@ if (role === 'child') {
 }
 const workers = () => {
   let ready = 0;
-  for (let i = 0; i < 2; i++) cluster.fork().on('listening', async ({ port }) => {
+  for (let i = 0; i < 2; i++) cluster.fork().on('message', async ({ plain, bao, taken }) => {
     if (++ready < 2) return;
-    const ask = () => new Promise((done) => http.get({ port, host: '127.0.0.1', agent: false }, (response) => response.on('data', (data) => done(String(data)))));
+    const ask = (port = plain) => new Promise((done) => http.get({ port, host: '127.0.0.1', agent: false }, (response) => response.on('data', (data) => done(String(data)))));
     console.log([await ask(), await ask()].sort().join(' '));
+    // Both answer on the port of Bao.serve, and no connection is lost.
+    const all = (await Promise.all(Array.from({ length: 100 }, () => ask(bao)))).sort();
+    console.log(taken, all.length, [...new Set(all)].join(' '));
     cluster.disconnect();
   });
 };
