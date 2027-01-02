@@ -488,7 +488,7 @@ int main(int argc, char** argv)
     for (; at < arguments.size() && arguments[at].starts_with('-'); at++) {
         const std::string& option = arguments[at];
         if (option == "-v" || option == "--version") {
-            puts(node ? "v24.0.0" : "0.0.20");
+            puts(node ? "v24.0.0" : "0.0.21");
             bao::finish(0);
         }
         if (option == "-h" || option == "--help") {

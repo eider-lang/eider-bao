@@ -1,7 +1,7 @@
 # bao beside Node, Bun and Deno
 
 Measured on 2027-01-02 with `bench/compare/run.py`: bao, Node 26.15.1, Bun 1.5.0, Deno 2.9.10, each the newest stable
-version. Starting, work and installing are of the bao that becomes 0.0.21; serving and bundling are of 0.0.20. Fedora 45 virtual machine with 8 vCPUs, which shares its computer with others. All get the same program and take turns;
+version. Starting, work and installing are of 0.0.21; serving and bundling are of 0.0.20. Fedora 45 virtual machine with 8 vCPUs, which shares its computer with others. All get the same program and take turns;
 the numbers are medians. They compare within a row, not with other machines.
 
 ## Starting
